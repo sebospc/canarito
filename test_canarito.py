@@ -1244,6 +1244,144 @@ class SharedTest(unittest.TestCase):
         self.assertEqual(self.events, [])
         self.assertIn("apns_503", self.notices[-1][0])
 
+    def live_phone(self, call):
+        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        self.server.state.see(self.login("wide3", self.RIO_GRANDE))
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        return key
+
+    def test_a_canary_that_gets_nothing_makes_the_channel_suspect_until_a_login_works_again(self):
+        call = self.serve()
+        key = self.live_phone(call)
+        answers = iter([["sos_alert"], [], [], RuntimeError("login refused"), ["sos_alert", "public_alert"]])
+
+        def canary(identity_path, topics):
+            self.assertEqual((identity_path, topics), (self.dir / "canary.identity.json", ["ea.88d9b"]))
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        self.server.canary = canary
+        self.assertTrue(self.server.canary_once())
+        self.assertEqual(self.notices, [])
+        self.assertFalse(self.server.canary_once())
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
+        self.assertEqual(self.notices[-1][1], "high")
+        self.assertIn("no alert 60 s after logging in to ea.88d9b", self.notices[-1][0])
+        self.assertFalse(self.server.canary_once())
+        self.assertFalse(self.server.canary_once())  # still failing, now another way: told once, not every 3 hours
+        self.assertEqual(len(self.notices), 1)
+        self.assertTrue(self.server.canary_once())
+        self.assertEqual(self.notices[-1], ("Servidor compartido: el canario recibe otra vez.", "default"))
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+
+    def test_a_canary_that_cannot_run_is_told_too(self):
+        def canary(identity_path, topics):
+            raise self.topic.LoginRefused("login refused: 401")
+        self.server.canary = canary
+        self.assertFalse(self.server.canary_once())
+        self.assertIn("LoginRefused: login refused: 401", self.notices[-1][0])
+
+    def test_the_canary_login_returns_what_google_pushes_and_forgets_a_refused_identity(self):
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        stanza = self.topic.parse(self.topic.f_text(5, "com.google.android.gms") + self.topic.f_bytes(21, self.PANAMA_M445))
+        frames, refuse = [], []
+        topic = self.topic
+
+        class Connection:
+            def __init__(self, identity, topics):
+                self.identity, self.topics = identity, topics
+
+            def connect(self):
+                if refuse:
+                    raise topic.LoginRefused("refused")
+
+            def next_frame(self):
+                return frames.pop(0) if frames else None
+
+            def close(self):
+                pass
+        path = self.dir / "canary.identity.json"
+        fresh = {"android_id": 1, "security_token": 2, "last_checkin": time.time(), "checkin_interval_s": 86400}
+        with mock.patch.object(self.topic, "Connection", Connection), \
+                mock.patch.object(self.topic, "checkin", return_value=fresh) as checkin:
+            frames += [None, (self.topic.TAG_DATA, stanza)]
+            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], wait_s=5), ["earthquake"])
+            self.assertEqual((json.loads(path.read_text()), oct(path.stat().st_mode & 0o777)), (fresh, "0o600"))
+            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], wait_s=0.05), [])  # nothing came
+            self.assertEqual(checkin.call_count, 1)  # the identity is kept between runs
+            refuse.append(True)
+            with self.assertRaises(self.topic.LoginRefused):
+                self.shared.canary_login(path, ["ea.88d9b"], wait_s=0.05)
+            self.assertEqual(json.loads(path.read_text()), {})  # the next run checks in afresh
+
+    def test_a_catalog_quake_near_a_phone_with_no_alert_makes_the_channel_suspect(self):
+        import catalogs
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        self.now = alert["origin"] + catalogs.SETTLE_S + 60
+        self.server.started = alert["origin"] - 3600
+        call = self.serve()
+        key = self.live_phone(call)
+        quake = {"time": alert["origin"] + 1, "lat": alert["lat"], "lon": alert["lon"], "mag": 4.6, "source": "EMSC", "id": "e1"}
+        far = {**quake, "lat": 35.68, "lon": 139.69, "mag": 6.0, "id": "e2"}  # no phone near Tokyo
+        small = {**quake, "mag": 3.9, "id": "e3", "time": alert["origin"] - 600}  # below what Google alerts
+        asked = []
+        catalog = {"events": [quake, far, small], "problems": []}
+
+        def world_events(since):
+            asked.append(since.timestamp())
+            return list(catalog["events"]), list(catalog["problems"])
+        self.server.world_events = world_events
+        (missed,) = self.server.missed_once()
+        self.assertEqual(missed["id"], "e1")
+        self.assertAlmostEqual(asked[0], alert["origin"] - 3600, places=3)  # from the server start, not before
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
+        self.assertIn("M4.6 7.76, -81.36 19:51 UTC", self.notices[-1][0])
+        self.assertEqual(self.notices[-1][1], "high")
+        self.server.received.append({"origin": alert["origin"], "lat": alert["lat"], "lon": alert["lon"]})
+        self.assertEqual(self.server.missed_once(), [])  # the alert did come: not missed
+        self.assertEqual(self.notices[-1][1], "default")
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        catalog["problems"] = ["USGS failed: timed out"]
+        self.server.missed_once()
+        self.assertIn("USGS failed: timed out", self.notices[-1][0])  # a catalog that fails is never read as "none"
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+
+    def test_only_a_quake_google_surely_alerts_warns_every_phone_and_one_at_the_edge_goes_to_the_admin(self):
+        import catalogs
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        self.now = alert["origin"] + catalogs.SETTLE_S + 60
+        self.server.started = alert["origin"] - 3600
+        call = self.serve()
+        key = self.live_phone(call)
+        lat, lon = self.RIO_GRANDE
+        edge = {"time": alert["origin"] - 900, "lat": lat + 20 / 111.2, "lon": lon, "mag": 4.2, "source": "SGC", "id": "e4"}
+        catalog = [edge]
+        self.server.world_events = lambda since: (list(catalog), [])
+        self.assertEqual(self.server.missed_once(), [])  # M4.2 at 20 km: Google alerts nothing below M4.5 there
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        self.assertIn("cerca del borde", self.notices[-1][0])
+        self.assertIn("los teléfonos no se avisan", self.notices[-1][0])
+        sure = {"time": alert["origin"] - 1800, "lat": lat + 50 / 111.2, "lon": lon, "mag": 5.0, "source": "USGS", "id": "e5"}
+        catalog.append(sure)
+        (missed,) = self.server.missed_once()  # M5.0 at 50 km: inside the 78 km Google alerts for M5.0
+        self.assertEqual(missed["id"], "e5")
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
+        catalog.clear()
+        self.server.missed_once()
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        self.assertEqual([priority for _, priority in self.notices], ["high", "high", "default", "default"])
+
+    def test_a_quake_still_settling_in_the_catalogs_is_not_judged_yet(self):
+        import catalogs
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        self.server.devices.register("h", self.shared.round_position(*self.RIO_GRANDE))
+        self.server.started = alert["origin"] - 3600
+        self.now = alert["origin"] + catalogs.SETTLE_S - 1
+        quake = {"time": alert["origin"], "lat": alert["lat"], "lon": alert["lon"], "mag": 4.6, "source": "EMSC", "id": "e1"}
+        self.server.world_events = lambda since: ([quake], [])
+        self.assertEqual(self.server.missed_once(), [])
+
     def test_no_login_ever_seen_is_down_since_the_server_started(self):
         self.assertEqual(self.server.state.down_since(self.now + 600), self.now)
 

@@ -1320,17 +1320,26 @@ def drill(args):
     print(f"Drill sent to {phones} phone(s).")
 
 
+def parse_canary_place(value):
+    lat, lon = (float(part) for part in value.split(","))
+    check_coordinates(lat, lon)
+    return lat, lon
+
+
 def serve(args):
     """What the app talks to: pairing, positions, status. Put HTTPS in front of it (a tunnel or a
     reverse proxy); it listens on this computer only unless told otherwise."""
     if args.shared:
         if not (args.evidence and args.cells and args.admin_url):
             sys.exit("--shared needs --evidence, --cells and --admin-url")
+        if args.canary_place and len(args.canary_place) > 4:
+            sys.exit("--canary-place: at most 4, the topics a real phone sends")
         import shared
         server = shared.Server(CONFIG_DIR, Path(args.evidence).expanduser(), Path(args.cells).expanduser(),
                                lambda: appserver.load_relay(CONFIG_DIR),
                                lambda text, priority: post_notice(args.admin_url, args.admin_token, text, priority),
-                               args.language, args.max_devices)
+                               args.language, args.max_devices,
+                               canary_places=args.canary_place or shared.CANARY_PLACES)
         log(f"shared app server on {args.bind}:{args.port}")
         server.run_forever(args.bind, args.port)
         return
@@ -1405,6 +1414,9 @@ def main(argv=None):
     serve_parser.add_argument("--admin-token", help="shared: ntfy access token for --admin-url")
     serve_parser.add_argument("--language", choices=("es", "en"), default="es", help="shared: language of the admin's notices (alerts use the phone's)")
     serve_parser.add_argument("--max-devices", type=int, default=50_000, help="shared: phones before 503 full")
+    serve_parser.add_argument("--canary-place", action="append", type=parse_canary_place, metavar="LAT,LON",
+                              help="shared: a place with a running crisis alert, for the canary login "
+                                   "(repeatable, up to 4; default Miami)")
     serve_parser.set_defaults(handler=serve)
 
     args = parser.parse_args(argv)

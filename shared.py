@@ -35,6 +35,16 @@ LIVE_S = 300
 # Once a day each phone gets a push with no text that wakes the app to read its status (design section 6).
 DAY_S = 86400
 WAKE_EVERY_S = 600
+# The canary (cn-agu.12): a topic that Google ignores looks exactly like no quake, so the channel is proven
+# in two ways. A small identity of its own logs in to cells with a running crisis alert, which Google sends
+# again at each login; and the catalogs are asked whether a quake that should have reached a phone came.
+CANARY_EVERY_S = 3 * 3600
+CANARY_WAIT_S = 60
+# A crisis alert that Google re-sent at each login on 8-Dec-2026 (South Florida floods, Miami's cell).
+# ponytail: a fixed place; when that crisis ends the canary warns, and the admin picks another with --canary-place.
+CANARY_PLACES = ((25.76, -80.19),)
+MISSED_EVERY_S = 30 * 60
+MISSED_WINDOW_S = 6 * 3600
 # How far around a phone the cells are listened to: a bit more than one level-8 cell (about 38 km).
 AROUND_KM = 45
 DOWN_KINDS = {"disconnected", "login_refused", "identity_failed"}
@@ -49,13 +59,29 @@ NOTICES = {
            "channel_ok": "Servidor compartido: el canal de alertas volvió.",
            "decider_failed": "Servidor compartido: no se pudo decidir a quién avisar de la alerta {alert} ({error}).",
            "alert_not_pushed": "Servidor compartido: {count} teléfonos no recibieron la alerta {alert} ({error}).",
-           "failed": "Servidor compartido: {what} falla ({error}).", "failed_ok": "Servidor compartido: funciona otra vez."},
+           "failed": "Servidor compartido: {what} falla ({error}).", "failed_ok": "Servidor compartido: funciona otra vez.",
+           "canary": "Servidor compartido: el canario no recibió nada de Google ({error}). Todos los teléfonos muestran ahora que las alertas pueden no llegar. El canal puede estar mudo, o la crisis de esas celdas terminó: busca un lugar con una alerta de crisis en curso (el registro del listener muestra las que recibe al conectar) y reinicia con --canary-place LAT,LON.",
+           "canary_ok": "Servidor compartido: el canario recibe otra vez.",
+           "missed": "Servidor compartido: el catálogo lista un sismo que debía llegar y no llegó: {quakes}. El canal puede estar mudo.",
+           "missed_ok": "Servidor compartido: ya no hay sismos perdidos en las últimas 6 horas.",
+           "possibly_missed": "Servidor compartido: el catálogo lista un sismo cerca del borde de lo que Google avisa, y no llegó alerta: {quakes}. Puede ser solo otra magnitud; los teléfonos no se avisan.",
+           "possibly_missed_ok": "Servidor compartido: ya no hay sismos dudosos sin alerta en las últimas 6 horas.",
+           "catalogs": "Servidor compartido: no se pudo revisar si faltan sismos ({error}).",
+           "catalogs_ok": "Servidor compartido: la revisión de sismos perdidos funciona otra vez."},
     "en": {"relay": "Shared server: the relay does not deliver ({error}).", "relay_ok": "Shared server: the relay delivers again.",
            "channel": "Shared server: the alert channel is down since {since}. Alerts may not arrive.",
            "channel_ok": "Shared server: the alert channel is back.",
            "decider_failed": "Shared server: could not decide whom to tell about alert {alert} ({error}).",
            "alert_not_pushed": "Shared server: {count} phones did not get alert {alert} ({error}).",
-           "failed": "Shared server: {what} fails ({error}).", "failed_ok": "Shared server: works again."},
+           "failed": "Shared server: {what} fails ({error}).", "failed_ok": "Shared server: works again.",
+           "canary": "Shared server: the canary got nothing from Google ({error}). Every phone now shows that alerts may not arrive. The channel may be silent, or the crisis in those cells ended: find a place with a running crisis alert (the listener's log shows those it gets at login) and restart with --canary-place LAT,LON.",
+           "canary_ok": "Shared server: the canary receives again.",
+           "missed": "Shared server: the catalog lists a quake that should have arrived and did not: {quakes}. The channel may be silent.",
+           "missed_ok": "Shared server: no missed quakes in the last 6 hours any more.",
+           "possibly_missed": "Shared server: the catalog lists a quake near the edge of what Google alerts, and no alert came: {quakes}. It may only be another magnitude; the phones are not warned.",
+           "possibly_missed_ok": "Shared server: no doubtful quakes without an alert in the last 6 hours any more.",
+           "catalogs": "Shared server: could not check for missed quakes ({error}).",
+           "catalogs_ok": "Shared server: the missed-quake check works again."},
 }
 
 
@@ -466,6 +492,57 @@ class Fanout:
         return 0
 
 
+def canary_login(identity_path, topics, wait_s=CANARY_WAIT_S):
+    """Logs a small identity of its own in to `topics` and returns the kinds of the alerts Google pushes within
+    wait_s (a running crisis is sent again at each login). [] when nothing came. A refused login forgets the
+    identity, so the next run checks in afresh."""
+    try:
+        identity = json.loads(identity_path.read_text())
+    except (OSError, ValueError):
+        identity = {}
+    if not identity or time.time() - identity.get("last_checkin", 0) >= identity.get("checkin_interval_s", 0):
+        identity = topic.checkin(identity)
+        topic.save_private(identity_path, identity)
+    connection = topic.Connection(identity, topics)
+    try:
+        try:
+            connection.connect()
+        except topic.LoginRefused:
+            topic.save_private(identity_path, {})
+            raise
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            frame = connection.next_frame()
+            if frame and frame[0] == topic.TAG_DATA and topic.text(frame[1], 5) == "com.google.android.gms":
+                raw = topic.first(frame[1], 21, 2)
+                alerts = topic.decode_alerts(raw) if raw else []
+                if alerts:
+                    return [alert["kind"] for alert in alerts]
+        return []
+    finally:
+        connection.close()
+
+
+def missed_quakes(events, positions, received, since, until):
+    """(expected, possible): catalog quakes between since and until that match no alert that came. Expected:
+    a phone within the radius Google alerts for that magnitude, as catalogs.missed counts a miss. Possible:
+    a phone only within the slack band (magnitude + 0.5), where a catalog's magnitude may simply differ
+    from Google's; those go to the admin, never to every phone."""
+    import catalogs
+    expected, possible = [], []
+    for event in catalogs.merge(events):
+        if not since <= event["time"] < until or any(topic.same_quake(event, alert) for alert in received):
+            continue
+        nearest = min((topic.distance_km(lat, lon, event["lat"], event["lon"]) for lat, lon in positions), default=None)
+        if nearest is None:
+            continue
+        if nearest <= catalogs.radius_km(event["mag"]):
+            expected.append(event)
+        elif nearest <= catalogs.radius_km((event["mag"] or 0) + catalogs.MAGNITUDE_SLACK):
+            possible.append(event)
+    return expected, possible
+
+
 class RegisterLimit:
     """At most REGISTER_PER_IP_PER_HOUR new phones per address and hour. In memory only, for one hour."""
 
@@ -491,7 +568,8 @@ class Server:
     """Everything the shared server holds, so the HTTP side and the threads share one of each."""
 
     def __init__(self, config_dir, evidence_path, cells_path, relay_loader, send_notice, language="es",
-                 max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None):
+                 max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None,
+                 canary_places=CANARY_PLACES, canary=canary_login, world_events=None):
         self.clock, self.sleep = clock, sleep
         self.devices = Devices(config_dir / "shared-devices.json", max_devices, clock)
         self.cells = Cells(cells_path, clock)
@@ -502,6 +580,12 @@ class Server:
         self.register_limit = RegisterLimit(clock)
         self.evidence_path = evidence_path
         self.wake_path = config_dir / "shared-woken-until"
+        self.started = clock()
+        self.canary_identity = config_dir / "canary.identity.json"
+        self.canary_topics = [f"ea.{topic.cell_token(lat, lon)}" for lat, lon in canary_places]
+        self.canary, self.world_events = canary, world_events or topic.world_events
+        self.canary_ok = self.missed_ok = True
+        self.received = []  # every live earthquake alert that came: {"origin", "lat", "lon"}
         self.position = (None, 0)
 
     def wake_slot(self, device_id):
@@ -548,6 +632,9 @@ class Server:
                 continue
             for alert in entry.get("alerts") or ():
                 if alert.get("kind") == "earthquake" and alert.get("mode") == "live":
+                    if alert.get("origin") is not None and alert.get("lat") is not None:
+                        self.received = [seen for seen in self.received if self.clock() - seen["origin"] < 2 * 86400]
+                        self.received.append({"origin": alert["origin"], "lat": alert["lat"], "lon": alert["lon"]})
                     self.fanout.on_alert(alert, entry.get("at") or self.clock())
 
     def watch_once(self):
@@ -559,11 +646,51 @@ class Server:
             self.notices.clear("channel")
         self.devices.flush()
 
+    def canary_once(self):
+        """One canary login. Nothing pushed, or a failure, makes the channel suspect until a login works."""
+        try:
+            kinds = self.canary(self.canary_identity, self.canary_topics)
+            error = None if kinds else f"no alert {CANARY_WAIT_S} s after logging in to {', '.join(self.canary_topics)}"
+        except Exception as failure:  # noqa: BLE001 - a canary that cannot run is a warning, never silence
+            error = f"{type(failure).__name__}: {failure}"
+        self.canary_ok = error is None
+        if error:
+            self.notices.problem("canary", error=error)
+        else:
+            self.notices.clear("canary")
+        return self.canary_ok
+
+    def missed_once(self):
+        """Catalog quakes of the last 6 hours (once the catalogs had time to list them) that should have reached
+        a phone and did not come. A catalog that cannot be read is told too: it is never read as "none"."""
+        from datetime import datetime, timezone
+        now = self.clock()
+        since = max(self.started, now - MISSED_WINDOW_S)
+        events, problems = self.world_events(datetime.fromtimestamp(since, timezone.utc))
+        if problems:
+            self.notices.problem("catalogs", error="; ".join(problems))
+        else:
+            self.notices.clear("catalogs")
+        import catalogs
+        missed, possible = missed_quakes(events, self.devices.positions()[1], self.received, since,
+                                         now - catalogs.SETTLE_S)
+
+        def described(quakes):
+            return "; ".join(f"M{event['mag']} {event['lat']:.2f}, {event['lon']:.2f} "
+                             f"{time.strftime('%H:%M', time.gmtime(event['time']))} UTC" for event in quakes)
+        self.missed_ok = not missed
+        for key, quakes in (("missed", missed), ("possibly_missed", possible)):
+            if quakes:
+                self.notices.problem(key, quakes=described(quakes))
+            else:
+                self.notices.clear(key)
+        return missed
+
     def status(self, device):
         now = self.clock()
         live = self.state.live_cells(now)
         listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in live
-        channel_ok = self.state.down_since(now) is None
+        channel_ok = self.state.down_since(now) is None and self.canary_ok and self.missed_ok
         up = bool(live)
         return {"receptor": "canarito", "covered": up and listening and channel_ok, "receptor_up": up,
                 "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok}
@@ -593,6 +720,8 @@ class Server:
         for what, step, every in (("reading the evidence", self.tail_once, TAIL_EVERY_S),
                                   ("the watch", self.watch_once, WATCH_EVERY_S),
                                   ("the daily wake", self.wake_once, WAKE_EVERY_S),
+                                  ("the canary", self.canary_once, CANARY_EVERY_S),
+                                  ("the missed-quake check", self.missed_once, MISSED_EVERY_S),
                                   ("cells.txt", lambda: self.cells.refresh(self.devices.positions()[1]), CELLS_REFRESH_S)):
             threading.Thread(target=loop, args=(what, step, every), daemon=True).start()
         make_server(bind, port, self).serve_forever()
