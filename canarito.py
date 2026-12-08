@@ -1403,7 +1403,7 @@ def main(argv=None):
     serve_parser.add_argument("--cells", help="shared: where to write the cells the listener must listen to")
     serve_parser.add_argument("--admin-url", help="shared: ntfy topic URL for the admin's notices")
     serve_parser.add_argument("--admin-token", help="shared: ntfy access token for --admin-url")
-    serve_parser.add_argument("--language", choices=("es", "en"), default="es", help="shared: alert language")
+    serve_parser.add_argument("--language", choices=("es", "en"), default="es", help="shared: language of the admin's notices (alerts use the phone's)")
     serve_parser.add_argument("--max-devices", type=int, default=50_000, help="shared: phones before 503 full")
     serve_parser.set_defaults(handler=serve)
 

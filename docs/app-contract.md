@@ -109,7 +109,7 @@ Answer `200` with `{"device_id": "d_...", "device_key": "<64 hex chars>"}`, used
 receptor and no name. The server keeps the handle, the position rounded to 2 decimals and the hash of
 the key, nothing else. `429 slow_down`: more than 10 new phones in an hour from one address. `503 full`:
 the server holds as many phones as it takes. `/v1/pair` answers `404` there. Sections 2c, 3 and 4a work
-the same; the alert push (4) has `receptor: "canarito"` and an `id` that ends in its level.
+the same; the alert push is localized (4b), with `receptor: "canarito"` and an `id` that ends in its level.
 
 ## 3. Position
 
@@ -200,6 +200,41 @@ language, with `canarito.test: true`. Answer `204`; `429 slow_down` when asked a
 Debug builds of the app may use `http://` for `localhost` and `127.0.0.1` only. A pasted
 `canarito://pair?...` URL works like the QR.
 
+### 4b. Localized alerts (shared server)
+
+A shared server stores no language (owner, panel 1f3e40), so it sends keys and the iPhone fills in
+the text from its own strings, in the phone's language. The payload differs from the one above only in
+`aps.alert` and in `canarito`, which has no `lang`:
+
+```json
+{"aps": {"alert": {"title-loc-key": "ALERT_TITLE", "loc-key": "ALERT_TAKE_ACTION_M", "loc-args": ["5.4"]}, ...},
+ "canarito": {"v": 1, "id": "...:take_action", "receptor": "canarito", "sent_at": 1791650000, "magnitude": 5.4}}
+```
+
+The app ships these strings before any server sends the keys: iOS shows an unknown key as it is.
+Its own reader of the payload changes too. Today it needs `aps.alert.body` and drops a push without
+one (`AlertPayload.swift`), so a localized alert would show the system banner but never the alert
+screen or its repeat-id check. When `body` is absent the app reads `title-loc-key`, `loc-key` and
+`loc-args` and resolves them with its own strings, with a test in `CanaritoCoreTests`.
+
+Deploy order: the relay first, then a server that sends keys. An older relay answers `400` to keys,
+and the server reports the alert as not pushed.
+`%@` is the magnitude, one decimal, written by the server. Same rules as every alert text: own
+wording, never Google's words or brand, never a distance.
+
+| key | es | en |
+|---|---|---|
+| `ALERT_TITLE` | Alerta de sismo | Earthquake alert |
+| `ALERT_TAKE_ACTION_M` | Sismo M%@ cerca de tu zona. Protégete ahora. | Earthquake M%@ near you. Take cover now. |
+| `ALERT_TAKE_ACTION` | Posible sismo cerca de tu zona. Protégete ahora. | Possible earthquake near you. Take cover now. |
+| `ALERT_BE_AWARE_M` | Sismo M%@ cerca de tu zona. Puede sentirse un temblor. | Earthquake M%@ near you. You may feel shaking. |
+| `ALERT_BE_AWARE` | Posible sismo cerca de tu zona. Puede sentirse un temblor. | Possible earthquake near you. You may feel shaking. |
+| `TEST_TITLE` | Canarito | Canarito |
+| `TEST_BODY` | Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone. | Canarito test. If you see this, alerts reach your iPhone. |
+
+`take_action` is the MMI 5+ area, `be_aware` the MMI 3 and 4 areas. A self-hosted server keeps sending
+finished text as above.
+
 ## 5. Relay API
 
 Base URL is `relay` from the QR. The relay is open source and anyone can run one; Canarito's own
@@ -239,6 +274,11 @@ Body:
   "critical": false
 }
 ```
+
+The `alert` may instead be localized (section 4b): `title_loc_key` and `loc_key` (each `A-Z`, `0-9`
+and `_`, starting with a letter, at most 64 chars) and `loc_args` (optional, at most 5 strings of at
+most 40 chars), with no `lang`, `title` or `body`. Both shapes at once, or a key that is not a key,
+is `400 bad_request`. The relay passes the keys to APNs unchanged.
 
 Up to 100 handles and 32 KB of body. The server sends at most 15 handles per request, so an older relay with a 4 KB limit still works. A bulk server (below) may send up to 1,000 handles and 512 KB. Answer `200` when the request was valid, even when some
 phones failed:

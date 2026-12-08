@@ -1037,11 +1037,10 @@ class SharedTest(unittest.TestCase):
         self.server.tail_once()
         ((handles, sent),) = self.relay.pushes
         self.assertEqual(sorted(handles), ["h-rio1", "h-rio2", "h-zapotillo"])
-        self.assertEqual({key: sent[key] for key in ("id", "receptor", "lang", "title", "body", "magnitude", "sent_at")},
-                         {"id": f"{alert['id']}:be_aware", "receptor": "canarito", "lang": "es", "title": "Alerta de sismo",
-                          "body": "Sismo M4.5 cerca de tu zona. Puede sentirse un temblor.", "magnitude": 4.45,
-                          "sent_at": int(at)})
-        self.assertEqual(sent.get("late"), True)  # 29 s after origin, 7 km away: the shaking had passed
+        # No language and no text: the iPhone fills in its own strings (docs/app-contract.md 4b).
+        self.assertEqual(sent, {"id": f"{alert['id']}:be_aware", "receptor": "canarito", "sent_at": int(at),
+                                "title_loc_key": "ALERT_TITLE", "loc_key": "ALERT_BE_AWARE_M", "loc_args": ["4.5"],
+                                "magnitude": 4.45, "late": True})  # 29 s after origin, 7 km away: the shaking had passed
         self.append(self.panama_push(at + 2, id="revision"))  # a revision tells no one twice
         self.server.tail_once()
         self.assertEqual(len(self.relay.pushes), 1)
@@ -1177,6 +1176,17 @@ class SharedTest(unittest.TestCase):
         self.append({"at": self.now, "kind": "alive", "identity": "wide3"})
         self.server.tail_once()
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
+
+    def test_a_quake_with_no_magnitude_and_a_test_push_are_keys_too(self):
+        alert = {"id": "q", "magnitude": None}
+        self.assertEqual(self.server.fanout.alert_for(alert, "take_action", False, 100.4),
+                         {"id": "q:take_action", "receptor": "canarito", "sent_at": 100, "title_loc_key": "ALERT_TITLE",
+                          "loc_key": "ALERT_TAKE_ACTION", "loc_args": []})
+        self.assertTrue(self.server.test_push({"handle": "h"}))
+        ((handles, sent),) = self.relay.pushes
+        self.assertEqual((handles, sent["title_loc_key"], sent["loc_key"], sent["loc_args"], sent["test"]),
+                         (["h"], "TEST_TITLE", "TEST_BODY", [], True))
+        self.assertFalse({"lang", "title", "body"} & set(sent))
 
     def test_no_login_ever_seen_is_down_since_the_server_started(self):
         self.assertEqual(self.server.state.down_since(self.now + 600), self.now)

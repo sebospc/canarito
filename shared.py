@@ -36,21 +36,10 @@ LIVE_S = 300
 AROUND_KM = 45
 DOWN_KINDS = {"disconnected", "login_refused", "identity_failed"}
 
-# Own wording, never Google's text or brand, and never a distance (android RelayPolicy.java).
-ALERT_TEXT = {
-    "es": {"title": "Alerta de sismo",
-           "take_action": "Sismo M{m:.1f} cerca de tu zona. Protégete ahora.",
-           "be_aware": "Sismo M{m:.1f} cerca de tu zona. Puede sentirse un temblor.",
-           "take_action_no_m": "Posible sismo cerca de tu zona. Protégete ahora.",
-           "be_aware_no_m": "Posible sismo cerca de tu zona. Puede sentirse un temblor."},
-    "en": {"title": "Earthquake alert",
-           "take_action": "Earthquake M{m:.1f} near you. Take cover now.",
-           "be_aware": "Earthquake M{m:.1f} near you. You may feel shaking.",
-           "take_action_no_m": "Possible earthquake near you. Take cover now.",
-           "be_aware_no_m": "Possible earthquake near you. You may feel shaking."},
-}
-TEST_TEXT = {"es": "Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone.",
-             "en": "Canarito test. If you see this, alerts reach your iPhone."}
+# The server stores no language (owner, panel 1f3e40), so it sends keys and the iPhone fills in the text from
+# its own strings in the phone's language. The words are in docs/app-contract.md section 4b: own wording,
+# never Google's text or brand, never a distance.
+ALERT_KEYS = {"take_action": ("ALERT_TAKE_ACTION_M", "ALERT_TAKE_ACTION"), "be_aware": ("ALERT_BE_AWARE_M", "ALERT_BE_AWARE")}
 NOTICES = {
     "es": {"relay": "Servidor compartido: el relé no entrega ({error}).", "relay_ok": "Servidor compartido: el relé entrega otra vez.",
            "channel": "Servidor compartido: el canal de alertas está caído desde las {since}. Las alertas pueden no llegar.",
@@ -347,12 +336,12 @@ class Fanout:
     """From one decoded alert to the phones it concerns: one Decider for the life of the server over the
     distinct 1 km positions, then every phone at each position, in batches to the relay."""
 
-    def __init__(self, devices, relay_loader, notices, language="es", clock=time.time, sleep=time.sleep,
+    def __init__(self, devices, relay_loader, notices, clock=time.time, sleep=time.sleep,
                  batch=PUSH_BATCH, parallel=PUSH_PARALLEL, retry=None):
         self.devices, self.relay_loader, self.notices = devices, relay_loader, notices
         # Retries run away from the evidence reader, which must never wait (a revision or the next quake).
         self.retry = retry or (lambda work: threading.Thread(target=work, daemon=True).start())
-        self.language, self.clock, self.sleep = language, clock, sleep
+        self.clock, self.sleep = clock, sleep
         self.batch, self.parallel = batch, parallel
         self.decider = topic.Decider([])
         self.places_version = None
@@ -395,12 +384,12 @@ class Fanout:
         return {group: len(device_ids) for group, device_ids in groups.items()}
 
     def alert_for(self, alert, level, late, received):
-        texts = ALERT_TEXT.get(self.language, ALERT_TEXT["es"])
         magnitude = alert.get("magnitude")
-        body = texts[level].format(m=magnitude) if magnitude is not None else texts[f"{level}_no_m"]
+        with_magnitude, without = ALERT_KEYS[level]
         # The level is in the id: an upgrade to take_action is a new alert for the app, a repeat is not.
-        out = {"id": f"{alert['id']}:{level}", "receptor": "canarito", "lang": self.language,
-               "title": texts["title"], "body": body, "sent_at": int(received)}
+        out = {"id": f"{alert['id']}:{level}", "receptor": "canarito", "sent_at": int(received),
+               "title_loc_key": "ALERT_TITLE", "loc_key": with_magnitude if magnitude is not None else without,
+               "loc_args": [f"{magnitude:.1f}"] if magnitude is not None else []}
         if magnitude is not None:
             out["magnitude"] = magnitude
         if late:
@@ -495,12 +484,12 @@ class Server:
 
     def __init__(self, config_dir, evidence_path, cells_path, relay_loader, send_notice, language="es",
                  max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None):
-        self.clock, self.sleep, self.language = clock, sleep, language
+        self.clock, self.sleep = clock, sleep
         self.devices = Devices(config_dir / "shared-devices.json", max_devices, clock)
         self.cells = Cells(cells_path, clock)
         self.state = ListenerState(clock())
         self.notices = Notices(send_notice, language, clock)
-        self.fanout = Fanout(self.devices, relay_loader, self.notices, language, clock, sleep, retry=retry)
+        self.fanout = Fanout(self.devices, relay_loader, self.notices, clock, sleep, retry=retry)
         self.relay_loader = relay_loader
         self.register_limit = RegisterLimit(clock)
         self.evidence_path = evidence_path
@@ -542,9 +531,8 @@ class Server:
                 "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok}
 
     def test_push(self, device):
-        alert = {"id": f"test-{secrets.token_hex(4)}", "receptor": "canarito", "lang": self.language,
-                 "title": "Canarito", "test": True, "sent_at": int(self.clock()),
-                 "body": TEST_TEXT.get(self.language, TEST_TEXT["es"])}
+        alert = {"id": f"test-{secrets.token_hex(4)}", "receptor": "canarito", "test": True,
+                 "sent_at": int(self.clock()), "title_loc_key": "TEST_TITLE", "loc_key": "TEST_BODY", "loc_args": []}
         try:
             relay = self.relay_loader()
             result = relay.push([device["handle"]], alert)[0] if relay else {"status": "failed"}

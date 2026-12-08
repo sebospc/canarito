@@ -42,12 +42,16 @@ function alertPayload(alert, critical) {
   const sound = alert.test === true ? "default" : ALERT_SOUND;
   // content-available also hands the alert to the open app when notifications are off (guideline 4.5.4):
   // iOS drops the banner then, but still wakes the app, which shows the alert screen itself.
-  const aps = { alert: { title: alert.title, body: alert.body }, sound, "interruption-level": "time-sensitive", "content-available": 1 };
+  const text = alert.loc_key
+    ? { "title-loc-key": alert.title_loc_key, "loc-key": alert.loc_key, "loc-args": alert.loc_args || [] }
+    : { title: alert.title, body: alert.body };
+  const aps = { alert: text, sound, "interruption-level": "time-sensitive", "content-available": 1 };
   if (critical) {
     aps.sound = { critical: 1, name: sound, volume: 1.0 };
     aps["interruption-level"] = "critical";
   }
-  const canarito = { v: 1, id: alert.id, receptor: alert.receptor, lang: alert.lang, sent_at: alert.sent_at };
+  const canarito = { v: 1, id: alert.id, receptor: alert.receptor, sent_at: alert.sent_at };
+  if (alert.lang) canarito.lang = alert.lang; // a localized alert has none: the phone's language decides
   // Optional facts the app shows next to the text; passed on only when the server knew them.
   for (const key of ["magnitude", "occurred_at"]) if (Number.isFinite(alert[key])) canarito[key] = alert[key];
   for (const key of ["late", "test", "drill"]) if (alert[key] === true) canarito[key] = true;

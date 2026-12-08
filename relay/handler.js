@@ -54,10 +54,24 @@ function safeEqualHex(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+// A key of the app's own strings, never free text: an unknown key is shown as is, so it must read as a key.
+const LOC_KEY = /^[A-Z][A-Z0-9_]{0,63}$/;
+const MAX_LOC_ARGS = 5;
+const MAX_LOC_ARG_CHARS = 40;
+
+const filled = (alert, keys) => keys.every((key) => typeof alert[key] === "string" && alert[key]);
+
+// Two shapes: finished text in the server's language (title, body, lang), or keys the iPhone fills in
+// from its own strings in the phone's language (title_loc_key, loc_key, loc_args). Never both.
 function validAlert(alert) {
-  return alert && typeof alert === "object"
-    && ["id", "receptor", "lang", "title", "body"].every((key) => typeof alert[key] === "string" && alert[key])
-    && Number.isFinite(alert.sent_at);
+  if (!alert || typeof alert !== "object" || !filled(alert, ["id", "receptor"]) || !Number.isFinite(alert.sent_at)) return false;
+  const localized = ["title_loc_key", "loc_key", "loc_args"].some((key) => key in alert);
+  if (!localized) return filled(alert, ["lang", "title", "body"]);
+  const args = alert.loc_args === undefined ? [] : alert.loc_args;
+  return !["lang", "title", "body"].some((key) => key in alert)
+    && LOC_KEY.test(alert.title_loc_key || "") && LOC_KEY.test(alert.loc_key || "")
+    && Array.isArray(args) && args.length <= MAX_LOC_ARGS
+    && args.every((arg) => typeof arg === "string" && arg.length <= MAX_LOC_ARG_CHARS);
 }
 
 // Fixed window per server id, in this container's memory. Concurrency cap bounds the total.

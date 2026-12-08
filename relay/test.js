@@ -79,6 +79,48 @@ test("a paired phone gets the alert with the contract payload and a signed JWT",
   world.close();
 });
 
+const LOCALIZED = { id: "q1:take_action", receptor: "canarito", sent_at: NOW / 1000, magnitude: 6.1,
+  title_loc_key: "ALERT_TITLE", loc_key: "ALERT_TAKE_ACTION_M", loc_args: ["6.1"] };
+
+test("a localized alert reaches APNs as keys the phone fills in, with no language and no text", async (t) => {
+  const world = await setup();
+  t.after(() => world.close());
+  const server = await world.register();
+  const handle = await world.handleFor(server.server_id);
+  const res = await world.signedPush(server, { handles: [handle], alert: LOCALIZED });
+  assert.deepStrictEqual(res.json.results, [{ status: "sent" }]);
+  const [sent] = world.received;
+  assert.deepStrictEqual(sent.body.aps.alert, { "title-loc-key": "ALERT_TITLE", "loc-key": "ALERT_TAKE_ACTION_M", "loc-args": ["6.1"] });
+  assert.deepStrictEqual(sent.body.canarito, { v: 1, id: "q1:take_action", receptor: "canarito", sent_at: NOW / 1000, magnitude: 6.1 });
+  assert.strictEqual(sent.body.aps.sound, "canarito-alert.caf");
+  const { loc_args: _, ...noArgs } = LOCALIZED;
+  assert.strictEqual((await world.signedPush(server, { handles: [handle], alert: noArgs })).statusCode, 200);
+  assert.deepStrictEqual(world.received[1].body.aps.alert["loc-args"], []);
+});
+
+test("a localized alert must be keys only: free text, both shapes or big arguments are refused", async (t) => {
+  const world = await setup();
+  t.after(() => world.close());
+  const server = await world.register();
+  const handle = await world.handleFor(server.server_id);
+  const refused = [
+    { ...LOCALIZED, title: "Alerta", body: "x", lang: "es" }, // both shapes
+    { ...LOCALIZED, lang: "es" },
+    { ...LOCALIZED, loc_key: "Sismo cerca, protégete" }, // text where a key goes
+    { ...LOCALIZED, loc_key: "alert_take_action" },
+    { ...LOCALIZED, title_loc_key: undefined },
+    { ...LOCALIZED, loc_args: ["1", "2", "3", "4", "5", "6"] },
+    { ...LOCALIZED, loc_args: ["x".repeat(41)] },
+    { ...LOCALIZED, loc_args: [6.1] },
+    { ...LOCALIZED, loc_args: "6.1" },
+    { ...ALERT, title: "" }, // the text shape still needs all three
+  ];
+  for (const alert of refused) {
+    assert.strictEqual((await world.signedPush(server, { handles: [handle], alert })).json.error, "bad_request", JSON.stringify(alert));
+  }
+  assert.strictEqual(world.received.length, 0);
+});
+
 test("optional alert facts reach the app, junk does not", async () => {
   const world = await setup();
   const server = await world.register();
