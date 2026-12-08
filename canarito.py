@@ -1339,7 +1339,7 @@ def serve(args):
                                lambda: appserver.load_relay(CONFIG_DIR),
                                lambda text, priority: post_notice(args.admin_url, args.admin_token, text, priority),
                                args.language, args.max_devices,
-                               canary_places=args.canary_place or shared.CANARY_PLACES)
+                               canary_places=args.canary_place)
         log(f"shared app server on {args.bind}:{args.port}")
         server.run_forever(args.bind, args.port)
         return
@@ -1416,7 +1416,7 @@ def main(argv=None):
     serve_parser.add_argument("--max-devices", type=int, default=50_000, help="shared: phones before 503 full")
     serve_parser.add_argument("--canary-place", action="append", type=parse_canary_place, metavar="LAT,LON",
                               help="shared: a place with a running crisis alert, for the canary login "
-                                   "(repeatable, up to 4; default Miami)")
+                                   "(repeatable, up to 4; default: read from the evidence)")
     serve_parser.set_defaults(handler=serve)
 
     args = parser.parse_args(argv)

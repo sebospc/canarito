@@ -185,7 +185,8 @@ The server sends an alert to the relay when its receptor posts one to the recept
 
 A shared server adds `"listening"` (the level-8 cell of this phone's position is in a live login of its
 listener) and `"channel_ok"` (no login of its listener has been down more than 5 minutes, at least
-one is up, the last canary login got a push from Google, and no catalog quake of the last 6 hours that
+one is up, the last canary login to a cell with a running crisis alert got that alert again (with no such
+cell known, only the admin is told), and no catalog quake of the last 6 hours that
 should have reached a phone is missing). `covered` there is `receptor_up`, `listening` and `channel_ok` together, and `following` is
 always true. Either one false: the app says "alerts may not arrive", as for `receptor_up`.
 
