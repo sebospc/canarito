@@ -1,0 +1,169 @@
+//! Receives Google's earthquake alerts with no Android: the Rust port of topic.py.
+//!
+//!     canarito-topic listen --place home:4.711,-74.072 --place parents:6.25,-75.56
+//!     canarito-topic listen @places.args
+//!     canarito-topic decode FILE.b64
+//!
+//! Same protocol, identity files and evidence lines as topic.py, in its own folder (topic-rust),
+//! so both can run side by side. topic.py stays the measuring instrument.
+//! The protocol follows quake-alert-listener, MIT, Copyright (c) 2026 Juanipis & Contributors,
+//! and Chromium's GCM client. Its licence: docs/licenses/quake-alert-listener.txt
+
+mod alert;
+mod listener;
+mod mcs;
+mod proto;
+mod s2;
+#[cfg(test)]
+mod tests;
+
+use base64::Engine;
+use listener::{log, save_private, Evidence, Listener, Place};
+use serde_json::json;
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// A real Play Services sends its own cell and 3 decoys. 4 is the only count known to be normal.
+const TOPICS_PER_IDENTITY: usize = 4;
+/// A test size: one login delivered on its 11th topic, the limit above that is not known.
+const WIDE_TOPICS: usize = 50;
+const USAGE: &str = "usage: canarito-topic listen [@FILE] --place NAME:LAT,LON ... [--wide-place NAME:LAT,LON ...] [--notify-url URL]
+       canarito-topic decode FILE.b64";
+
+/// Its own folder, never topic.py's `topic/`: two clients on one identity make Google drop one socket.
+fn home() -> PathBuf {
+    std::env::var_os("CANARITO_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".canarito")))
+        .unwrap_or_else(|| PathBuf::from(".canarito"))
+        .join("topic-rust")
+}
+
+/// Held for the life of the process: a second listener on the same folder would share its identities.
+fn lock_home(home: &Path) -> Result<File, String> {
+    std::fs::create_dir_all(home).map_err(|error| format!("{}: {error}", home.display()))?;
+    let path = home.join("listen.lock");
+    let lock = File::create(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(format!("another listener already uses {}", home.display())),
+        Err(TryLockError::Error(error)) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+pub fn parse_place(value: &str) -> Result<Place, String> {
+    let fail = || format!("not a place, expected NAME:LAT,LON: {value}");
+    let (name, position) = value.split_once(':').ok_or_else(fail)?;
+    let (lat, lon) = position.split_once(',').ok_or_else(fail)?;
+    let (lat, lon): (f64, f64) = (lat.trim().parse().map_err(|_| fail())?, lon.trim().parse().map_err(|_| fail())?);
+    Ok(Place { name: name.into(), lat, lon, cell: s2::cell_token(lat, lon, 8) })
+}
+
+/// "@file" reads one argument per line, as topic.py's argparse does: a long list of places lives in a file.
+fn expand_arguments(arguments: impl Iterator<Item = String>) -> Result<Vec<String>, String> {
+    let mut expanded = Vec::new();
+    for argument in arguments {
+        match argument.strip_prefix('@') {
+            Some(path) => {
+                let content = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+                expanded.extend(content.lines().filter(|line| !line.is_empty()).map(String::from));
+            }
+            None => expanded.push(argument),
+        }
+    }
+    Ok(expanded)
+}
+
+#[derive(Default)]
+struct ListenOptions {
+    places: Vec<Place>,
+    wide: Vec<Place>,
+    notify_url: Option<String>,
+}
+
+fn listen_options(arguments: &[String]) -> Result<ListenOptions, String> {
+    let mut options = ListenOptions::default();
+    let mut rest = arguments.iter();
+    while let Some(argument) = rest.next() {
+        let (flag, inline) = match argument.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_string())),
+            _ => (argument.as_str(), None),
+        };
+        let mut value = || inline.clone().or_else(|| rest.next().cloned()).ok_or_else(|| format!("{flag} needs a value"));
+        match flag {
+            "--place" => options.places.push(parse_place(&value()?)?),
+            "--wide-place" => options.wide.push(parse_place(&value()?)?),
+            "--notify-url" => options.notify_url = Some(value()?),
+            _ => return Err(format!("unknown argument {argument}\n{USAGE}")),
+        }
+    }
+    if options.places.is_empty() {
+        return Err(format!("listen needs at least one --place\n{USAGE}"));
+    }
+    Ok(options)
+}
+
+fn listen(options: ListenOptions) -> Result<(), String> {
+    let home = home();
+    let _lock = lock_home(&home)?;
+    let evidence = Arc::new(Evidence::new(home.join("evidence.jsonl")).map_err(|error| error.to_string())?);
+    let mut listeners: Vec<Listener> = options.places.chunks(TOPICS_PER_IDENTITY).enumerate()
+        .map(|(index, group)| Listener::new(&format!("listener{}", index + 1), group.to_vec(), evidence.clone(),
+                                            options.notify_url.clone(), &home))
+        .collect();
+    // The test of "does Google cap topics per login": many cells on one socket, never notified.
+    for (index, group) in options.wide.chunks(WIDE_TOPICS).enumerate() {
+        let name = if index == 0 { "wide".to_string() } else { format!("wide{}", index + 1) };
+        listeners.push(Listener::new(&name, group.to_vec(), evidence.clone(), None, &home));
+    }
+    // One entry per cell, the last place named for it wins, as topic.py's dict does.
+    let mut by_cell: Vec<&Place> = Vec::new();
+    for place in options.wide.iter().chain(&options.places) {
+        match by_cell.iter_mut().find(|known| known.cell == place.cell) {
+            Some(known) => *known = place,
+            None => by_cell.push(place),
+        }
+    }
+    let places_json = json!(by_cell.iter().map(|place| json!({"name": place.name, "lat": place.lat, "lon": place.lon,
+                                                              "cell": place.cell})).collect::<Vec<_>>());
+    save_private(&home.join("places.json"), &places_json).map_err(|error| error.to_string())?;
+    let count = listeners.len();
+    let mut threads = Vec::new();
+    for listener in listeners {
+        let name = listener.name.clone();
+        threads.push(std::thread::Builder::new().name(name).spawn(move || listener.run()).map_err(|error| error.to_string())?);
+        std::thread::sleep(Duration::from_secs(2)); // not all identities at Google's door in the same second
+    }
+    log(&format!("{} cells on {count} connections, evidence in {}", by_cell.len(), evidence.path.display()));
+    // A listener never returns. A panic aborts the whole process (Cargo.toml), so none dies alone.
+    for thread in threads {
+        thread.join().map_err(|_| "a listener stopped".to_string())?;
+    }
+    Ok(())
+}
+
+fn decode(path: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let compact: String = text.split_whitespace().collect();
+    let raw = base64::engine::general_purpose::STANDARD.decode(compact).map_err(|error| format!("{path}: {error}"))?;
+    let alerts: Vec<_> = alert::decode_alerts(&raw).iter().map(alert::Alert::to_json).collect();
+    println!("{}", serde_json::to_string_pretty(&alerts).unwrap_or_default());
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let outcome = expand_arguments(std::env::args().skip(1)).and_then(|arguments| match arguments.split_first() {
+        Some((command, rest)) if command == "listen" => listen(listen_options(rest)?),
+        Some((command, [file])) if command == "decode" => decode(file),
+        _ => Err(USAGE.into()),
+    });
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

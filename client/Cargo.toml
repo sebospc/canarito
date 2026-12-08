@@ -1,0 +1,27 @@
+[package]
+name = "canarito-topic"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Receives Google's earthquake alerts with no Android: the Rust port of topic.py"
+
+# Why each one:
+# rustls + webpki-roots: TLS to mtalk.google.com, the checkin and the ntfy link, with no OpenSSL on the host.
+#   ring as provider: aws-lc-rs (the default) needs cmake and a long C build.
+# ring: SHA-256 of each payload; rustls already builds it, so it costs nothing.
+# serde_json: the evidence lines and the identity files, the same JSON topic.py writes.
+# base64: raw payloads in the evidence and the test fixture.
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+ring = "0.17"
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# A panic in any listener ends the process, so the service manager restarts it: no thread dies silently.
+panic = "abort"
