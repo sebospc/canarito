@@ -1,0 +1,643 @@
+"""The default shared server (`canarito.py serve --shared`): phones join with no QR, the server listens to
+the cells its phones are in, and tells each phone by its own position rounded to 1 km. Design:
+~/.canarito-beads/reports/shared-server-design.md. Per phone it keeps the push handle, the rounded
+position and the hash of the phone's key, nothing else.
+
+The listener (topic.py or the Rust client) is a separate process. It reads cells.txt, and the server
+reads the listener's evidence file. No network path starts an alert."""
+import collections
+import concurrent.futures
+import functools
+import json
+import math
+import secrets
+import threading
+import time
+import urllib.parse
+from http.server import ThreadingHTTPServer
+
+import appserver
+import topic
+
+DEFAULT_MAX_DEVICES = 50_000
+REGISTER_PER_IP_PER_HOUR = 10
+CELL_KEEP_S = 7 * 86400
+CELLS_REFRESH_S = 3600
+POSITION_FLUSH_S = 30
+PUSH_BATCH = 1000  # the relay's limit for a bulk server (docs/app-contract.md section 5)
+PUSH_PARALLEL = 30
+TAIL_EVERY_S = 0.2
+WATCH_EVERY_S = 60
+# A login that dropped gets this long to come back before the channel counts as down.
+DOWN_GRACE_S = 300
+# How far around a phone the cells are listened to: a bit more than one level-8 cell (about 38 km).
+AROUND_KM = 45
+DOWN_KINDS = {"disconnected", "login_refused", "identity_failed"}
+
+# Own wording, never Google's text or brand, and never a distance (android RelayPolicy.java).
+ALERT_TEXT = {
+    "es": {"title": "Alerta de sismo",
+           "take_action": "Sismo M{m:.1f} cerca de tu zona. Protégete ahora.",
+           "be_aware": "Sismo M{m:.1f} cerca de tu zona. Puede sentirse un temblor.",
+           "take_action_no_m": "Posible sismo cerca de tu zona. Protégete ahora.",
+           "be_aware_no_m": "Posible sismo cerca de tu zona. Puede sentirse un temblor."},
+    "en": {"title": "Earthquake alert",
+           "take_action": "Earthquake M{m:.1f} near you. Take cover now.",
+           "be_aware": "Earthquake M{m:.1f} near you. You may feel shaking.",
+           "take_action_no_m": "Possible earthquake near you. Take cover now.",
+           "be_aware_no_m": "Possible earthquake near you. You may feel shaking."},
+}
+TEST_TEXT = {"es": "Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone.",
+             "en": "Canarito test. If you see this, alerts reach your iPhone."}
+NOTICES = {
+    "es": {"relay": "Servidor compartido: el relé no entrega ({error}).", "relay_ok": "Servidor compartido: el relé entrega otra vez.",
+           "channel": "Servidor compartido: el canal de alertas está caído desde las {since}. Las alertas pueden no llegar.",
+           "channel_ok": "Servidor compartido: el canal de alertas volvió.",
+           "decider_failed": "Servidor compartido: no se pudo decidir a quién avisar de la alerta {alert} ({error}).",
+           "alert_not_pushed": "Servidor compartido: {count} teléfonos no recibieron la alerta {alert} ({error}).",
+           "failed": "Servidor compartido: {what} falla ({error}).", "failed_ok": "Servidor compartido: funciona otra vez."},
+    "en": {"relay": "Shared server: the relay does not deliver ({error}).", "relay_ok": "Shared server: the relay delivers again.",
+           "channel": "Shared server: the alert channel is down since {since}. Alerts may not arrive.",
+           "channel_ok": "Shared server: the alert channel is back.",
+           "decider_failed": "Shared server: could not decide whom to tell about alert {alert} ({error}).",
+           "alert_not_pushed": "Shared server: {count} phones did not get alert {alert} ({error}).",
+           "failed": "Shared server: {what} fails ({error}).", "failed_ok": "Shared server: works again."},
+}
+
+
+def round_position(lat, lon):
+    return round(lat, 2), round(lon, 2)
+
+
+def place_name(position):
+    return f"{position[0]:.2f},{position[1]:.2f}"
+
+
+def read_position(body):
+    """(lat, lon) rounded to 2 decimals, or None when the body is not a valid position."""
+    lat, lon = body.get("lat"), body.get("lon")
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+               for value in (lat, lon)):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return round_position(lat, lon)
+
+
+class Devices:
+    """shared-devices.json, kept in memory: this server is the only process that uses it.
+    ponytail: the whole file is rewritten on each join, leave and new handle (positions at most every 30 s):
+    74 ms and 14.8 MB at 50,000 phones (measured 2026-12-08), so about 13 joins a second at that size. Past
+    that, sqlite3 (stdlib) with one row per phone."""
+
+    def __init__(self, path, max_devices=DEFAULT_MAX_DEVICES, clock=time.time):
+        self.path, self.max_devices, self.clock = path, max_devices, clock
+        self.lock = threading.Lock()
+        try:
+            self.devices = json.loads(path.read_text())
+        except FileNotFoundError:
+            self.devices = {}
+        self.by_hash = {device["key_hash"]: device_id for device_id, device in self.devices.items()}
+        self.at = collections.defaultdict(set)  # (lat, lon) -> device ids
+        for device_id, device in self.devices.items():
+            self.at[tuple(device["pos"])].add(device_id)
+        self.version = 0  # goes up when the set of positions changes
+        self.unsaved_since = None
+
+    def _save(self):
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.devices, separators=(",", ":")))
+        temporary.chmod(0o600)
+        temporary.replace(self.path)
+        self.unsaved_since = None
+
+    def _place(self, device_id, position):
+        old = self.devices[device_id].get("pos")
+        if old is not None:
+            self.at[tuple(old)].discard(device_id)
+            if not self.at[tuple(old)]:
+                del self.at[tuple(old)]
+                self.version += 1
+        if position is not None:
+            if position not in self.at:
+                self.version += 1
+            self.at[position].add(device_id)
+            self.devices[device_id]["pos"] = list(position)
+
+    def register(self, handle, position):
+        """{"device_id", "device_key"}, or None when the server is full."""
+        key = secrets.token_hex(32)
+        with self.lock:
+            if len(self.devices) >= self.max_devices:
+                return None
+            device_id = "d_" + secrets.token_hex(8)
+            self.devices[device_id] = {"handle": handle, "pos": None, "key_hash": appserver.sha(key)}
+            self.by_hash[self.devices[device_id]["key_hash"]] = device_id
+            self._place(device_id, position)
+            self._save()
+        return {"device_id": device_id, "device_key": key}
+
+    def by_key(self, key):
+        """(device_id, a copy of the device) for a device key, or None. The lookup is by the key's hash:
+        a wrong key leaks nothing about the right ones."""
+        with self.lock:
+            device_id = self.by_hash.get(appserver.sha(key))
+            return (device_id, dict(self.devices[device_id])) if device_id else None
+
+    def set_handle(self, device_id, handle):
+        with self.lock:
+            if device_id in self.devices:
+                self.devices[device_id]["handle"] = handle
+                self._save()
+
+    def set_position(self, device_id, position):
+        with self.lock:
+            if device_id not in self.devices:
+                return
+            self._place(device_id, position)
+            if self.unsaved_since is None:
+                self.unsaved_since = self.clock()
+            # ponytail: a crash loses at most the last 30 s of moves; the app sends again after its next move.
+            if self.clock() - self.unsaved_since >= POSITION_FLUSH_S:
+                self._save()
+
+    def flush(self):
+        with self.lock:
+            if self.unsaved_since is not None:
+                self._save()
+
+    def remove(self, device_id):
+        with self.lock:
+            device = self.devices.get(device_id)
+            if device is None:
+                return
+            self._place(device_id, None)
+            self.by_hash.pop(device["key_hash"], None)
+            del self.devices[device_id]
+            self._save()
+
+    def count(self):
+        with self.lock:
+            return len(self.devices)
+
+    def positions(self):
+        """(version, every position with a phone)."""
+        with self.lock:
+            return self.version, list(self.at)
+
+    def ids_at(self, position):
+        with self.lock:
+            return list(self.at.get(tuple(position), ()))
+
+    def handles(self, device_ids):
+        with self.lock:
+            return {device_id: self.devices[device_id]["handle"] for device_id in device_ids
+                    if device_id in self.devices and self.devices[device_id].get("handle")}
+
+
+@functools.lru_cache(maxsize=100_000)
+def cells_around(lat, lon):
+    """The level-8 cell of a point and the cells around it, out to a bit more than one cell's width: the
+    buffer that has a phone's next cell listened to before the phone gets there.
+    ponytail: sampled on a 5 x 5 grid, not S2 neighbour arithmetic; a cell under 22 km wide could fall
+    between two samples. The upgrade is s2's GetAllNeighbors ported next to topic.cell_token."""
+    tokens = set()
+    km_per_lon_degree = 111.2 * max(math.cos(math.radians(lat)), 0.01)
+    for north in (-1, -0.5, 0, 0.5, 1):
+        for east in (-1, -0.5, 0, 0.5, 1):
+            point_lat = max(-90.0, min(90.0, lat + north * AROUND_KM / 111.2))
+            tokens.add(topic.cell_token(point_lat, lon + east * AROUND_KM / km_per_lon_degree))
+    return frozenset(tokens)
+
+
+class Cells:
+    """cells.txt: what the listener must listen to. A cell stays 7 days after the last phone in or next to
+    it left, so a commuter's cells are not added and dropped every day."""
+
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock = path, clock
+        self.last_needed = {}
+        self.lock = threading.Lock()
+        self.written = None
+
+    def _write(self):
+        current = sorted(self.last_needed)
+        if current == self.written:
+            return
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text("".join(f"{token}\n" for token in current))
+        temporary.chmod(0o600)
+        temporary.replace(self.path)  # atomic: the listener never reads half a list
+        self.written = current
+
+    def add(self, position):
+        """A phone is here now."""
+        with self.lock:
+            now = self.clock()
+            for token in cells_around(*position):
+                self.last_needed[token] = now
+            self._write()
+
+    def refresh(self, positions):
+        """Every position with a phone: their cells are needed now, the rest age out after CELL_KEEP_S."""
+        with self.lock:
+            now = self.clock()
+            for position in positions:
+                for token in cells_around(*position):
+                    self.last_needed[token] = now
+            self.last_needed = {token: at for token, at in self.last_needed.items() if now - at < CELL_KEEP_S}
+            self._write()
+
+
+class ListenerState:
+    """Which cells the listener is logged in to right now, from its evidence lines."""
+
+    def __init__(self, started):
+        self.started = started  # "down since" when no login was ever seen
+        self.identities = {}  # name -> {"cells": set, "up": bool, "since": epoch s}
+        self.lock = threading.Lock()
+
+    def see(self, entry):
+        kind, name = entry.get("kind"), entry.get("identity")
+        with self.lock:
+            if kind == "login":
+                cells = {topic_[3:] for topic_ in entry.get("topics") or () if topic_.startswith("ea.")}
+                self.identities[name] = {"cells": cells, "up": True, "since": entry.get("at", 0)}
+            elif kind == "closed":
+                # A login closed on purpose (make-before-break): its cells are on another login now.
+                self.identities.pop(name, None)
+            elif kind in DOWN_KINDS and self.identities.get(name, {}).get("up"):
+                self.identities[name] = {**self.identities[name], "up": False, "since": entry.get("at", 0)}
+
+    def live_cells(self):
+        with self.lock:
+            return set().union(*(identity["cells"] for identity in self.identities.values() if identity["up"]))
+
+    def down_since(self, now):
+        """When the channel went down, or None while it is fine: no login at all is down too.
+        ponytail: a listener killed without a last line still reads as logged in. The upgrade is a line per
+        heartbeat answer from the listener, and down after two missed."""
+        with self.lock:
+            if not any(identity["up"] for identity in self.identities.values()):
+                return min((identity["since"] for identity in self.identities.values()), default=self.started)
+            down = [identity["since"] for identity in self.identities.values()
+                    if not identity["up"] and now - identity["since"] > DOWN_GRACE_S]
+            return min(down, default=None)
+
+
+def read_new_lines(path, position):
+    """(complete lines added since position, new position). position is (inode, offset): a new file in its
+    place, or one that shrank, was rotated and is read from the start."""
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return [], (None, 0)
+    inode, offset = position
+    if inode != stat.st_ino or stat.st_size < offset:
+        offset = 0
+    if stat.st_size == offset:
+        return [], (stat.st_ino, offset)
+    with open(path, "rb") as handle:
+        handle.seek(offset)
+        data = handle.read(stat.st_size - offset)
+    end = data.rfind(b"\n") + 1  # a line still being written waits for the next read
+    lines = []
+    for raw in data[:end].splitlines():
+        try:
+            lines.append(json.loads(raw))
+        except ValueError:
+            continue
+    return lines, (stat.st_ino, offset + end)
+
+
+class Notices:
+    """The admin link: each problem told once when it starts and once when it ends."""
+
+    def __init__(self, send, language="es", clock=time.time):
+        self.send, self.clock = send, clock
+        self.texts = NOTICES.get(language, NOTICES["es"])
+        self.open = set()
+
+    def problem(self, key, text=None, **values):
+        if key not in self.open:
+            self.open.add(key)
+            self.send(self.texts[text or key].format(**values), "high")
+
+    def clear(self, key, text=None):
+        if key in self.open:
+            self.open.discard(key)
+            self.send(self.texts[f"{text or key}_ok"], "default")
+
+    def note(self, key, **values):
+        self.send(self.texts[key].format(**values), "high")
+
+
+class Fanout:
+    """From one decoded alert to the phones it concerns: one Decider for the life of the server over the
+    distinct 1 km positions, then every phone at each position, in batches to the relay."""
+
+    def __init__(self, devices, relay_loader, notices, language="es", clock=time.time, sleep=time.sleep,
+                 batch=PUSH_BATCH, parallel=PUSH_PARALLEL, retry=None):
+        self.devices, self.relay_loader, self.notices = devices, relay_loader, notices
+        # Retries run away from the evidence reader, which must never wait (a revision or the next quake).
+        self.retry = retry or (lambda work: threading.Thread(target=work, daemon=True).start())
+        self.language, self.clock, self.sleep = language, clock, sleep
+        self.batch, self.parallel = batch, parallel
+        self.decider = topic.Decider([])
+        self.places_version = None
+        self.relay_ok = True
+        self.last_failure = None
+        self.took_action_at = {}  # device id -> when it was last sent take_action
+
+    def sync_places(self):
+        version, positions = self.devices.positions()
+        if version != self.places_version:
+            self.decider.set_places([{"name": place_name(position), "lat": position[0], "lon": position[1]}
+                                     for position in positions])
+            self.places_version = version
+
+    def on_alert(self, alert, received):
+        """Returns {(level, late): number of phones} for what was sent."""
+        self.sync_places()
+        try:
+            decisions, _ = self.decider.judge(alert, received)
+        except Exception as failure:  # noqa: BLE001 - the rule must never fail silently
+            self.notices.note("decider_failed", alert=alert.get("id"), error=f"{type(failure).__name__}: {failure}")
+            return {}
+        groups = collections.defaultdict(list)
+        for decision in decisions:
+            position = tuple(float(part) for part in decision["place"].split(","))
+            groups[(decision["level"], decision["status"] == "late")].extend(self.devices.ids_at(position))
+        # Every group goes out once before any retry, the phones told to take action first.
+        leftovers = []
+        for level, late in sorted(groups, key=lambda group: (group[0] != "take_action", group[1])):
+            out = self.alert_for(alert, level, late, received)
+            if level == "take_action":
+                self.took_action_at = {device_id: at for device_id, at in self.took_action_at.items()
+                                       if received - at < appserver.ALERT_TTL_S}
+                self.took_action_at.update(dict.fromkeys(groups[(level, late)], received))
+            pending = self.send_round(self.devices.handles(groups[(level, late)]), out)
+            if pending:
+                leftovers.append((pending, out))
+        for pending, out in leftovers:
+            self.retry(lambda pending=pending, out=out: self.retry_until_stale(pending, out))
+        return {group: len(device_ids) for group, device_ids in groups.items()}
+
+    def alert_for(self, alert, level, late, received):
+        texts = ALERT_TEXT.get(self.language, ALERT_TEXT["es"])
+        magnitude = alert.get("magnitude")
+        body = texts[level].format(m=magnitude) if magnitude is not None else texts[f"{level}_no_m"]
+        # The level is in the id: an upgrade to take_action is a new alert for the app, a repeat is not.
+        out = {"id": f"{alert['id']}:{level}", "receptor": "canarito", "lang": self.language,
+               "title": texts["title"], "body": body, "sent_at": int(received)}
+        if magnitude is not None:
+            out["magnitude"] = magnitude
+        if late:
+            out["late"] = True
+        return out
+
+    def push_batch(self, relay, handles, alert):
+        try:
+            return relay.push(handles, alert)
+        except appserver.RelayError as error:
+            return error
+
+    def send_round(self, pending, alert):
+        """One try for every phone in pending ({device_id: handle}), in parallel batches. Returns the phones
+        still to try. Gone and rejected phones are forgotten."""
+        failure = None
+        relay = self.relay_loader()
+        if relay is None:
+            failure = "no relay configured"
+        else:
+            ids = list(pending)
+            batches = [ids[start:start + self.batch] for start in range(0, len(ids), self.batch)]
+            with concurrent.futures.ThreadPoolExecutor(self.parallel) as pool:
+                answers = list(pool.map(lambda chunk: self.push_batch(relay, [pending[i] for i in chunk], alert),
+                                        batches))
+            for chunk, answer in zip(batches, answers):
+                if isinstance(answer, Exception):
+                    failure = str(answer)
+                    continue
+                for device_id, result in zip(chunk, answer):
+                    status = result.get("status") if isinstance(result, dict) else None
+                    if status == "sent":
+                        del pending[device_id]
+                    elif status in ("gone", "rejected"):
+                        # ponytail: no notice per phone here; at this size the admin would drown in them.
+                        self.devices.remove(device_id)
+                        del pending[device_id]
+                    else:
+                        failure = result.get("reason", "unknown") if isinstance(result, dict) else "unknown"
+        if failure:
+            self.notices.problem("relay", error=failure)
+            self.relay_ok = False
+        else:
+            self.notices.clear("relay")
+            self.relay_ok = True
+        self.last_failure = failure
+        return pending
+
+    def retry_until_stale(self, pending, alert):
+        """Like appserver.deliver_alert: every phone that did not get it is tried again while the alert is
+        under 3 minutes old. Returns how many never got it."""
+        while pending:
+            if self.clock() - alert["sent_at"] > appserver.ALERT_TTL_S:
+                self.notices.note("alert_not_pushed", count=len(pending), alert=alert["id"],
+                                  error=self.last_failure or "")
+                return len(pending)
+            self.sleep(appserver.RETRY_EVERY_S)
+            if alert["id"].endswith(":be_aware"):
+                # A phone told to take action since then must not get the weaker alert last.
+                # ponytail: any take_action within the alert's 3 minutes counts as the same quake.
+                pending = {device_id: handle for device_id, handle in pending.items()
+                           if self.took_action_at.get(device_id, 0) < alert["sent_at"] - 90}
+                if not pending:
+                    return 0
+            pending = self.send_round(pending, alert)
+        return 0
+
+
+class RegisterLimit:
+    """At most REGISTER_PER_IP_PER_HOUR new phones per address and hour. In memory only, for one hour."""
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.times = {}
+        self.lock = threading.Lock()
+
+    def allow(self, address):
+        with self.lock:
+            now = self.clock()
+            if len(self.times) > 10_000:
+                self.times = {key: times for key, times in self.times.items() if now - times[-1] < 3600}
+            times = [at for at in self.times.get(address, []) if now - at < 3600]
+            if len(times) >= REGISTER_PER_IP_PER_HOUR:
+                self.times[address] = times
+                return False
+            self.times[address] = times + [now]
+            return True
+
+
+class Server:
+    """Everything the shared server holds, so the HTTP side and the threads share one of each."""
+
+    def __init__(self, config_dir, evidence_path, cells_path, relay_loader, send_notice, language="es",
+                 max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None):
+        self.clock, self.sleep, self.language = clock, sleep, language
+        self.devices = Devices(config_dir / "shared-devices.json", max_devices, clock)
+        self.cells = Cells(cells_path, clock)
+        self.state = ListenerState(clock())
+        self.notices = Notices(send_notice, language, clock)
+        self.fanout = Fanout(self.devices, relay_loader, self.notices, language, clock, sleep, retry=retry)
+        self.relay_loader = relay_loader
+        self.register_limit = RegisterLimit(clock)
+        self.evidence_path = evidence_path
+        self.position = (None, 0)
+
+    def start_tail(self):
+        """Reads the evidence written so far for the listener's state only: an old alert is not sent again."""
+        lines, self.position = read_new_lines(self.evidence_path, (None, 0))
+        for entry in lines:
+            self.state.see(entry)
+        self.cells.refresh(self.devices.positions()[1])
+
+    def tail_once(self):
+        lines, self.position = read_new_lines(self.evidence_path, self.position)
+        for entry in lines:
+            self.state.see(entry)
+            if entry.get("kind") != "push" or entry.get("repeated"):
+                continue
+            for alert in entry.get("alerts") or ():
+                if alert.get("kind") == "earthquake" and alert.get("mode") == "live":
+                    self.fanout.on_alert(alert, entry.get("at") or self.clock())
+
+    def watch_once(self):
+        now = self.clock()
+        down = self.state.down_since(now)
+        if down is not None:
+            self.notices.problem("channel", since=time.strftime("%H:%M", time.localtime(down)))
+        else:
+            self.notices.clear("channel")
+        self.devices.flush()
+
+    def status(self, device):
+        listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in self.state.live_cells()
+        channel_ok = self.state.down_since(self.clock()) is None
+        up = bool(self.state.live_cells())
+        return {"receptor": "canarito", "covered": up and listening and channel_ok, "receptor_up": up,
+                "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok}
+
+    def test_push(self, device):
+        alert = {"id": f"test-{secrets.token_hex(4)}", "receptor": "canarito", "lang": self.language,
+                 "title": "Canarito", "test": True, "sent_at": int(self.clock()),
+                 "body": TEST_TEXT.get(self.language, TEST_TEXT["es"])}
+        try:
+            relay = self.relay_loader()
+            result = relay.push([device["handle"]], alert)[0] if relay else {"status": "failed"}
+        except appserver.RelayError:
+            result = {"status": "failed"}
+        return isinstance(result, dict) and result.get("status") == "sent"
+
+    def run_forever(self, bind, port):
+        self.start_tail()
+
+        def loop(what, step, every):
+            while True:
+                try:
+                    step()
+                    self.notices.clear(f"failed:{what}", "failed")
+                except Exception as failure:  # noqa: BLE001 - a thread that dies is a silent server
+                    self.notices.problem(f"failed:{what}", "failed", what=what, error=f"{type(failure).__name__}: {failure}")
+                self.sleep(every)
+
+        for what, step, every in (("reading the evidence", self.tail_once, TAIL_EVERY_S),
+                                  ("the watch", self.watch_once, WATCH_EVERY_S),
+                                  ("cells.txt", lambda: self.cells.refresh(self.devices.positions()[1]), CELLS_REFRESH_S)):
+            threading.Thread(target=loop, args=(what, step, every), daemon=True).start()
+        make_server(bind, port, self).serve_forever()
+
+
+def client_address(handler):
+    """The phone's address. Behind the local TLS front it is the last X-Forwarded-For entry, the one the
+    front itself added; any other sender cannot set it."""
+    peer = handler.client_address[0]
+    forwarded = handler.headers.get("X-Forwarded-For")
+    if peer in ("127.0.0.1", "::1") and forwarded:
+        return forwarded.split(",")[-1].strip()
+    return peer
+
+
+def make_server(bind, port, server, clock=time.time):
+    """docs/app-contract.md for a shared server: /v1/register instead of /v1/pair, the rest as before."""
+    last_position, last_test = {}, {}
+
+    class Handler(appserver.JsonHandler):
+        def device(self):
+            header = self.headers.get("Authorization", "")
+            found = server.devices.by_key(header[7:]) if header.startswith("Bearer ") else None
+            if not found:
+                self.fail(401, "bad_key")
+            return found
+
+        def route(self, method):
+            path = urllib.parse.urlsplit(self.path).path
+            if (method, path) == ("POST", "/v1/register"):
+                return self.register()
+            if path not in ("/v1/device", "/v1/position", "/v1/status", "/v1/test"):
+                return self.fail(404, "not_found")
+            found = self.device()
+            if not found:
+                return None
+            device_id, device = found
+            now = clock()
+            if (method, path) == ("PUT", "/v1/device"):
+                body = self.json_body()
+                if body is None:
+                    return None
+                handle = body.get("handle")
+                if not isinstance(handle, str) or not 0 < len(handle) <= 1000:
+                    return self.fail(400, "bad_request")
+                server.devices.set_handle(device_id, handle)
+                return self.reply(204)
+            if (method, path) == ("DELETE", "/v1/device"):
+                server.devices.remove(device_id)
+                return self.reply(204)
+            if (method, path) == ("GET", "/v1/status"):
+                return self.reply(200, server.status(device))
+            if (method, path) == ("POST", "/v1/position"):
+                body = self.json_body()
+                if body is None:
+                    return None
+                if now - last_position.get(device_id, -appserver.POSITION_EVERY_S) < appserver.POSITION_EVERY_S:
+                    return self.fail(429, "slow_down")
+                position = read_position(body)
+                if position is None:
+                    return self.fail(400, "bad_request")
+                last_position[device_id] = now
+                server.devices.set_position(device_id, position)
+                server.cells.add(position)
+                return self.reply(204)
+            if (method, path) == ("POST", "/v1/test"):
+                if now - last_test.get(device_id, -appserver.TEST_EVERY_S) < appserver.TEST_EVERY_S:
+                    return self.fail(429, "slow_down")
+                last_test[device_id] = now
+                return self.reply(204) if server.test_push(device) else self.fail(502, "relay_failed")
+            return self.fail(404, "not_found")
+
+        def register(self):
+            body = self.json_body()
+            if body is None:
+                return None
+            handle, position = body.get("handle"), read_position(body)
+            if not isinstance(handle, str) or not 0 < len(handle) <= 1000 or position is None:
+                return self.fail(400, "bad_request")
+            if not server.register_limit.allow(client_address(self)):
+                return self.fail(429, "slow_down")
+            registered = server.devices.register(handle, position)
+            if registered is None:
+                return self.fail(503, "full")
+            server.cells.add(position)
+            return self.reply(200, registered)
+
+    return ThreadingHTTPServer((bind, port), Handler)

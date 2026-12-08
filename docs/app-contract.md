@@ -94,6 +94,23 @@ and never expires, until `pair --name X --demo-off`. The app sees no difference.
 phones paired with it get `POST /v1/test` pushes only (rate: once per 10 s), never real alerts,
 and their positions are ignored (`204`). Meant for a server with no real people.
 
+### 2e. Shared server: joining with no QR
+
+A shared server (`canarito.py serve --shared`) has no pairing secret. The app carries its `server`,
+`relay` and `sid` as constants, does step 2a, then:
+
+`POST {server}/v1/register`
+
+```json
+{"handle": "<from 2a>", "lat": 4.71, "lon": -74.07}
+```
+
+Answer `200` with `{"device_id": "d_...", "device_key": "<64 hex chars>"}`, used as in 2b. There is no
+receptor and no name. The server keeps the handle, the position rounded to 2 decimals and the hash of
+the key, nothing else. `429 slow_down`: more than 10 new phones in an hour from one address. `503 full`:
+the server holds as many phones as it takes. `/v1/pair` answers `404` there. Sections 2c, 3 and 4a work
+the same; the alert push (4) has `receptor: "canarito"` and an `id` that ends in its level.
+
 ## 3. Position
 
 `POST {server}/v1/position` (Bearer)
@@ -165,6 +182,11 @@ The server sends an alert to the relay when its receptor posts one to the recept
 ```json
 {"receptor": "sebastian", "covered": true, "receptor_up": true, "relay_ok": true, "following": false}
 ```
+
+A shared server adds `"listening"` (the level-8 cell of this phone's position is in a live login of its
+listener) and `"channel_ok"` (no login of its listener has been down more than 5 minutes, and at least
+one is up). `covered` there is `receptor_up`, `listening` and `channel_ok` together, and `following` is
+always true. Either one false: the app says "alerts may not arrive", as for `receptor_up`.
 
 `covered`: this phone's receptor, or another one sending for it, can get alerts right now.
 `receptor_up`: the receptor process answered in the last 2 minutes. `relay_ok`: the last push to
@@ -278,6 +300,7 @@ over 512 KB; between 32 KB and 512 KB it is refused after the check, unless the 
 | 404 | `not_found` | server: unknown path |
 | 413 | `too_large` | body over the limit |
 | 429 | `rate_limited` | relay: over 30/min for this server |
-| 429 | `slow_down` | server: position more than once per 10 s, or test more than once per 10 min |
+| 429 | `slow_down` | server: position more than once per 10 s, or test more than once per 10 min, or (shared) more than 10 joins an hour from one address |
+| 503 | `full` | shared server: no room for another phone |
 | 502 | `relay_failed` | server: the relay did not deliver the test push |
 | 502 | `apns_unavailable` | relay: APNs unreachable or not configured |

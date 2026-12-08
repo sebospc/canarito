@@ -353,50 +353,67 @@ def deliver_alert(devices, relay_loader, health, receptor, alert, set_relay_ok,
         sleep(RETRY_EVERY_S)
 
 
+class JsonHandler(BaseHTTPRequestHandler):
+    """JSON in and out, as docs/app-contract.md says. No request log: it would hold the client's address
+    and, next to /v1/position, a trail of where a phone went."""
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body=None, headers=()):
+        payload = b"" if body is None else json.dumps(body).encode()
+        self.send_response(status)
+        if payload:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def fail(self, status, error):
+        self.reply(status, {"error": error})
+
+    def body(self):
+        """The request text; replies and returns None when it is too big."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            self.fail(413, "too_large")
+            return None
+        return self.rfile.read(length).decode(errors="replace")
+
+    def json_body(self):
+        text = self.body()
+        if text is None:
+            return None
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            self.fail(400, "bad_request")
+            return None
+        return parsed
+
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_PUT(self):
+        self.route("PUT")
+
+    def do_DELETE(self):
+        self.route("DELETE")
+
+
 def make_server(bind, port, devices, relay_loader, status_for, language_for, save_position,
                 read_position, clock=time.time):
     """The HTTP side of docs/app-contract.md, sections 2 to 4."""
     last_position, last_test = {}, {}
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def reply(self, status, body=None, headers=()):
-            payload = b"" if body is None else json.dumps(body).encode()
-            self.send_response(status)
-            if payload:
-                self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            for name, value in headers:
-                self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def fail(self, status, error):
-            self.reply(status, {"error": error})
-
-        def body(self):
-            """The request text; replies and returns None when it is too big."""
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
-                self.fail(413, "too_large")
-                return None
-            return self.rfile.read(length).decode(errors="replace")
-
-        def json_body(self):
-            text = self.body()
-            if text is None:
-                return None
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                parsed = None
-            if not isinstance(parsed, dict):
-                self.fail(400, "bad_request")
-                return None
-            return parsed
-
+    class Handler(JsonHandler):
         def device(self):
             header = self.headers.get("Authorization", "")
             found = devices.by_key(header[7:]) if header.startswith("Bearer ") else None
@@ -482,17 +499,5 @@ def make_server(bind, port, devices, relay_loader, status_for, language_for, sav
             except RelayError:
                 result = {"status": "failed"}
             return self.reply(204) if result.get("status") == "sent" else self.fail(502, "relay_failed")
-
-        def do_GET(self):
-            self.route("GET")
-
-        def do_POST(self):
-            self.route("POST")
-
-        def do_PUT(self):
-            self.route("PUT")
-
-        def do_DELETE(self):
-            self.route("DELETE")
 
     return ThreadingHTTPServer((bind, port), Handler)

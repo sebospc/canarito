@@ -447,6 +447,12 @@ class Decider:
         self.quakes = []  # {"lat", "lon", "origin", "told": {place name: level}, "nobody_inside": bool}
         self.lock = threading.Lock()  # one Decider for every listener: the same quake comes on many sockets
 
+    def set_places(self, places):
+        """A new list of places, swapped under the lock: a judge in progress sees the old list or the new one,
+        never half of each. What was told per quake stays, so a revision does not re-tell anyone."""
+        with self.lock:
+            self.places = places
+
     def same_quake(self, alert):
         self.quakes = [quake for quake in self.quakes if alert["origin"] - quake["origin"] < 3600]
         for quake in self.quakes:

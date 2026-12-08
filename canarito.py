@@ -1323,6 +1323,17 @@ def drill(args):
 def serve(args):
     """What the app talks to: pairing, positions, status. Put HTTPS in front of it (a tunnel or a
     reverse proxy); it listens on this computer only unless told otherwise."""
+    if args.shared:
+        if not (args.evidence and args.cells and args.admin_url):
+            sys.exit("--shared needs --evidence, --cells and --admin-url")
+        import shared
+        server = shared.Server(CONFIG_DIR, Path(args.evidence).expanduser(), Path(args.cells).expanduser(),
+                               lambda: appserver.load_relay(CONFIG_DIR),
+                               lambda text, priority: post_notice(args.admin_url, args.admin_token, text, priority),
+                               args.language, args.max_devices)
+        log(f"shared app server on {args.bind}:{args.port}")
+        server.run_forever(args.bind, args.port)
+        return
     appserver.Devices(CONFIG_DIR).set_serve_port(args.port)
     server = appserver.make_server(args.bind, args.port, appserver.Devices(CONFIG_DIR),
                                    lambda: appserver.load_relay(CONFIG_DIR), app_status, receptor_language,
@@ -1386,6 +1397,14 @@ def main(argv=None):
     serve_parser = commands.add_parser("serve", help="run the server the iPhone app talks to")
     serve_parser.add_argument("--bind", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8787)
+    serve_parser.add_argument("--shared", action="store_true",
+                              help="the default shared server: phones join with no QR (docs/app-contract.md)")
+    serve_parser.add_argument("--evidence", help="shared: the listener's evidence file, read for alerts")
+    serve_parser.add_argument("--cells", help="shared: where to write the cells the listener must listen to")
+    serve_parser.add_argument("--admin-url", help="shared: ntfy topic URL for the admin's notices")
+    serve_parser.add_argument("--admin-token", help="shared: ntfy access token for --admin-url")
+    serve_parser.add_argument("--language", choices=("es", "en"), default="es", help="shared: alert language")
+    serve_parser.add_argument("--max-devices", type=int, default=50_000, help="shared: phones before 503 full")
     serve_parser.set_defaults(handler=serve)
 
     args = parser.parse_args(argv)

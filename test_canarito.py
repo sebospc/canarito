@@ -1,10 +1,12 @@
 """python3 -m unittest test_canarito"""
 import base64
+import io
 import hmac
 import hashlib
 import urllib.error
 import urllib.parse
 import json
+import math
 import os
 import tempfile
 import time
@@ -889,6 +891,293 @@ class AppTest(unittest.TestCase):
         self.assertEqual(seen["headers"]["x-canarito-signature"], expected)
         self.assertEqual((seen["url"], seen["headers"]["x-canarito-server"], seen["headers"]["x-canarito-timestamp"]),
                          ("https://relay.example.org/v1/push", "a1" * 16, "1791650000"))
+
+
+class SharedTest(unittest.TestCase):
+    """The default shared server (shared.py): join with no QR, cells.txt, alerts from the listener's evidence."""
+    PANAMA_M445 = base64.b64decode((Path(__file__).parent / "testdata/quake_panama_20261208.b64").read_text())
+    RIO_GRANDE, ZAPOTILLO, MONTIJO, TOKYO = (7.7846, -81.4214), (7.7808, -81.5336), (7.7, -81.1), (35.68, 139.69)
+
+    def setUp(self):
+        import shared
+        import topic
+        self.shared, self.topic = shared, topic
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.now = 1_796_759_526.0
+        self.relay = FakeRelay([])
+        self.notices = []
+        self.evidence = self.dir / "evidence.jsonl"
+        self.evidence.write_text("")
+        self.events = []  # pushes and sleeps, in order
+        self.retries = []  # retry work handed off by the evidence reader, run by the test when it wants
+        self.server = shared.Server(self.dir, self.evidence, self.dir / "cells.txt", lambda: self.relay,
+                                    lambda text, priority: self.notices.append((text, priority)), "es",
+                                    max_devices=50, clock=lambda: self.now, sleep=self.advance,
+                                    retry=self.retries.append)
+
+    def advance(self, seconds):
+        self.events.append(("sleep", seconds))
+        self.now += seconds
+
+    def serve(self):
+        import threading
+        import urllib.request
+        server = self.shared.make_server("127.0.0.1", 0, self.server, clock=lambda: self.now)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def call(method, path, body=None, key=None, headers=None):
+            headers = {**({"Authorization": f"Bearer {key}"} if key else {}), **(headers or {})}
+            request = urllib.request.Request(base + path, method=method, headers=headers,
+                                             data=json.dumps(body).encode() if body is not None else None)
+            try:
+                with urllib.request.urlopen(request) as response:
+                    text = response.read()
+                    return response.status, json.loads(text) if text else None
+            except urllib.error.HTTPError as error:
+                text = error.read()
+                return error.code, json.loads(text) if text else None
+        return call
+
+    def append(self, *lines):
+        with open(self.evidence, "a") as handle:
+            handle.write("".join(json.dumps(line) + "\n" for line in lines))
+
+    def login(self, identity, *positions, at=None):
+        return {"at": at or self.now, "kind": "login", "identity": identity,
+                "topics": [f"ea.{self.topic.cell_token(*position)}" for position in positions]}
+
+    def panama_push(self, at, repeated=None, **changes):
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        return {"at": at, "kind": "push", "identity": "wide3", "repeated": repeated, "alerts": [{**alert, **changes}]}
+
+    def test_a_phone_joins_with_no_qr_and_only_handle_position_and_key_hash_are_kept(self):
+        call = self.serve()
+        stderr = io.StringIO()
+        with mock.patch("sys.stderr", stderr):
+            status, joined = call("POST", "/v1/register", {"handle": "h1", "lat": 4.71234, "lon": -74.07219})
+        self.assertEqual((status, sorted(joined)), (200, ["device_id", "device_key"]))
+        self.assertEqual(stderr.getvalue(), "")  # no request log: it would hold the address
+        saved = (self.dir / "shared-devices.json").read_text()
+        self.assertEqual(json.loads(saved), {joined["device_id"]: {
+            "handle": "h1", "pos": [4.71, -74.07], "key_hash": appserver.sha(joined["device_key"])}})
+        self.assertNotIn("127.0.0.1", saved)
+        self.assertEqual(oct((self.dir / "shared-devices.json").stat().st_mode & 0o777), "0o600")
+        key = joined["device_key"]
+        self.assertEqual(call("POST", "/v1/pair", {"secret": "x", "handle": "h"})[0], 404)
+        self.assertEqual(call("GET", "/v1/status", key="wrong")[0], 401)
+        self.assertEqual(call("POST", "/v1/position", {"lat": 6.25184, "lon": -75.56359}, key=key)[0], 204)
+        self.assertEqual(call("POST", "/v1/position", {"lat": 6.3, "lon": -75.5}, key=key)[1], {"error": "slow_down"})
+        self.server.devices.flush()
+        self.assertEqual(json.loads((self.dir / "shared-devices.json").read_text())[joined["device_id"]]["pos"],
+                         [6.25, -75.56])
+        self.assertEqual(call("PUT", "/v1/device", {"handle": "h2"}, key=key)[0], 204)
+        self.assertEqual(self.server.devices.handles([joined["device_id"]]), {joined["device_id"]: "h2"})
+        self.assertEqual(call("POST", "/v1/register", {"handle": "h1", "lat": 91, "lon": 0})[0], 400)
+        self.assertEqual(call("DELETE", "/v1/device", key=key)[0], 204)
+        self.assertEqual((call("GET", "/v1/status", key=key)[0], self.server.devices.count()), (401, 0))
+
+    def test_ten_phones_an_hour_per_address_and_a_cap_on_the_total(self):
+        call = self.serve()
+        join = lambda address: call("POST", "/v1/register", {"handle": "h", "lat": 4.71, "lon": -74.07},
+                                    headers={"X-Forwarded-For": f"10.9.9.9, {address}"})[0]
+        self.assertEqual([join("203.0.113.5") for _ in range(11)], [200] * 10 + [429])
+        self.assertEqual(join("203.0.113.6"), 200)  # behind the local front, the address it added counts
+        self.now += 3601
+        self.assertEqual(join("203.0.113.5"), 200)
+        for n in range(38):
+            join(f"198.51.100.{n}")
+        self.assertEqual(self.server.devices.count(), 50)
+        self.assertEqual(call("POST", "/v1/register", {"handle": "h", "lat": 4.71, "lon": -74.07},
+                              headers={"X-Forwarded-For": "198.51.100.200"}), (503, {"error": "full"}))
+
+    def test_the_cells_around_a_phone_cover_everything_one_cell_width_away(self):
+        for lat, lon in ((4.71, -74.07), self.RIO_GRANDE, (60.17, 24.94), (-33.45, -70.67), (45.0, 45.0)):
+            around = self.shared.cells_around(lat, lon)
+            self.assertIn(self.topic.cell_token(lat, lon), around)
+            self.assertGreaterEqual(len(around), 9)
+            for north_km in range(-38, 39, 4):
+                for east_km in range(-38, 39, 4):
+                    point = (lat + north_km / 111.2, lon + east_km / (111.2 * math.cos(math.radians(lat))))
+                    self.assertIn(self.topic.cell_token(*point), around, (lat, lon, north_km, east_km))
+
+    def test_cells_txt_holds_the_cells_of_phones_and_drops_them_a_week_after_the_last_phone_left(self):
+        rio = self.server.devices.register("h1", self.shared.round_position(*self.RIO_GRANDE))
+        self.server.cells.add(self.shared.round_position(*self.RIO_GRANDE))
+        self.server.devices.register("h2", self.shared.round_position(*self.TOKYO))
+        self.server.cells.add(self.shared.round_position(*self.TOKYO))
+        cells = set((self.dir / "cells.txt").read_text().split())
+        self.assertEqual(cells, set(self.shared.cells_around(7.78, -81.42)) | set(self.shared.cells_around(35.68, 139.69)))
+        self.assertFalse((self.dir / "cells.tmp").exists())
+        self.server.devices.remove(rio["device_id"])
+        self.now += 6 * 86400
+        self.server.cells.refresh(self.server.devices.positions()[1])
+        self.assertIn(self.topic.cell_token(*self.RIO_GRANDE), (self.dir / "cells.txt").read_text().split())
+        self.now += 86400 + 1
+        self.server.cells.refresh(self.server.devices.positions()[1])
+        self.assertEqual(set((self.dir / "cells.txt").read_text().split()), set(self.shared.cells_around(35.68, 139.69)))
+
+    def test_8fae3_from_the_evidence_file_reaches_the_phones_inside_and_no_one_else(self):
+        joined = {name: self.server.devices.register(f"h-{name}", self.shared.round_position(*position))["device_id"]
+                  for name, position in (("rio1", self.RIO_GRANDE), ("rio2", self.RIO_GRANDE),
+                                         ("zapotillo", self.ZAPOTILLO), ("montijo", self.MONTIJO), ("tokyo", self.TOKYO))}
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        at = alert["origin"] + 29.36  # when it came on 8-Dec-2026
+        self.append(self.login("wide3", self.RIO_GRANDE, self.MONTIJO, at=at - 3000),
+                    self.panama_push(at - 5000, id="older-alert", origin=alert["origin"] - 5000))
+        self.server.start_tail()
+        self.server.tail_once()
+        self.assertEqual(self.relay.pushes, [])  # what was in the file before the start is not sent again
+        self.now = at
+        self.append(self.panama_push(at), self.panama_push(at + 0.01, repeated=True))
+        self.server.tail_once()
+        ((handles, sent),) = self.relay.pushes
+        self.assertEqual(sorted(handles), ["h-rio1", "h-rio2", "h-zapotillo"])
+        self.assertEqual({key: sent[key] for key in ("id", "receptor", "lang", "title", "body", "magnitude", "sent_at")},
+                         {"id": f"{alert['id']}:be_aware", "receptor": "canarito", "lang": "es", "title": "Alerta de sismo",
+                          "body": "Sismo M4.5 cerca de tu zona. Puede sentirse un temblor.", "magnitude": 4.45,
+                          "sent_at": int(at)})
+        self.assertEqual(sent.get("late"), True)  # 29 s after origin, 7 km away: the shaking had passed
+        self.append(self.panama_push(at + 2, id="revision"))  # a revision tells no one twice
+        self.server.tail_once()
+        self.assertEqual(len(self.relay.pushes), 1)
+        self.assertEqual(self.server.devices.count(), len(joined))
+
+    def test_a_phone_that_arrives_during_a_quake_is_told_and_the_others_not_again(self):
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        at = alert["origin"] + 1
+        self.server.devices.register("h-rio", self.shared.round_position(*self.RIO_GRANDE))
+        self.server.start_tail()
+        self.now = at
+        self.append(self.panama_push(at))
+        self.server.tail_once()
+        decider = self.server.fanout.decider
+        self.server.devices.register("h-zapotillo", self.shared.round_position(*self.ZAPOTILLO))
+        self.append(self.panama_push(at + 3, id="revision"))
+        self.server.tail_once()
+        self.assertIs(self.server.fanout.decider, decider)  # one Decider for the life of the server
+        self.assertEqual([handles for handles, _ in self.relay.pushes], [["h-rio"], ["h-zapotillo"]])
+
+    def test_partial_lines_wait_and_a_rotated_file_is_read_from_the_start(self):
+        self.server.start_tail()
+        with open(self.evidence, "a") as handle:
+            handle.write('{"at": 1, "kind": "login", "identity": "a", "topics": ["ea.8fae3"]')
+        self.server.tail_once()
+        self.assertEqual(self.server.state.live_cells(), set())
+        with open(self.evidence, "a") as handle:
+            handle.write("}\n")
+        self.server.tail_once()
+        self.assertEqual(self.server.state.live_cells(), {"8fae3"})
+        rotated = self.dir / "evidence.new"  # rotation by rename: a new file of the same size
+        rotated.write_text(json.dumps({"at": 2, "kind": "login", "identity": "b", "topics": ["ea.8fb1d"]}) + "\n")
+        rotated.replace(self.evidence)
+        self.server.tail_once()
+        self.assertEqual(self.server.state.live_cells(), {"8fae3", "8fb1d"})
+
+    def test_many_phones_go_in_batches_of_1000_and_dead_ones_are_forgotten(self):
+        position = self.shared.round_position(*self.RIO_GRANDE)
+        self.server.devices.max_devices = 3000
+        with mock.patch.object(self.shared.Devices, "_save"):
+            ids = [self.server.devices.register(f"h{n}", position)["device_id"] for n in range(2500)]
+        failed_once = []
+
+        class Relay:  # answers by handle: the batches go out in parallel, in no fixed order
+            def push(_, handles, alert):
+                if "h0" in handles and not failed_once:
+                    failed_once.append(True)
+                    raise appserver.RelayError("relay answered 503")
+                self.relay.pushes.append((handles, alert))
+                return [{"status": "gone" if 1000 <= int(handle[1:]) < 2000 else "sent"} for handle in handles]
+        self.relay = Relay()
+        self.relay.pushes = []
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        self.now = alert["origin"] + 1
+        sent = self.server.fanout.on_alert(alert, self.now)
+        self.assertEqual(sent, {("be_aware", False): 2500})
+        (retry,) = self.retries
+        retry()
+        self.assertEqual(sorted(len(handles) for handles, _ in self.relay.pushes), [500, 1000, 1000])  # + 1 refused
+        self.assertIn("h0", self.relay.pushes[-1][0])  # the failed batch went again, after the others
+        self.assertEqual(self.server.devices.count(), 1500)  # the 1000 APNs called gone
+        self.assertEqual([priority for _, priority in self.notices], ["high", "default"])  # relay down, then ok
+        self.assertEqual(set(self.server.devices.handles(ids)), set(ids) - {ids[n] for n in range(1000, 2000)})
+
+    def test_phones_told_to_take_action_go_first_and_a_failing_phone_never_holds_up_the_reader(self):
+        origin = self.now - 2
+        alert = {"id": "near", "kind": "earthquake", "mode": "live", "origin": origin, "issued": origin + 1,
+                 "lat": 4.6, "lon": -74.1, "depth_km": 10, "magnitude": 6.1,
+                 "contours": [{"mmi": "5+", "center": (4.6, -74.1), "radius_km": 15},
+                              {"mmi": "3", "center": (4.6, -74.1), "radius_km": 80}]}
+        self.server.devices.register("far", (4.9, -74.1))  # 33 km: be_aware
+        self.server.devices.register("near", (4.61, -74.1))  # 1 km: take_action
+        events = self.events
+
+        class Relay:
+            def push(_, handles, sent):
+                events.append(("push", sent["id"], tuple(handles)))
+                return [{"status": "failed", "reason": "apns_503"} if handle == "far" else {"status": "sent"}
+                        for handle in handles]
+        self.relay = Relay()
+        self.server.start_tail()
+        self.append({"at": self.now, "kind": "push", "identity": "a", "repeated": None, "alerts": [alert]})
+        self.server.tail_once()
+        self.assertEqual(self.events, [("push", "near:take_action", ("near",)), ("push", "near:be_aware", ("far",))])
+        (retry,) = self.retries  # the reader returned without a single sleep; the retry waits on its own
+        self.assertEqual(retry(), 1)  # "far" never got it, and the admin is told
+        self.assertEqual(self.events[2], ("sleep", appserver.RETRY_EVERY_S))
+        self.assertTrue(all(event[1:] == ("near:be_aware", ("far",)) for event in self.events[2:] if event[0] == "push"))
+        self.assertIn("1 teléfonos no recibieron la alerta near:be_aware (apns_503)", self.notices[-1][0])
+
+    def test_a_be_aware_retry_stops_for_a_phone_that_was_told_to_take_action_since(self):
+        origin = self.now - 2
+        base = {"kind": "earthquake", "mode": "live", "origin": origin, "issued": origin + 1, "lat": 4.6,
+                "lon": -74.1, "depth_km": 10, "magnitude": 6.1}
+        weak = {**base, "id": "first", "contours": [{"mmi": "3", "center": (4.6, -74.1), "radius_km": 80}]}
+        strong = {**base, "id": "revision", "contours": [{"mmi": "5+", "center": (4.6, -74.1), "radius_km": 80}]}
+        self.server.devices.register("phone", (4.7, -74.1))
+        events, answers = self.events, iter([{"status": "failed", "reason": "apns_503"}])
+
+        class Relay:
+            def push(_, handles, sent):
+                events.append(("push", sent["id"]))
+                return [next(answers, {"status": "sent"}) for _ in handles]
+        self.relay = Relay()
+        self.server.fanout.on_alert(weak, self.now)
+        self.server.fanout.on_alert(strong, self.now + 1)
+        (retry,) = self.retries
+        self.assertEqual(retry(), 0)
+        self.assertEqual([event for event in self.events if event[0] == "push"],
+                         [("push", "first:be_aware"), ("push", "revision:take_action")])
+
+    def test_no_login_ever_seen_is_down_since_the_server_started(self):
+        self.assertEqual(self.server.state.down_since(self.now + 600), self.now)
+
+    def test_status_says_whether_the_phones_cell_is_listened_to_and_the_channel_is_up(self):
+        call = self.serve()
+        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        tokyo = call("POST", "/v1/register", {"handle": "t", "lat": self.TOKYO[0], "lon": self.TOKYO[1]})[1]["device_key"]
+        self.assertEqual(call("GET", "/v1/status", key=key)[1], {
+            "receptor": "canarito", "covered": False, "receptor_up": False, "relay_ok": True, "following": True,
+            "listening": False, "channel_ok": False})  # no login yet: unknown is never shown as fine
+        self.server.state.see(self.login("a", self.RIO_GRANDE))
+        self.server.state.see(self.login("b", self.MONTIJO))
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
+        self.assertEqual({k: call("GET", "/v1/status", key=tokyo)[1][k] for k in ("covered", "listening", "channel_ok")},
+                         {"covered": False, "listening": False, "channel_ok": True})
+        self.server.state.see({"at": self.now, "kind": "disconnected", "identity": "b"})
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)  # a reconnect gets 5 minutes
+        self.now += 301
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
+        self.server.watch_once()
+        self.assertIn("canal de alertas", self.notices[-1][0])
+        self.server.state.see({"at": self.now, "kind": "closed", "identity": "b"})  # closed on purpose
+        self.server.watch_once()
+        self.assertEqual(self.notices[-1], ("Servidor compartido: el canal de alertas volvió.", "default"))
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
 
 
 class WatchdogTest(unittest.TestCase):
