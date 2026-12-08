@@ -84,6 +84,40 @@ class Login(unittest.TestCase):
         self.assertEqual(connection.pop_frame(), (topic.TAG_DATA, b"x" * 300))
 
 
+class Alive(unittest.TestCase):
+    """One "alive" line per heartbeat while the server answers, and none once it is silent."""
+
+    def test_an_alive_line_once_per_heartbeat_while_the_server_answers(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        evidence = topic.Evidence(Path(folder.name) / "evidence.jsonl")
+        with mock.patch("topic.HOME", Path(folder.name)):  # never the running listener's identity files
+            listener = topic.Listener("wide3", [], evidence, None)
+        connection = topic.Connection({}, [])
+        written = 1000.0
+        for heard in (1030.0, 1119.9, 1120.0, 1200.0, 1240.0, 1500.0):  # 119.9 s: an answer a bit early still counts
+            connection.last_heard = heard
+            written = listener.note_alive(connection, written)
+        lines = [json.loads(line) for line in evidence.path.read_text().splitlines()]
+        self.assertEqual([(line["kind"], line["identity"]) for line in lines], [("alive", "wide3")] * 3)
+        self.assertEqual(written, 1500.0)
+        connection.last_heard = 1500.0  # nothing new from the server: no more lines however long it waits
+        self.assertEqual(listener.note_alive(connection, written), 1500.0)
+
+    def test_answers_a_little_early_each_time_still_give_one_line_per_heartbeat(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        evidence = topic.Evidence(Path(folder.name) / "evidence.jsonl")
+        with mock.patch("topic.HOME", Path(folder.name)):
+            listener = topic.Listener("wide3", [], evidence, None)
+        connection = topic.Connection({}, [])
+        written = 1000.0
+        for heard in (1119.9, 1239.8, 1359.7):  # every answer 0.1 s inside the 120 s heartbeat
+            connection.last_heard = heard
+            written = listener.note_alive(connection, written)
+        self.assertEqual(len(evidence.path.read_text().splitlines()), 3)
+
+
 class Alert(unittest.TestCase):
     def setUp(self):
         (self.alert,) = topic.decode_alerts(PANAMA)

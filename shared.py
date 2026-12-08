@@ -30,6 +30,8 @@ TAIL_EVERY_S = 0.2
 WATCH_EVERY_S = 60
 # A login that dropped gets this long to come back before the channel counts as down.
 DOWN_GRACE_S = 300
+# The listener writes "alive" once per heartbeat (120 s) while Google answers: two missed ones and a bit.
+LIVE_S = 300
 # How far around a phone the cells are listened to: a bit more than one level-8 cell (about 38 km).
 AROUND_KM = 45
 DOWN_KINDS = {"disconnected", "login_refused", "identity_failed"}
@@ -250,38 +252,47 @@ class Cells:
 
 
 class ListenerState:
-    """Which cells the listener is logged in to right now, from its evidence lines."""
+    """Which cells the listener is logged in to right now, from its evidence lines. A login counts only while
+    its lines keep coming: a killed listener writes no last line, and its last login must not read as live."""
 
     def __init__(self, started):
         self.started = started  # "down since" when no login was ever seen
-        self.identities = {}  # name -> {"cells": set, "up": bool, "since": epoch s}
+        self.identities = {}  # name -> {"cells": set, "up": bool, "since": epoch s, "heard": epoch s}
         self.lock = threading.Lock()
 
     def see(self, entry):
-        kind, name = entry.get("kind"), entry.get("identity")
+        kind, name, at = entry.get("kind"), entry.get("identity"), entry.get("at", 0)
         with self.lock:
             if kind == "login":
                 cells = {topic_[3:] for topic_ in entry.get("topics") or () if topic_.startswith("ea.")}
-                self.identities[name] = {"cells": cells, "up": True, "since": entry.get("at", 0)}
+                self.identities[name] = {"cells": cells, "up": True, "since": at, "heard": at}
             elif kind == "closed":
                 # A login closed on purpose (make-before-break): its cells are on another login now.
                 self.identities.pop(name, None)
-            elif kind in DOWN_KINDS and self.identities.get(name, {}).get("up"):
-                self.identities[name] = {**self.identities[name], "up": False, "since": entry.get("at", 0)}
+            elif name not in self.identities:
+                return
+            elif kind in DOWN_KINDS and self.identities[name]["up"]:
+                self.identities[name] = {**self.identities[name], "up": False, "since": at}
+            elif kind in ("alive", "push") and self.identities[name]["up"]:
+                self.identities[name]["heard"] = at
 
-    def live_cells(self):
+    def _live(self, identity, now):
+        return identity["up"] and now - identity["heard"] <= LIVE_S
+
+    def live_cells(self, now):
         with self.lock:
-            return set().union(*(identity["cells"] for identity in self.identities.values() if identity["up"]))
+            return set().union(*(identity["cells"] for identity in self.identities.values() if self._live(identity, now)))
 
     def down_since(self, now):
-        """When the channel went down, or None while it is fine: no login at all is down too.
-        ponytail: a listener killed without a last line still reads as logged in. The upgrade is a line per
-        heartbeat answer from the listener, and down after two missed."""
+        """When the channel went down, or None while it is fine. No live login at all is down too; a login
+        whose lines stopped is down since its last line."""
         with self.lock:
-            if not any(identity["up"] for identity in self.identities.values()):
-                return min((identity["since"] for identity in self.identities.values()), default=self.started)
-            down = [identity["since"] for identity in self.identities.values()
-                    if not identity["up"] and now - identity["since"] > DOWN_GRACE_S]
+            since = {name: identity["since"] if not identity["up"] else identity["heard"]
+                     for name, identity in self.identities.items() if not self._live(identity, now)}
+            if len(since) == len(self.identities):
+                return min(since.values(), default=self.started)
+            down = [at for name, at in since.items()
+                    if self.identities[name]["up"] or now - at > DOWN_GRACE_S]
             return min(down, default=None)
 
 
@@ -522,9 +533,11 @@ class Server:
         self.devices.flush()
 
     def status(self, device):
-        listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in self.state.live_cells()
-        channel_ok = self.state.down_since(self.clock()) is None
-        up = bool(self.state.live_cells())
+        now = self.clock()
+        live = self.state.live_cells(now)
+        listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in live
+        channel_ok = self.state.down_since(now) is None
+        up = bool(live)
         return {"receptor": "canarito", "covered": up and listening and channel_ok, "receptor_up": up,
                 "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok}
 

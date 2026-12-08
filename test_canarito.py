@@ -1065,18 +1065,18 @@ class SharedTest(unittest.TestCase):
     def test_partial_lines_wait_and_a_rotated_file_is_read_from_the_start(self):
         self.server.start_tail()
         with open(self.evidence, "a") as handle:
-            handle.write('{"at": 1, "kind": "login", "identity": "a", "topics": ["ea.8fae3"]')
+            handle.write('{"at": %s, "kind": "login", "identity": "a", "topics": ["ea.8fae3"]' % self.now)
         self.server.tail_once()
-        self.assertEqual(self.server.state.live_cells(), set())
+        self.assertEqual(self.server.state.live_cells(self.now), set())
         with open(self.evidence, "a") as handle:
             handle.write("}\n")
         self.server.tail_once()
-        self.assertEqual(self.server.state.live_cells(), {"8fae3"})
+        self.assertEqual(self.server.state.live_cells(self.now), {"8fae3"})
         rotated = self.dir / "evidence.new"  # rotation by rename: a new file of the same size
-        rotated.write_text(json.dumps({"at": 2, "kind": "login", "identity": "b", "topics": ["ea.8fb1d"]}) + "\n")
+        rotated.write_text(json.dumps({"at": self.now, "kind": "login", "identity": "b", "topics": ["ea.8fb1d"]}) + "\n")
         rotated.replace(self.evidence)
         self.server.tail_once()
-        self.assertEqual(self.server.state.live_cells(), {"8fae3", "8fb1d"})
+        self.assertEqual(self.server.state.live_cells(self.now), {"8fae3", "8fb1d"})
 
     def test_many_phones_go_in_batches_of_1000_and_dead_ones_are_forgotten(self):
         position = self.shared.round_position(*self.RIO_GRANDE)
@@ -1153,6 +1153,31 @@ class SharedTest(unittest.TestCase):
         self.assertEqual([event for event in self.events if event[0] == "push"],
                          [("push", "first:be_aware"), ("push", "revision:take_action")])
 
+    def test_a_listener_whose_lines_stop_is_not_listening_any_more(self):
+        call = self.serve()
+        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        self.server.start_tail()
+        self.append(self.login("wide3", self.RIO_GRANDE))
+        self.server.tail_once()
+        for _ in range(3):  # Google keeps answering: one "alive" line per heartbeat
+            self.now += 120
+            self.append({"at": self.now, "kind": "alive", "identity": "wide3"})
+            self.server.tail_once()
+            self.assertEqual(call("GET", "/v1/status", key=key)[1]["listening"], True)
+        last_line = self.now
+        self.now += 300  # the listener is killed: no last line, the login is still the newest state
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["listening"], True)
+        self.now += 1
+        status = call("GET", "/v1/status", key=key)[1]
+        self.assertEqual({k: status[k] for k in ("listening", "channel_ok", "receptor_up", "covered")},
+                         {"listening": False, "channel_ok": False, "receptor_up": False, "covered": False})
+        self.assertEqual(self.server.state.down_since(self.now), last_line)
+        self.server.watch_once()
+        self.assertIn("canal de alertas", self.notices[-1][0])
+        self.append({"at": self.now, "kind": "alive", "identity": "wide3"})
+        self.server.tail_once()
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
+
     def test_no_login_ever_seen_is_down_since_the_server_started(self):
         self.assertEqual(self.server.state.down_since(self.now + 600), self.now)
 
@@ -1171,6 +1196,7 @@ class SharedTest(unittest.TestCase):
         self.server.state.see({"at": self.now, "kind": "disconnected", "identity": "b"})
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)  # a reconnect gets 5 minutes
         self.now += 301
+        self.server.state.see({"at": self.now, "kind": "alive", "identity": "a"})
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
         self.server.watch_once()
         self.assertIn("canal de alertas", self.notices[-1][0])

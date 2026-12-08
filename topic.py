@@ -517,6 +517,7 @@ class Connection:
         self.buffer = bytearray()
         self.received = 0  # stream id: every packet we got this session, the login response is 1
         self.last_ping = self.awaiting_ack_since = None
+        self.last_heard = None  # monotonic time of the last packet from the server
 
     def login_packet(self):
         android_id = self.identity["android_id"]
@@ -623,6 +624,7 @@ class Connection:
         fields = parse(payload)
         self.received += 1
         self.awaiting_ack_since = None  # any packet proves the link is alive, as in Chrome
+        self.last_heard = time.monotonic()
         if tag == TAG_PING:
             self.send(TAG_ACK, f_varint(2, self.received))
         elif tag == TAG_CLOSE:
@@ -699,8 +701,10 @@ class Listener(threading.Thread):
                 connection.connect()
                 log(f"{self.name}: logged in, listening to {', '.join(self.topics)}")
                 self.evidence.write("login", identity=self.name, topics=self.topics)
+                alive_written = time.monotonic()
                 while True:
                     frame = connection.next_frame()
+                    alive_written = self.note_alive(connection, alive_written)
                     if frame and frame[0] == TAG_DATA:
                         self.on_data(frame[1])
                     if self.checkin_due():
@@ -718,6 +722,16 @@ class Listener(threading.Thread):
                     connection.close()
             backoff = 3 if time.monotonic() - started >= 60 else min(backoff * 2, 60)
             time.sleep(backoff + random.uniform(0, backoff / 2))
+
+    def note_alive(self, connection, alive_written):
+        """One "alive" line per heartbeat interval while the server keeps answering, so a reader of the
+        evidence can tell a live login from a dead process whose last line was a login. 20 s under the
+        heartbeat: the answer to a ping comes a little early or late, and a line skipped for 119.9 s would
+        leave only one heartbeat of margin under a reader's 300 s."""
+        if connection.last_heard is not None and connection.last_heard - alive_written >= HEARTBEAT_S - 20:
+            self.evidence.write("alive", identity=self.name)
+            return connection.last_heard
+        return alive_written
 
     def report(self, kind, failure):
         log(f"{self.name}: {kind}: {failure}")
