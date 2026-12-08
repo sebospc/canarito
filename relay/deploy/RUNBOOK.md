@@ -67,15 +67,31 @@ Set once: `export AWS_REGION=us-east-1`. Use a profile that is not the live host
 
 ## Rotate the key
 
-New .p8 in the Apple portal (owner), then the same jq pipe with `put-secret-value`. Keep the
-current `master`: read it from the secret instead of generating a new one, or the put overwrites it.
+New .p8 in the Apple portal (owner), then change only `p8` and `keyId` in the current secret. Every
+other field stays as it is, `master` and `bulk` included: a put with a rebuilt JSON would drop them.
 
-    jq -n --rawfile p8 /path/AuthKey_NEW.p8 --arg keyId NEWKEYID --arg teamId YYYYYYYYYY \
-       --arg topic com.example.canarito \
-       --arg master "$(aws secretsmanager get-secret-value --secret-id canarito/apns \
-           --query SecretString --output text | jq -r .master)" \
-       '{p8:$p8,keyId:$keyId,teamId:$teamId,topic:$topic,master:$master}' \
+    aws secretsmanager get-secret-value --secret-id canarito/apns --query SecretString --output text \
+     | jq --rawfile p8 /path/AuthKey_NEW.p8 --arg keyId NEWKEYID '.p8 = $p8 | .keyId = $keyId' \
      | aws secretsmanager put-secret-value --secret-id canarito/apns --secret-string file:///dev/stdin
+
+## Bulk servers
+
+A server whose `server_id` is in the secret's optional `bulk` list may send 1,000 handles and 512 KB
+per push, 1,200 pushes a minute (every other server: 100 handles, 32 KB, 30 a minute). Meant for a
+shared server with many phones; only the owner adds one. The relay reads the secret again within 5
+minutes, no redeploy.
+
+    aws secretsmanager get-secret-value --secret-id canarito/apns --query SecretString --output text \
+     | jq --arg sid SERVER_ID '.bulk = ((.bulk // []) + [$sid] | unique)' \
+     | aws secretsmanager put-secret-value --secret-id canarito/apns --secret-string file:///dev/stdin
+
+A bulk server sends many pushes at once (30 for 30,000 phones), so `MaxConcurrency` must be at least
+40 before it is used, or pushes queue behind the cap and arrive late. Raise the function `Timeout`
+(10 s in template.yaml) to 30 s at the same time: one send may wait 8 s, 1,000 sends queue behind
+APNs' stream limit, and a Lambda killed at its timeout returns 5xx for the whole batch, so the server
+retries phones that were already sent (the app drops the repeated `id`, but it is still a second
+push). Before any bulk sid is added, run the load test against the APNs sandbox and record the time
+to the last result of one 1,000-handle push; it must stay well under the timeout.
 
 Never rotate `master` as part of this. A new `master` invalidates every pairing and handle, so
 every phone has to pair again. Only do it if `master` leaked, and tell the server operators first.

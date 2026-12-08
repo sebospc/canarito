@@ -4,10 +4,12 @@
 const crypto = require("node:crypto");
 const apns = require("./apns");
 
-const MAX_BODY_BYTES = 32 * 1024; // 100 handles of up to 1000 chars each, plus the alert
-const MAX_HANDLES = 100;
+// Every server gets the first; the sids in the secret's `bulk` list get the second (a shared server with many phones).
+const LIMITS = {
+  normal: { handles: 100, bodyBytes: 32 * 1024, perMinute: 30 }, // 100 handles of up to 300 chars, plus the alert
+  bulk: { handles: 1000, bodyBytes: 512 * 1024, perMinute: 1200 },
+};
 const CLOCK_SKEW_S = 60;
-const RATE_LIMIT_PER_MIN = 30;
 const ALERT_TTL_S = 180;
 const SECRET_CACHE_MS = 5 * 60 * 1000;
 const HEX_TOKEN = /^[0-9a-fA-F]{64,200}$/;
@@ -61,13 +63,13 @@ function validAlert(alert) {
 // Fixed window per server id, in this container's memory. Concurrency cap bounds the total.
 function rateLimiter(now) {
   const windows = new Map();
-  return (serverId) => {
+  return (serverId, perMinute) => {
     const nowMs = now();
     for (const [id, window] of windows) if (nowMs - window.start >= 60000) windows.delete(id);
     const window = windows.get(serverId) || { start: nowMs, count: 0 };
     window.count += 1;
     windows.set(serverId, window);
-    return window.count > RATE_LIMIT_PER_MIN ? Math.ceil((60000 - (nowMs - window.start)) / 1000) : 0;
+    return window.count > perMinute ? Math.ceil((60000 - (nowMs - window.start)) / 1000) : 0;
   };
 }
 
@@ -103,7 +105,9 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
     const expected = hmac(Buffer.from(serverKey(secrets.master, serverId), "hex"), `${timestamp}\n${rawBody}`).toString("hex");
     if (!safeEqualHex(expected, event.headers["x-canarito-signature"] || "")) return fail(401, "bad_signature");
     if (!/^\d+$/.test(timestamp) || Math.abs(now() / 1000 - Number(timestamp)) > CLOCK_SKEW_S) return fail(401, "bad_timestamp");
-    const wait = overLimit(serverId);
+    const limits = Array.isArray(secrets.bulk) && secrets.bulk.includes(serverId) ? LIMITS.bulk : LIMITS.normal;
+    if (Buffer.byteLength(rawBody) > limits.bodyBytes) return fail(413, "too_large");
+    const wait = overLimit(serverId, limits.perMinute);
     if (wait) return fail(429, "rate_limited", { "retry-after": String(wait) });
 
     let body;
@@ -112,7 +116,7 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
     // 400 means up and configured, 502 means the APNs settings are missing.
     if (!secrets.p8 || !secrets.keyId || !secrets.teamId || !secrets.topic) return fail(502, "apns_unavailable");
     const { handles, alert, critical = false } = body || {};
-    if (!Array.isArray(handles) || handles.length < 1 || handles.length > MAX_HANDLES
+    if (!Array.isArray(handles) || handles.length < 1 || handles.length > limits.handles
         || !handles.every((handle) => typeof handle === "string") || !validAlert(alert) || typeof critical !== "boolean") {
       return fail(400, "bad_request");
     }
@@ -141,7 +145,9 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
       const path = event.rawPath;
       const headers = Object.fromEntries(Object.entries(event.headers || {}).map(([key, value]) => [key.toLowerCase(), value]));
       const rawBody = event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString() : event.body || "";
-      if (Buffer.byteLength(rawBody) > MAX_BODY_BYTES) return fail(413, "too_large");
+      // A push body is checked again against its server's own limit once the signature is proven.
+      const bodyLimit = path === "/v1/push" ? LIMITS.bulk.bodyBytes : LIMITS.normal.bodyBytes;
+      if (Buffer.byteLength(rawBody) > bodyLimit) return fail(413, "too_large");
       if (method !== "POST") return fail(400, "bad_request");
 
       let secrets;

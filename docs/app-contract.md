@@ -218,7 +218,7 @@ Body:
 }
 ```
 
-Up to 100 handles and 32 KB of body. The server sends at most 15 handles per request, so an older relay with a 4 KB limit still works. Answer `200` when the request was valid, even when some
+Up to 100 handles and 32 KB of body. The server sends at most 15 handles per request, so an older relay with a 4 KB limit still works. A bulk server (below) may send up to 1,000 handles and 512 KB. Answer `200` when the request was valid, even when some
 phones failed:
 
 ```json
@@ -231,6 +231,13 @@ server for as long as the alert is under 3 minutes old. A handle that was sealed
 `server_id` gets `{"status": "rejected"}` and nothing is sent to it.
 
 Rate limit: 30 requests per minute per `server_id`, then `429 rate_limited` with `Retry-After`.
+
+Bulk servers: the relay owner may list `server_id`s in the secret's `bulk` field (section 7). For those,
+the limits are 1,000 handles, 512 KB of body and 1,200 requests per minute. It is meant for one shared
+server with many phones, so that 30,000 phones go out as 30 requests instead of 2,000. Every other
+server keeps the limits above. A server is never told whether it is bulk: it learns its limits from
+`413` and `429`. A push body is refused with `413` before its signature is checked only when it is
+over 512 KB; between 32 KB and 512 KB it is refused after the check, unless the server is bulk.
 
 ## 6. Failures are loud
 
@@ -247,6 +254,7 @@ Rate limit: 30 requests per minute per `server_id`, then `429 rate_limited` with
 
 - The relay has one master secret, the field `master` (random, 64 hex chars) of the same Secrets
   Manager JSON that holds the APNs key (`p8`, `keyId`, `teamId`, `topic`). `topic` is the bundle id.
+  The optional `bulk` field is a list of `server_id`s with the bulk limits (section 5).
 - `server_key = HMAC-SHA256(master, server_id)`. The relay recomputes it on every push, so it
   stores no server.
 - `handle = AES-256-GCM(key derived from master, {apns_token, server_id, environment})`. The relay

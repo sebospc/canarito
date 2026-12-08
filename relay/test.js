@@ -15,9 +15,10 @@ const SECRETS = {
 const NOW = 1_791_650_000_000;
 const TOKEN = "cd".repeat(32);
 
-async function setup(apnsAnswer = () => ({ status: 200 })) {
+async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStreams } = {}) {
   const received = [];
-  const server = http2.createServer();
+  const secrets = { ...SECRETS };
+  const server = http2.createServer(maxConcurrentStreams ? { settings: { maxConcurrentStreams } } : {});
   server.on("stream", (stream, headers) => {
     const chunks = [];
     stream.on("data", (chunk) => chunks.push(chunk));
@@ -32,7 +33,7 @@ async function setup(apnsAnswer = () => ({ status: 200 })) {
   const origin = `http://127.0.0.1:${server.address().port}`;
   let clock = NOW;
   const relay = createRelay({
-    readSecret: async () => SECRETS, origins: { production: origin, sandbox: origin }, now: () => clock,
+    readSecret: async () => secrets, origins: { production: origin, sandbox: origin }, now: () => clock,
   });
   const call = (path, body, headers = {}) => relay({
     rawPath: path, requestContext: { http: { method: "POST" } }, headers,
@@ -49,7 +50,7 @@ async function setup(apnsAnswer = () => ({ status: 200 })) {
       "X-Canarito-Signature": tamper ? "0".repeat(64) : signature,
     });
   };
-  return { call, register, handleFor, signedPush, received, setClock: (ms) => { clock = ms; }, close: () => server.close() };
+  return { call, register, handleFor, signedPush, received, secrets, setClock: (ms) => { clock = ms; }, close: () => server.close() };
 }
 
 const ALERT = { id: "evt1", receptor: "sebastian", lang: "es", title: "Alerta de sismo",
@@ -185,7 +186,10 @@ test("bad shapes and big bodies", async () => {
   const server = await world.register();
   assert.strictEqual((await world.call("/v1/handles", { server_id: server.server_id, apns_token: "xyz", environment: "production" })).json.error, "bad_request");
   assert.strictEqual((await world.signedPush(server, { handles: [], alert: ALERT })).json.error, "bad_request");
-  assert.strictEqual((await world.call("/v1/push", "x".repeat(40000))).statusCode, 413);
+  // An unsigned push may be as big as a bulk one until its signature is checked, never bigger.
+  assert.strictEqual((await world.call("/v1/push", "x".repeat(40000))).json.error, "bad_signature");
+  assert.strictEqual((await world.call("/v1/push", "x".repeat(513 * 1024))).statusCode, 413);
+  assert.strictEqual((await world.call("/v1/handles", "x".repeat(40000))).statusCode, 413);
   world.close();
 });
 
@@ -198,6 +202,65 @@ test("100 handles in one push fit", async () => {
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(res.json.results.length, 100);
   world.close();
+});
+
+const tokenFor = (i) => i.toString(16).padStart(64, "0");
+const handlesFor = async (world, serverId, count) =>
+  Promise.all(Array.from({ length: count }, (_, i) => world.handleFor(serverId, tokenFor(i))));
+
+test("a server not in the bulk list keeps 100 handles, 32 KB and 30 a minute", async (t) => {
+  const world = await setup();
+  t.after(() => world.close());
+  const server = await world.register();
+  world.secrets.bulk = ["0".repeat(32)];
+  const handles = await handlesFor(world, server.server_id, 101);
+  assert.strictEqual((await world.signedPush(server, { handles, alert: ALERT })).json.error, "bad_request");
+  assert.strictEqual((await world.signedPush(server, { handles: ["x".repeat(33 * 1024)], alert: ALERT })).statusCode, 413);
+  const body = { handles: ["h"], alert: ALERT };
+  // The 101-handle push counted, the 413 did not: the body limit is checked before the rate.
+  for (let i = 0; i < 29; i++) assert.strictEqual((await world.signedPush(server, body)).statusCode, 200);
+  assert.strictEqual((await world.signedPush(server, body)).statusCode, 429);
+  assert.strictEqual(world.received.length, 0);
+});
+
+test("a bulk server sends 1000 handles in one push, even when APNs allows only 100 streams at a time", async (t) => {
+  const world = await setup(undefined, { maxConcurrentStreams: 100 });
+  t.after(() => world.close());
+  const server = await world.register();
+  world.secrets.bulk = [server.server_id];
+  const handles = await handlesFor(world, server.server_id, 1000);
+  const res = await world.signedPush(server, { handles, alert: ALERT });
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.json.results.length, 1000);
+  assert.ok(res.json.results.every((result) => result.status === "sent"));
+  assert.deepStrictEqual(new Set(world.received.map((r) => r.headers[":path"])),
+    new Set(Array.from({ length: 1000 }, (_, i) => `/3/device/${tokenFor(i)}`)));
+  assert.strictEqual((await world.signedPush(server, { handles: [...handles, handles[0]], alert: ALERT })).json.error, "bad_request");
+});
+
+test("a bulk body over 512 KB is refused before anything is sent", async (t) => {
+  const world = await setup();
+  t.after(() => world.close());
+  const server = await world.register();
+  world.secrets.bulk = [server.server_id];
+  const big = { handles: ["x".repeat(600 * 1024)], alert: ALERT };
+  assert.strictEqual((await world.signedPush(server, big)).statusCode, 413);
+  assert.strictEqual((await world.call("/v1/handles", "x".repeat(40000))).statusCode, 413);
+  assert.strictEqual(world.received.length, 0);
+});
+
+test("a bulk server gets 1200 pushes a minute, then 429", async (t) => {
+  const world = await setup();
+  t.after(() => world.close());
+  const server = await world.register();
+  const other = await world.register();
+  world.secrets.bulk = [server.server_id];
+  const body = { handles: [await world.handleFor(server.server_id)], alert: ALERT };
+  for (let i = 0; i < 1200; i++) assert.strictEqual((await world.signedPush(server, { ...body, handles: ["h"] })).statusCode, 200);
+  assert.strictEqual((await world.signedPush(server, body)).statusCode, 429);
+  const otherBody = { handles: ["h"], alert: ALERT };
+  for (let i = 0; i < 30; i++) assert.strictEqual((await world.signedPush(other, otherBody)).statusCode, 200);
+  assert.strictEqual((await world.signedPush(other, otherBody)).statusCode, 429);
 });
 
 test("a signed push with no phones is the health check: 400 when configured, 502 when not", async () => {
