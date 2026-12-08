@@ -67,6 +67,8 @@ test("a paired phone gets the alert with the contract payload and a signed JWT",
   assert.strictEqual(sent.headers[":path"], `/3/device/${TOKEN}`);
   assert.strictEqual(sent.headers["apns-topic"], SECRETS.topic);
   assert.strictEqual(sent.headers["apns-expiration"], String(NOW / 1000 + 180));
+  assert.strictEqual(sent.headers["apns-push-type"], "alert");
+  assert.strictEqual(sent.headers["apns-priority"], "10");
   assert.strictEqual(sent.body.aps.alert.title, "Alerta de sismo");
   assert.strictEqual(sent.body.aps["interruption-level"], "time-sensitive");
   assert.strictEqual(sent.body.aps["content-available"], 1, "the open app must get the alert with notifications off");
@@ -119,6 +121,25 @@ test("a localized alert must be keys only: free text, both shapes or big argumen
     assert.strictEqual((await world.signedPush(server, { handles: [handle], alert })).json.error, "bad_request", JSON.stringify(alert));
   }
   assert.strictEqual(world.received.length, 0);
+});
+
+test("a wake push has no text and no sound, goes as a background push, and dead phones are reported gone", async (t) => {
+  const world = await setup((path) => (path.endsWith("ee".repeat(32)) ? { status: 410, reason: "Unregistered" } : { status: 200 }));
+  t.after(() => world.close());
+  const server = await world.register();
+  const handles = [await world.handleFor(server.server_id), await world.handleFor(server.server_id, "ee".repeat(32))];
+  const res = await world.signedPush(server, { handles, wake: true });
+  assert.deepStrictEqual(res.json.results, [{ status: "sent" }, { status: "gone" }]);
+  const [sent] = world.received;
+  assert.deepStrictEqual(sent.body, { aps: { "content-available": 1 }, canarito: { v: 1, wake: true } });
+  assert.strictEqual(sent.headers["apns-push-type"], "background");
+  assert.strictEqual(sent.headers["apns-priority"], "5");
+  assert.strictEqual(sent.headers["apns-expiration"], String(NOW / 1000 + 12 * 3600));
+  const refused = [{ wake: true, alert: ALERT }, { wake: true, critical: true }, { wake: false }, { wake: "yes" }];
+  for (const extra of refused) {
+    assert.strictEqual((await world.signedPush(server, { handles, ...extra })).json.error, "bad_request", JSON.stringify(extra));
+  }
+  assert.strictEqual(world.received.length, 2);
 });
 
 test("optional alert facts reach the app, junk does not", async () => {

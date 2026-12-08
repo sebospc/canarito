@@ -32,6 +32,9 @@ WATCH_EVERY_S = 60
 DOWN_GRACE_S = 300
 # The listener writes "alive" once per heartbeat (120 s) while Google answers: two missed ones and a bit.
 LIVE_S = 300
+# Once a day each phone gets a push with no text that wakes the app to read its status (design section 6).
+DAY_S = 86400
+WAKE_EVERY_S = 600
 # How far around a phone the cells are listened to: a bit more than one level-8 cell (about 38 km).
 AROUND_KM = 45
 DOWN_KINDS = {"disconnected", "login_refused", "identity_failed"}
@@ -179,6 +182,10 @@ class Devices:
     def ids_at(self, position):
         with self.lock:
             return list(self.at.get(tuple(position), ()))
+
+    def ids(self):
+        with self.lock:
+            return list(self.devices)
 
     def handles(self, device_ids):
         with self.lock:
@@ -397,8 +404,9 @@ class Fanout:
         return out
 
     def push_batch(self, relay, handles, alert):
+        """alert None: the daily wake."""
         try:
-            return relay.push(handles, alert)
+            return relay.wake(handles) if alert is None else relay.push(handles, alert)
         except appserver.RelayError as error:
             return error
 
@@ -493,7 +501,37 @@ class Server:
         self.relay_loader = relay_loader
         self.register_limit = RegisterLimit(clock)
         self.evidence_path = evidence_path
+        self.wake_path = config_dir / "shared-woken-until"
         self.position = (None, 0)
+
+    def wake_slot(self, device_id):
+        """The second of the day this phone is woken: from its id, so the day's wakes are spread evenly
+        and each phone gets one every 24 h."""
+        return int(appserver.sha(device_id)[:8], 16) % DAY_S
+
+    def wake_once(self):
+        """Wakes the phones whose second of the day passed since the last call. Not retried: a phone that
+        misses one gets the next, and the app warns by itself if none comes. Dead phones are forgotten."""
+        now = self.clock()
+        since = getattr(self, "woken_until", None)
+        if since is None:
+            # Kept on disk: after a restart the phones whose second fell in the downtime are woken now,
+            # not a day later (when their app would already warn that the server is silent).
+            try:
+                since = float(self.wake_path.read_text())
+            except (OSError, ValueError):
+                since = now - WAKE_EVERY_S  # never run before
+        self.woken_until = now
+        self.wake_path.write_text(str(now))
+        if now - since >= DAY_S:
+            due = self.devices.ids()
+        else:
+            start, end = since % DAY_S, now % DAY_S
+            inside = (lambda slot: start <= slot < end) if start <= end else (lambda slot: slot >= start or slot < end)
+            due = [device_id for device_id in self.devices.ids() if inside(self.wake_slot(device_id))]
+        if due:
+            self.fanout.send_round(self.devices.handles(due), None)
+        return len(due)
 
     def start_tail(self):
         """Reads the evidence written so far for the listener's state only: an old alert is not sent again."""
@@ -554,6 +592,7 @@ class Server:
 
         for what, step, every in (("reading the evidence", self.tail_once, TAIL_EVERY_S),
                                   ("the watch", self.watch_once, WATCH_EVERY_S),
+                                  ("the daily wake", self.wake_once, WAKE_EVERY_S),
                                   ("cells.txt", lambda: self.cells.refresh(self.devices.positions()[1]), CELLS_REFRESH_S)):
             threading.Thread(target=loop, args=(what, step, every), daemon=True).start()
         make_server(bind, port, self).serve_forever()

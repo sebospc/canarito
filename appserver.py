@@ -168,8 +168,14 @@ class RelayClient:
 
     def push(self, handles, alert, critical=False):
         """One result per handle: {"status": "sent" | "gone" | "rejected" | "failed", "reason"?}."""
-        answer = self._signed_post(json.dumps({"handles": handles, "alert": alert, "critical": critical},
-                                              separators=(",", ":")))
+        return self._results(handles, {"handles": handles, "alert": alert, "critical": critical})
+
+    def wake(self, handles):
+        """A push with no text that wakes the app (docs/app-contract.md 4c). Results as for push()."""
+        return self._results(handles, {"handles": handles, "wake": True})
+
+    def _results(self, handles, body):
+        answer = self._signed_post(json.dumps(body, separators=(",", ":")))
         results = answer.get("results") if isinstance(answer, dict) else None
         if not isinstance(results, list) or len(results) != len(handles):
             raise RelayError("the relay answered something else than one result per phone")

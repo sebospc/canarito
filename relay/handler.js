@@ -11,6 +11,8 @@ const LIMITS = {
 };
 const CLOCK_SKEW_S = 60;
 const ALERT_TTL_S = 180;
+// A wake that arrives hours late still moves the app's warning; one older than half a day is dropped.
+const WAKE_TTL_S = 12 * 3600;
 const SECRET_CACHE_MS = 5 * 60 * 1000;
 const HEX_TOKEN = /^[0-9a-fA-F]{64,200}$/;
 const HEX_ID = /^[0-9a-f]{32}$/;
@@ -129,14 +131,17 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
     // Before the shape check, so a signed push with no phones doubles as a health check:
     // 400 means up and configured, 502 means the APNs settings are missing.
     if (!secrets.p8 || !secrets.keyId || !secrets.teamId || !secrets.topic) return fail(502, "apns_unavailable");
-    const { handles, alert, critical = false } = body || {};
+    const { handles, alert, critical = false, wake } = body || {};
+    // Either an alert or a wake ({"wake": true}, no alert): never both, and a wake is never critical.
+    const shapeOk = wake === undefined ? validAlert(alert) && typeof critical === "boolean"
+      : wake === true && alert === undefined && critical === false;
     if (!Array.isArray(handles) || handles.length < 1 || handles.length > limits.handles
-        || !handles.every((handle) => typeof handle === "string") || !validAlert(alert) || typeof critical !== "boolean") {
+        || !handles.every((handle) => typeof handle === "string") || !shapeOk) {
       return fail(400, "bad_request");
     }
 
-    const payload = apns.alertPayload(alert, critical);
-    const expiration = Math.floor(alert.sent_at) + ALERT_TTL_S;
+    const payload = wake ? apns.wakePayload() : apns.alertPayload(alert, critical);
+    const expiration = wake ? Math.floor(now() / 1000) + WAKE_TTL_S : Math.floor(alert.sent_at) + ALERT_TTL_S;
     const opened = handles.map((handle) => open(secrets.master, handle));
     const sessions = {};
     const token = jwt(secrets, Math.floor(now() / 1000));
@@ -145,7 +150,7 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
         if (!device || device.s !== serverId) return { status: "rejected" };
         if (expiration * 1000 < now()) return { status: "failed", reason: "expired" };
         sessions[device.e] = sessions[device.e] || apns.openApns(origins[device.e], secrets.topic);
-        return apns.outcome(await sessions[device.e].send({ token: device.t, jwt: token, payload, expiration }));
+        return apns.outcome(await sessions[device.e].send({ token: device.t, jwt: token, payload, expiration, wake: wake === true }));
       }));
       return reply(200, { results });
     } finally {

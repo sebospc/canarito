@@ -235,6 +235,21 @@ wording, never Google's words or brand, never a distance.
 `take_action` is the MMI 5+ area, `be_aware` the MMI 3 and 4 areas. A self-hosted server keeps sending
 finished text as above.
 
+### 4c. Daily wake (shared server)
+
+Once a day a shared server sends each phone a push with no text and no sound, at a second of the day
+taken from the phone's id, so the day's pushes are spread out:
+
+```json
+{"aps": {"content-available": 1}, "canarito": {"v": 1, "wake": true}}
+```
+
+It goes as an APNs background push (`apns-push-type: background`, priority 5, expires after 12 h). The
+app wakes, reads `GET /v1/status` and moves its local warning that the server went silent (design §6).
+iOS may hold a background push back, and the next one comes 24 h after the last, so the app keeps that
+warning about 30 h ahead, not 24. A wake is not retried: the next day's is the retry, and the app's own
+warning covers a server that sends none. A `gone` answer removes the phone, as for an alert.
+
 ## 5. Relay API
 
 Base URL is `relay` from the QR. The relay is open source and anyone can run one; Canarito's own
@@ -274,6 +289,9 @@ Body:
   "critical": false
 }
 ```
+
+Or a wake (section 4c): `{"handles": [...], "wake": true}`, with no `alert` and no `critical: true`.
+The relay sends it as a background push with no text.
 
 The `alert` may instead be localized (section 4b): `title_loc_key` and `loc_key` (each `A-Z`, `0-9`
 and `_`, starting with a letter, at most 64 chars) and `loc_args` (optional, at most 5 strings of at

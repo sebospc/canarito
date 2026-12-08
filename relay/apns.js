@@ -64,7 +64,8 @@ function openApns(origin, topic) {
   let sessionError = null;
   session.on("error", (error) => { sessionError = error; });
 
-  function send({ token, jwt, payload, expiration }) {
+  // wake: a background push (content-available only), which APNs wants as type background, priority 5.
+  function send({ token, jwt, payload, expiration, wake = false }) {
     return new Promise((resolve) => {
       if (sessionError) return resolve({ status: 0, reason: "unreachable" });
       const request = session.request({
@@ -72,8 +73,8 @@ function openApns(origin, topic) {
         ":path": `/3/device/${token}`,
         authorization: `bearer ${jwt}`,
         "apns-topic": topic,
-        "apns-push-type": "alert",
-        "apns-priority": "10",
+        "apns-push-type": wake ? "background" : "alert",
+        "apns-priority": wake ? "5" : "10",
         "apns-expiration": String(expiration),
       });
       const chunks = [];
@@ -93,6 +94,12 @@ function openApns(origin, topic) {
   return { send, close: () => session.close() };
 }
 
+// A daily push with no text: the app wakes, reads its server's status and moves its own warning
+// that the server went silent. Nothing is shown and nothing sounds.
+function wakePayload() {
+  return { aps: { "content-available": 1 }, canarito: { v: 1, wake: true } };
+}
+
 // "sent", "gone" or "failed" plus a reason a human can read in the admin notice.
 function outcome({ status, reason }) {
   if (status === 200) return { status: "sent" };
@@ -100,4 +107,4 @@ function outcome({ status, reason }) {
   return { status: "failed", reason: status ? `apns_${status}${reason ? `_${reason}` : ""}` : "apns_unreachable" };
 }
 
-module.exports = { ORIGINS, jwtCache, alertPayload, openApns, outcome, makeJwt };
+module.exports = { ORIGINS, jwtCache, alertPayload, wakePayload, openApns, outcome, makeJwt };

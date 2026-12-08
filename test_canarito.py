@@ -1,5 +1,6 @@
 """python3 -m unittest test_canarito"""
 import base64
+import collections
 import io
 import hmac
 import hashlib
@@ -479,6 +480,9 @@ class FakeRelay:
         if outcome:
             raise appserver.RelayError(outcome)
 
+    def wake(self, handles):
+        return self.push(handles, None)
+
     def push(self, handles, alert, critical=False):
         if self.max_handles and len(handles) > self.max_handles:
             raise appserver.RelayError("relay answered 413 too_large")
@@ -891,6 +895,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual(seen["headers"]["x-canarito-signature"], expected)
         self.assertEqual((seen["url"], seen["headers"]["x-canarito-server"], seen["headers"]["x-canarito-timestamp"]),
                          ("https://relay.example.org/v1/push", "a1" * 16, "1791650000"))
+        self.assertEqual(client.wake(["h"]), [{"status": "sent"}])
+        self.assertEqual(json.loads(seen["body"]), {"handles": ["h"], "wake": True})  # no alert, no text
 
 
 class SharedTest(unittest.TestCase):
@@ -1187,6 +1193,56 @@ class SharedTest(unittest.TestCase):
         self.assertEqual((handles, sent["title_loc_key"], sent["loc_key"], sent["loc_args"], sent["test"]),
                          (["h"], "TEST_TITLE", "TEST_BODY", [], True))
         self.assertFalse({"lang", "title", "body"} & set(sent))
+
+    def test_every_phone_is_woken_once_a_day_spread_over_the_day(self):
+        self.server.devices.max_devices = 2000
+        with mock.patch.object(self.shared.Devices, "_save"):
+            ids = {self.server.devices.register(f"h{n}", (4.71, -74.07))["device_id"]: f"h{n}" for n in range(1440)}
+        self.server.wake_once()  # the first call after a start covers the last 10 minutes only
+        first = sum(len(handles) for handles, _ in self.relay.pushes)
+        self.assertLess(first, 40)
+        self.relay.pushes.clear()
+        counts = []
+        for _ in range(144):  # one day, every 10 minutes
+            self.now += self.shared.WAKE_EVERY_S
+            counts.append(self.server.wake_once())
+        woken = collections.Counter(handle for handles, _ in self.relay.pushes for handle in handles)
+        self.assertEqual(set(woken), set(ids.values()))
+        self.assertEqual(set(woken.values()), {1})  # each phone once in the day
+        self.assertLessEqual(max(counts), 30)  # 10 per 10 minutes on average: no burst
+        self.assertTrue(all(alert is None for _, alert in self.relay.pushes))
+        self.relay.pushes.clear()
+        self.now += 2 * 86400  # down for two days: everyone is woken at once on the way back
+        self.assertEqual(self.server.wake_once(), 1440)
+        # A restart after 3 hours down: the new process wakes the phones of those 3 hours, from the file.
+        self.server.devices._save()  # the phones were added above with saving switched off
+        restarted = self.shared.Server(self.dir, self.evidence, self.dir / "cells.txt", lambda: self.relay,
+                                       lambda text, priority: None, clock=lambda: self.now, sleep=self.advance)
+        self.now += 3 * 3600
+        self.assertEqual(restarted.wake_once(), sum(1 for device_id in ids if (
+            self.now - 3 * 3600) % 86400 <= restarted.wake_slot(device_id) < self.now % 86400))
+        self.assertGreater(restarted.devices.count(), 1000)
+
+    def test_a_wake_answered_gone_forgets_the_phone_and_a_failed_one_waits_for_tomorrow(self):
+        kept = self.server.devices.register("kept", (4.71, -74.07))["device_id"]
+        dead = self.server.devices.register("dead", (4.71, -74.07))["device_id"]
+        failing = self.server.devices.register("failing", (4.71, -74.07))["device_id"]
+        answers = {"kept": {"status": "sent"}, "dead": {"status": "gone"}, "failing": {"status": "failed", "reason": "apns_503"}}
+
+        class Relay:
+            calls = []
+
+            def wake(_, handles):
+                Relay.calls.append(list(handles))
+                return [answers[handle] for handle in handles]
+        self.relay = Relay()
+        self.now += 2 * 86400
+        self.server.woken_until = self.now - 2 * 86400
+        self.assertEqual(self.server.wake_once(), 3)
+        self.assertEqual(set(self.server.devices.ids()), {kept, failing})
+        self.assertEqual(len(Relay.calls), 1)  # no retry, no sleep: tomorrow's wake is the retry
+        self.assertEqual(self.events, [])
+        self.assertIn("apns_503", self.notices[-1][0])
 
     def test_no_login_ever_seen_is_down_since_the_server_started(self):
         self.assertEqual(self.server.state.down_since(self.now + 600), self.now)
