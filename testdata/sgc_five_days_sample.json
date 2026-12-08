@@ -1,0 +1,137 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "SGC2026ydeafj",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     6.804032802581787,
+     -73.06343841552734,
+     145.0
+    ]
+   },
+   "properties": {
+    "agency": "SGC",
+    "beachBall": "",
+    "cdi": 0,
+    "closerTowns": "Los Santos (Santander) a 7 km, Jordán (Santander) a 9 km, Cepitá (Santander) a 11 km",
+    "felt": 0,
+    "gap": 138.0,
+    "localTime": "2026-12-08 10:47",
+    "mag": 2.3,
+    "magType": "M",
+    "maxPGA": null,
+    "mmi": 0,
+    "nst": 10,
+    "place": "Los Santos - Santander, Colombia",
+    "rms": 0.8,
+    "sm": false,
+    "status": "automatic",
+    "type": "earthquake",
+    "updated": "2026-12-08 10:49:14",
+    "utcTime": "2026-12-08 15:47"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "SGC2026yddiet",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     6.959640979766846,
+     -72.98951721191406,
+     168.0
+    ]
+   },
+   "properties": {
+    "agency": "SGC",
+    "beachBall": "",
+    "cdi": 0,
+    "closerTowns": "Piedecuesta (Santander) a 8 km, Santa Bárbara (Santander) a 10 km, Guaca (Santander) a 17 km",
+    "felt": 0,
+    "gap": 144.0,
+    "localTime": "2026-12-08 10:26",
+    "mag": 2.4,
+    "magType": "M",
+    "maxPGA": null,
+    "mmi": 0,
+    "nst": 11,
+    "place": "Piedecuesta - Santander, Colombia",
+    "rms": 1.4,
+    "sm": false,
+    "status": "automatic",
+    "type": "earthquake",
+    "updated": "2026-12-08 10:29:25",
+    "utcTime": "2026-12-08 15:26"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "SGC2026yafdwf",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     15.697,
+     -91.8821,
+     223.0
+    ]
+   },
+   "properties": {
+    "agency": "USGS",
+    "beachBall": "",
+    "cdi": 0,
+    "closerTowns": "",
+    "felt": 0,
+    "gap": 122.0,
+    "localTime": "2026-12-06 20:08",
+    "mag": 5.0,
+    "magType": "mww",
+    "maxPGA": null,
+    "mmi": 0,
+    "nst": 82,
+    "place": "Mexico-Guatemala Border Region",
+    "rms": 1.2,
+    "sm": false,
+    "status": "manual",
+    "type": "earthquake",
+    "updated": "2026-12-06 20:47:37",
+    "utcTime": "2026-12-07 01:08"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "SGC2026xugwki",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     3.824220083718883,
+     -75.64157149019508,
+     3.0
+    ]
+   },
+   "properties": {
+    "agency": "SGC",
+    "beachBall": "",
+    "cdi": 0,
+    "closerTowns": "San Antonio (Tolima) a 21 km, Chaparral (Tolima) a 21 km, Roncesvalles (Tolima) a 21 km",
+    "felt": 0,
+    "gap": 110.0,
+    "localTime": "2026-12-03 14:32",
+    "mag": 0.8,
+    "magType": "MLr_2",
+    "maxPGA": null,
+    "mmi": 0,
+    "nst": 7,
+    "place": "Chaparral - Tolima, Colombia",
+    "rms": 0.3,
+    "sm": false,
+    "status": "manual",
+    "type": "earthquake",
+    "updated": "2026-12-04 16:01:55",
+    "utcTime": "2026-12-03 19:32"
+   }
+  }
+ ]
+}

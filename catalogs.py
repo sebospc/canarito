@@ -6,6 +6,7 @@ with the area it covers; receptors inside that area use it on their own.
 """
 import json
 import math
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,8 @@ RADIUS_KM = {
 MAGNITUDE_SLACK = 0.5
 QUERY_RADIUS_KM = 700
 QUERY_MIN_MAG = 3.5
+SGC_RETRY_S = 5
+SGC_FEED_DAYS = 5  # sgc() reads a feed of the last five days only
 # Catalogs publish minutes after a quake; the alert itself comes within a minute.
 SETTLE_S = 10 * 60
 LOOK_BACK_S = 24 * 3600
@@ -53,25 +56,31 @@ def km_between(lat1, lon1, lat2, lon2):
     return 2 * 6371.0 * math.asin(math.sqrt(a))
 
 
-def fetch_json(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "canarito"}),
+def fetch_json(url, user_agent="canarito"):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": user_agent}),
                                 timeout=20) as response:
-        return json.load(response)
+        # FDSN services answer 204 with no body when nothing matches. That is "no quakes", not a failure.
+        body = response.read()
+        return json.loads(body) if body else {}
 
 
-def usgs(lat, lon, since):
+def usgs(lat, lon, since, limit=None):
+    """lat None: the whole Earth. limit: at most that many events, so a full answer can be told apart."""
+    area = {} if lat is None else {"latitude": lat, "longitude": lon, "maxradiuskm": QUERY_RADIUS_KM}
     feed = fetch_json("https://earthquake.usgs.gov/fdsnws/event/1/query?" + urllib.parse.urlencode({
         "format": "geojson", "starttime": since.strftime("%Y-%m-%dT%H:%M:%S"), "minmagnitude": QUERY_MIN_MAG,
-        "latitude": lat, "longitude": lon, "maxradiuskm": QUERY_RADIUS_KM}))
+        **area, **({"limit": limit} if limit else {})}))
     return [{"id": f["id"], "source": "USGS", "time": f["properties"]["time"] / 1000,
              "lat": f["geometry"]["coordinates"][1], "lon": f["geometry"]["coordinates"][0],
              "mag": f["properties"].get("mag")} for f in feed.get("features", [])]
 
 
-def emsc(lat, lon, since):
+def emsc(lat, lon, since, limit=None):
+    """Same arguments as usgs()."""
+    area = {} if lat is None else {"lat": lat, "lon": lon, "maxradius": round(QUERY_RADIUS_KM / 111.2, 2)}
     feed = fetch_json("https://www.seismicportal.eu/fdsnws/event/1/query?" + urllib.parse.urlencode({
         "format": "json", "starttime": since.strftime("%Y-%m-%dT%H:%M:%S"), "minmag": QUERY_MIN_MAG,
-        "lat": lat, "lon": lon, "maxradius": round(QUERY_RADIUS_KM / 111.2, 2)}))
+        **area, **({"limit": limit} if limit else {})}))
     return [{"id": f["id"], "source": "EMSC",
              "time": datetime.fromisoformat(f["properties"]["time"].replace("Z", "+00:00")).timestamp(),
              "lat": f["properties"]["lat"], "lon": f["properties"]["lon"], "mag": f["properties"].get("mag")}
@@ -80,21 +89,29 @@ def emsc(lat, lon, since):
 
 def sgc(lat, lon, since):
     """Servicio Geológico Colombiano. USGS misses many small Colombian quakes (it never listed
-    the M4.5 of 23-Sep-2026 that reached our emulator). Dates are Bogotá time, 14 days at most."""
-    bogota = timezone(timedelta(hours=-5))
-    feed = fetch_json("https://api.sgc.gov.co/biweekly/biweekly_earthquakes?" + urllib.parse.urlencode({
-        "startdate": since.astimezone(bogota).strftime("%Y-%m-%dT00:00:00"),
-        "enddate": datetime.now(bogota).strftime("%Y-%m-%dT23:59:59")}))
-    # Failures come back as HTTP 200 with an "error" object; an empty list would read as "no quakes".
-    if "error" in feed:
-        raise ValueError(f"SGC error: {feed['error']}")
+    the M4.5 of 23-Sep-2026 that reached our emulator). The feed holds the last five days."""
+    # api.sgc.gov.co/biweekly answered 403 to everyone on 8-Dec-2026. This feed answers 403 too
+    # unless the User-Agent starts with "Mozilla/".
+    url = "https://archive.sgc.gov.co/feed/v1.0.1/summary/five_days_all.json"
+    user_agent = "Mozilla/5.0 (compatible; canarito; +https://github.com/sebospc/canarito)"
+    try:
+        feed = fetch_json(url, user_agent)
+    except OSError:
+        # On 8-Dec-2026 it refused one request with 403 and served the next a moment later.
+        # A second failure in a row is reported.
+        time.sleep(SGC_RETRY_S)
+        feed = fetch_json(url, user_agent)
     events = []
-    for f in feed.get("features", []):
+    # A static file, never legitimately empty: a missing "features" is a failure, not "no quakes".
+    for f in feed["features"]:
         props = f["properties"]
         if props.get("agency") != "SGC" or props.get("type", "earthquake") != "earthquake":
             continue
-        when = datetime.strptime(props["utcTime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        event_lon, event_lat = f["geometry"]["coordinates"][:2]
+        # utcTime has no seconds. The middle of the minute keeps the error under 30 s, inside SAME_QUAKE_S.
+        when = datetime.strptime(props["utcTime"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc) + timedelta(seconds=30)
+        if when < since:
+            continue
+        event_lat, event_lon = f["geometry"]["coordinates"][:2]  # this feed puts latitude first, unlike GeoJSON
         events.append({"id": f["id"], "source": "SGC", "time": when.timestamp(),
                        "lat": event_lat, "lon": event_lon, "mag": props.get("mag")})
     return events

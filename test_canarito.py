@@ -9,6 +9,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -228,6 +229,68 @@ class MissedQuakeTest(unittest.TestCase):
             {"event_type": "NOTIFICATION_POSTED", "channel_id": "finder", "captured_at_ms": 3000},
             {"event_type": "RELAY_ATTEMPT", "captured_at_ms": 4000})) + "\nnot json"
         self.assertEqual(canarito.alert_times(evidence), ([1.0], [2.0]))
+
+
+class CatalogFeedTest(unittest.TestCase):
+    def serve(self, body):
+        urlopen = mock.patch("urllib.request.urlopen").start()
+        self.addCleanup(mock.patch.stopall)
+        urlopen.return_value.__enter__.return_value.read.return_value = body
+        return urlopen
+
+    def test_usgs_and_emsc_ask_an_area_or_the_whole_earth(self):
+        urlopen = self.serve(b'{"features": []}')
+        since = datetime(2026, 12, 5, tzinfo=timezone.utc)
+        for query, area_key in ((catalogs.usgs, "maxradiuskm"), (catalogs.emsc, "maxradius")):
+            query(4.711, -74.072, since)
+            near = urllib.parse.parse_qs(urllib.parse.urlsplit(urlopen.call_args[0][0].full_url).query)
+            query(None, None, since, limit=20000)
+            world = urllib.parse.parse_qs(urllib.parse.urlsplit(urlopen.call_args[0][0].full_url).query)
+            self.assertIn(area_key, near)
+            self.assertNotIn("limit", near)
+            self.assertNotIn(area_key, world)
+            self.assertEqual(world["limit"], ["20000"])
+
+    def test_an_empty_answer_is_no_quakes_not_a_failure(self):
+        # EMSC answers HTTP 204 with no body when nothing matches.
+        self.serve(b"")
+        self.assertEqual(catalogs.emsc(4.711, -74.072, datetime(2026, 12, 5, tzinfo=timezone.utc)), [])
+
+    def test_sgc_feed_parses_latitude_first_and_skips_other_agencies_and_old_events(self):
+        urlopen = self.serve((Path(__file__).parent / "testdata/sgc_five_days_sample.json").read_bytes())
+        events = catalogs.sgc(4.711, -74.072, datetime(2026, 12, 5, tzinfo=timezone.utc))
+        self.assertTrue(urlopen.call_args[0][0].get_header("User-agent").startswith("Mozilla/"))
+        self.assertEqual([e["id"] for e in events], ["SGC2026ydeafj", "SGC2026yddiet"])
+        self.assertEqual(events[0]["source"], "SGC")
+        self.assertEqual(events[0]["time"], datetime(2026, 12, 8, 15, 47, 30, tzinfo=timezone.utc).timestamp())
+        self.assertAlmostEqual(events[0]["lat"], 6.804, places=3)
+        self.assertAlmostEqual(events[0]["lon"], -73.063, places=3)
+        self.assertEqual(events[0]["mag"], 2.3)
+
+    def test_an_empty_sgc_feed_is_a_failure_not_silence(self):
+        self.serve(b"")
+        events, failed = catalogs.fetch_events(4.711, -74.072, catalogs.catalogs_for(4.711, -74.072), time.time())
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(events, [])
+        self.assertTrue(failed[0].startswith("sgc"), failed)
+
+    def sgc_answers(self, *answers):
+        urlopen = self.serve((Path(__file__).parent / "testdata/sgc_five_days_sample.json").read_bytes())
+        urlopen.side_effect = [urlopen.return_value if answer == 200 else
+                               urllib.error.HTTPError("https://archive.sgc.gov.co", answer, "Forbidden", {}, None)
+                               for answer in answers]
+        sleep = mock.patch("time.sleep").start()
+        return lambda: catalogs.sgc(4.711, -74.072, datetime(2026, 12, 5, tzinfo=timezone.utc)), sleep
+
+    def test_a_stray_sgc_refusal_is_retried_once_after_a_pause(self):
+        sgc, sleep = self.sgc_answers(403, 200)
+        self.assertEqual(len(sgc()), 2)
+        sleep.assert_called_once_with(catalogs.SGC_RETRY_S)
+
+    def test_two_sgc_refusals_in_a_row_are_a_failure(self):
+        sgc, _ = self.sgc_answers(403, 403, 200)
+        with self.assertRaises(urllib.error.HTTPError):
+            sgc()
 
 
 class FollowingReceptorTest(unittest.TestCase):
