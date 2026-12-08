@@ -61,8 +61,13 @@ NOTICES = {
            "decider_failed": "Servidor compartido: no se pudo decidir a quién avisar de la alerta {alert} ({error}).",
            "alert_not_pushed": "Servidor compartido: {count} teléfonos no recibieron la alerta {alert} ({error}).",
            "failed": "Servidor compartido: {what} falla ({error}).", "failed_ok": "Servidor compartido: funciona otra vez.",
-           "canary": "Servidor compartido: el canario no recibió nada de Google ({error}). Todos los teléfonos muestran ahora que las alertas pueden no llegar. El canal puede estar mudo, o la crisis de esas celdas terminó: busca un lugar con una alerta de crisis en curso (el registro del listener muestra las que recibe al conectar) y reinicia con --canary-place LAT,LON.",
+           "canary": "Servidor compartido: el canario no recibió nada de Google ({error}). Todos los teléfonos muestran ahora que las alertas pueden no llegar: el canal puede estar mudo.",
            "canary_ok": "Servidor compartido: el canario recibe otra vez.",
+           "canary_ended": "Servidor compartido: la crisis {alert} ya no llega al conectar a {cells}; terminó o cambió, y el canario deja de usarla. Los teléfonos no se avisan por esto.",
+           "canary_left_out": "Servidor compartido: el canario conoce más crisis de las que caben en una conexión de {limit} celdas; {count} quedan fuera por ahora.",
+           "canary_left_out_ok": "Servidor compartido: el canario vuelve a probar todas las crisis que conoce.",
+           "canary_error": "Servidor compartido: el canario no pudo conectarse ({error}). Los teléfonos no se avisan por esto.",
+           "canary_error_ok": "Servidor compartido: el canario se conecta otra vez.",
            "canary_none": "Servidor compartido: no hay ninguna celda con una crisis en curso que sirva de referencia, así que el canario no puede probar el canal. Los teléfonos no se avisan por esto. Si conoces una, usa --canary-place LAT,LON.",
            "canary_none_ok": "Servidor compartido: el canario tiene otra vez una celda de referencia.",
            "missed": "Servidor compartido: el catálogo lista un sismo que debía llegar y no llegó: {quakes}. El canal puede estar mudo.",
@@ -77,8 +82,13 @@ NOTICES = {
            "decider_failed": "Shared server: could not decide whom to tell about alert {alert} ({error}).",
            "alert_not_pushed": "Shared server: {count} phones did not get alert {alert} ({error}).",
            "failed": "Shared server: {what} fails ({error}).", "failed_ok": "Shared server: works again.",
-           "canary": "Shared server: the canary got nothing from Google ({error}). Every phone now shows that alerts may not arrive. The channel may be silent, or the crisis in those cells ended: find a place with a running crisis alert (the listener's log shows those it gets at login) and restart with --canary-place LAT,LON.",
+           "canary": "Shared server: the canary got nothing from Google ({error}). Every phone now shows that alerts may not arrive: the channel may be silent.",
            "canary_ok": "Shared server: the canary receives again.",
+           "canary_ended": "Shared server: crisis {alert} no longer comes at login to {cells}; it ended or changed, and the canary stops using it. The phones are not warned for this.",
+           "canary_left_out": "Shared server: the canary knows more crises than fit in one login of {limit} cells; {count} are left out for now.",
+           "canary_left_out_ok": "Shared server: the canary tests every crisis it knows again.",
+           "canary_error": "Shared server: the canary could not log in ({error}). The phones are not warned for this.",
+           "canary_error_ok": "Shared server: the canary logs in again.",
            "canary_none": "Shared server: no cell with a running crisis alert to use as a reference, so the canary cannot test the channel. The phones are not warned for this. If you know one, use --canary-place LAT,LON.",
            "canary_none_ok": "Shared server: the canary has a reference cell again.",
            "missed": "Shared server: the catalog lists a quake that should have arrived and did not: {quakes}. The channel may be silent.",
@@ -497,10 +507,10 @@ class Fanout:
         return 0
 
 
-def canary_login(identity_path, topics, wait_s=CANARY_WAIT_S):
-    """Logs a small identity of its own in to `topics` and returns the kinds of the alerts Google pushes within
-    wait_s (a running crisis is sent again at each login). [] when nothing came. A refused login forgets the
-    identity, so the next run checks in afresh."""
+def canary_login(identity_path, topics, expect=(), wait_s=CANARY_WAIT_S):
+    """Logs an identity of its own in to `topics` and returns the ids of the crisis alerts Google pushes within
+    wait_s (a running crisis is sent again at each login); it stops early once every id in `expect` came. A
+    refused login forgets the identity, so the next run checks in afresh."""
     try:
         identity = json.loads(identity_path.read_text())
     except (OSError, ValueError):
@@ -515,15 +525,15 @@ def canary_login(identity_path, topics, wait_s=CANARY_WAIT_S):
         except topic.LoginRefused:
             topic.save_private(identity_path, {})
             raise
+        seen = set()
         deadline = time.monotonic() + wait_s
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not (expect and seen >= set(expect)):
             frame = connection.next_frame()
             if frame and frame[0] == topic.TAG_DATA and topic.text(frame[1], 5) == "com.google.android.gms":
                 raw = topic.first(frame[1], 21, 2)
-                alerts = topic.decode_alerts(raw) if raw else []
-                if alerts:
-                    return [alert["kind"] for alert in alerts]
-        return []
+                seen.update(alert["id"] for alert in (topic.decode_alerts(raw) if raw else [])
+                            if alert.get("kind") in CRISIS_KINDS and alert.get("id"))
+        return seen
     finally:
         connection.close()
 
@@ -552,22 +562,27 @@ class CrisisReference:
             self.last[name]["crisis"].update(alert["id"] for alert in entry.get("alerts") or ()
                                              if alert.get("kind") in CRISIS_KINDS and alert.get("id"))
 
-    def cells(self, now):
-        """The reference topics ("ea.<cell>"), or [] when there is none."""
+    def references(self, now, retired=None):
+        """{crisis alert id: its topics ("ea.<cell>")} for every crisis narrowed to 1 to 4 cells, the one a login
+        got most recently first. An id in `retired` ({id: when}) is left out unless a listener login got it
+        again after that."""
         with self.lock:
-            return self._cells(now)
-
-    def _cells(self, now):
-        self.logins = [login for login in self.logins if now - login["at"] <= REFERENCE_WINDOW_S]
-        delivering = sorted((login for login in self.logins if login["crisis"]), key=lambda login: -login["at"])
-        for alert_id in dict.fromkeys(alert_id for login in delivering for alert_id in sorted(login["crisis"])):
-            hits = [login for login in self.logins if alert_id in login["crisis"]]
-            first = min(login["at"] for login in hits)
-            cells = set.intersection(*(login["topics"] for login in hits)) - set().union(
-                *(login["topics"] for login in self.logins if alert_id not in login["crisis"] and login["at"] >= first))
-            if 0 < len(cells) <= topic.TOPICS_PER_IDENTITY:
-                return sorted(cells)
-        return []
+            self.logins = [login for login in self.logins if now - login["at"] <= REFERENCE_WINDOW_S]
+            found = {}
+            newest = {}
+            for login in self.logins:
+                for alert_id in login["crisis"]:
+                    newest[alert_id] = max(newest.get(alert_id, 0), login["at"])
+            for alert_id in sorted(newest, key=lambda alert_id: (-newest[alert_id], alert_id)):
+                hits = [login for login in self.logins if alert_id in login["crisis"]]
+                if (retired or {}).get(alert_id, -1) >= max(login["at"] for login in hits):
+                    continue
+                first = min(login["at"] for login in hits)
+                cells = set.intersection(*(login["topics"] for login in hits)) - set().union(
+                    *(login["topics"] for login in self.logins if alert_id not in login["crisis"] and login["at"] >= first))
+                if 0 < len(cells) <= topic.TOPICS_PER_IDENTITY:
+                    found[alert_id] = sorted(cells)
+            return found
 
 
 def missed_quakes(events, positions, received, since, until):
@@ -632,6 +647,7 @@ class Server:
         # --canary-place overrides the cells read from the evidence.
         self.canary_override = [f"ea.{topic.cell_token(lat, lon)}" for lat, lon in canary_places or ()]
         self.reference = CrisisReference()
+        self.retired = {}  # crisis alert id -> when the canary found it silent
         self.canary, self.world_events = canary, world_events or topic.world_events
         self.canary_ok = self.missed_ok = True
         self.received = []  # every live earthquake alert that came: {"origin", "lat", "lon"}
@@ -698,28 +714,57 @@ class Server:
         self.devices.flush()
 
     def canary_once(self):
-        """One canary login to the reference cells. Two states (brain, cn-agu.12): no reference known is told to
-        the admin only, the phones are not warned; a reference that stays silent makes the channel suspect, and
-        every phone says so, until a login works. Returns None with no reference, else whether it worked.
-        ponytail: a crisis that ends reads as a failure until a listener login without it drops the reference."""
-        topics = self.canary_override or self.reference.cells(self.clock())
-        if not topics:
+        """One canary login to the cells of every known reference at once (brain, cn-31v.10). A crisis ends
+        some day, and one reference that goes silent cannot tell an ended crisis from a dead channel:
+        - one silent while another arrives: it ended; retired, the admin is told, the phones are not;
+        - every reference silent, and there were at least two: the channel is suspect, every phone warns;
+        - a single reference silent: retired, the admin is told (the phones only warn on two or more);
+        - no reference, or a canary that cannot log in: the admin is told, the phones are not.
+        Returns None when nothing was tested, else whether the channel answered."""
+        now = self.clock()
+        references = ({"--canary-place": self.canary_override} if self.canary_override
+                      else self.reference.references(now, self.retired))
+        if not references:
             self.notices.problem("canary_none")
             self.notices.clear("canary")
             self.canary_ok = True
             return None
         self.notices.clear("canary_none")
-        try:
-            kinds = self.canary(self.canary_identity, topics)
-            error = None if kinds else f"no alert {CANARY_WAIT_S} s after logging in to {', '.join(topics)}"
-        except Exception as failure:  # noqa: BLE001 - a canary that cannot run is a warning, never silence
-            error = f"{type(failure).__name__}: {failure}"
-        self.canary_ok = error is None
-        if error:
-            self.notices.problem("canary", error=error)
+        # Whole references only, newest first, up to the topics one login carries: a cell cut off would make its
+        # crisis read as silent.
+        topics, left_out = set(), []
+        for alert_id, cells in list(references.items()):
+            if len(topics | set(cells)) <= topic.WIDE_TOPICS:
+                topics |= set(cells)
+            else:
+                left_out.append(alert_id)
+                del references[alert_id]
+        if left_out:
+            self.notices.problem("canary_left_out", count=len(left_out), limit=topic.WIDE_TOPICS)
         else:
-            self.notices.clear("canary")
-        return self.canary_ok
+            self.notices.clear("canary_left_out")
+        topics = sorted(topics)
+        expect = set(references) - {"--canary-place"}
+        try:
+            seen = self.canary(self.canary_identity, topics, expect)
+        except Exception as failure:  # noqa: BLE001 - a canary that cannot run is told, never silent
+            self.notices.problem("canary_error", error=f"{type(failure).__name__}: {failure}")
+            return None
+        self.notices.clear("canary_error")
+        arrived = {alert_id for alert_id in references if alert_id in seen or (alert_id == "--canary-place" and seen)}
+        silent = set(references) - arrived
+        if not arrived and len(references) >= 2:
+            self.canary_ok = False
+            self.notices.problem("canary", error=f"none of {len(references)} running crises came again at login "
+                                                 f"({', '.join(sorted(references))})")
+            return False
+        for alert_id in sorted(silent):
+            if alert_id != "--canary-place":
+                self.retired[alert_id] = now
+            self.notices.note("canary_ended", alert=alert_id, cells=", ".join(references[alert_id]))
+        self.canary_ok = True
+        self.notices.clear("canary")
+        return bool(arrived)
 
     def missed_once(self):
         """Catalog quakes of the last 6 hours (once the catalogs had time to list them) that should have reached

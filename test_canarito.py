@@ -1250,75 +1250,126 @@ class SharedTest(unittest.TestCase):
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
         return key
 
-    def test_a_canary_that_gets_nothing_makes_the_channel_suspect_until_a_login_works_again(self):
-        call = self.serve()
-        key = self.live_phone(call)
-        answers = iter([["sos_alert"], [], [], RuntimeError("login refused"), ["sos_alert", "public_alert"]])
+    def crisis_push(self, identity, at, alert_id="cmid:2344b296f4fac74a", kind="sos_alert"):
+        return {"at": at, "kind": "push", "identity": identity, "repeated": None,
+                "alerts": [{"id": alert_id, "kind": kind, "mode": "live", "title": "South Florida floods"}]}
 
-        def canary(identity_path, topics):
-            self.assertEqual((identity_path, topics), (self.dir / "canary.identity.json", ["ea.88d9b"]))
+    def references(self, *crises):
+        """Listener logins that each got one crisis at login: (identity, alert id, cells)."""
+        for identity, alert_id, cells in crises:
+            self.server.reference.see({"at": self.now, "kind": "login", "identity": identity,
+                                       "topics": [f"ea.{cell}" for cell in cells]})
+            self.server.reference.see(self.crisis_push(identity, self.now + 0.5, alert_id=alert_id))
+
+    def canary_answers(self, *answers):
+        """The canary logs in once per answer: a set of crisis ids that came, or an exception."""
+        calls, answers = [], iter(answers)
+
+        def canary(identity_path, topics, expect):
+            calls.append((sorted(topics), sorted(expect)))
             answer = next(answers)
             if isinstance(answer, Exception):
                 raise answer
             return answer
         self.server.canary = canary
-        self.server.canary_override = ["ea.88d9b"]  # as --canary-place 25.76,-80.19
+        return calls
+
+    def test_one_crisis_that_ended_while_another_arrives_is_retired_and_the_phones_stay_quiet(self):
+        call = self.serve()
+        key = self.live_phone(call)
+        self.references(("miami", "cmid:floods", ["88d9b"]), ("manila", "cmid:typhoon", ["33a85", "33a87"]))
+        calls = self.canary_answers({"cmid:typhoon"}, {"cmid:typhoon"})
         self.assertTrue(self.server.canary_once())
-        self.assertEqual(self.notices, [])
-        self.assertFalse(self.server.canary_once())
-        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
-        self.assertEqual(self.notices[-1][1], "high")
-        self.assertIn("no alert 60 s after logging in to ea.88d9b", self.notices[-1][0])
-        self.assertFalse(self.server.canary_once())
-        self.assertFalse(self.server.canary_once())  # still failing, now another way: told once, not every 3 hours
+        self.assertEqual(calls[0], (["ea.33a85", "ea.33a87", "ea.88d9b"], ["cmid:floods", "cmid:typhoon"]))  # one login
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        self.assertIn("la crisis cmid:floods ya no llega al conectar a ea.88d9b", self.notices[-1][0])
+        self.assertIn("Los teléfonos no se avisan por esto", self.notices[-1][0])
+        self.assertTrue(self.server.canary_once())  # the ended one is not asked for again
+        self.assertEqual(calls[1], (["ea.33a85", "ea.33a87"], ["cmid:typhoon"]))
         self.assertEqual(len(self.notices), 1)
+
+    def test_every_reference_silent_in_one_login_warns_every_phone_until_one_comes_back(self):
+        call = self.serve()
+        key = self.live_phone(call)
+        self.references(("miami", "cmid:floods", ["88d9b"]), ("manila", "cmid:typhoon", ["33a85"]))
+        self.canary_answers(set(), set(), {"cmid:floods", "cmid:typhoon"})
+        self.assertFalse(self.server.canary_once())
+        status = call("GET", "/v1/status", key=key)[1]
+        self.assertEqual((status["channel_ok"], status["covered"]), (False, False))
+        self.assertIn("none of 2 running crises came again at login", self.notices[-1][0])
+        self.assertIn("Todos los teléfonos muestran ahora", self.notices[-1][0])
+        self.assertFalse(self.server.canary_once())
+        self.assertEqual(len(self.notices), 1)  # told once
+        self.assertEqual(self.server.retired, {})  # nothing is called ended when everything is silent
         self.assertTrue(self.server.canary_once())
         self.assertEqual(self.notices[-1], ("Servidor compartido: el canario recibe otra vez.", "default"))
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
 
-    def test_a_canary_that_cannot_run_is_told_too(self):
-        def canary(identity_path, topics):
-            raise self.topic.LoginRefused("login refused: 401")
-        self.server.canary = canary
-        self.server.canary_override = ["ea.88d9b"]
-        self.assertFalse(self.server.canary_once())
-        self.assertIn("LoginRefused: login refused: 401", self.notices[-1][0])
-
-    def crisis_push(self, identity, at, alert_id="cmid:2344b296f4fac74a", kind="sos_alert"):
-        return {"at": at, "kind": "push", "identity": identity, "repeated": None,
-                "alerts": [{"id": alert_id, "kind": kind, "mode": "live", "title": "South Florida floods"}]}
-
-    def test_with_no_crisis_cell_known_only_the_admin_hears_and_the_phones_stay_quiet(self):
+    def test_a_single_silent_reference_is_retired_and_only_the_admin_hears(self):
         call = self.serve()
         key = self.live_phone(call)
-        calls = []
-        self.server.canary = lambda identity_path, topics: calls.append(topics) or ["sos_alert"]
+        self.references(("miami", "cmid:floods", ["88d9b"]))
+        calls = self.canary_answers(set(), {"cmid:floods"})
+        self.assertFalse(self.server.canary_once())
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        self.assertIn("cmid:floods ya no llega", self.notices[-1][0])
+        self.assertIsNone(self.server.canary_once())  # no reference left: the admin hears that too
+        self.assertIn("no hay ninguna celda", self.notices[-1][0])
+        self.now += 3600  # a listener login gets the same crisis again: it is a reference once more
+        self.references(("miami", "cmid:floods", ["88d9b"]))
+        self.assertTrue(self.server.canary_once())
+        self.assertEqual(calls[-1], (["ea.88d9b"], ["cmid:floods"]))
+        self.assertEqual([priority for _, priority in self.notices], ["high", "high", "default"])
+
+    def test_with_no_crisis_cell_known_only_the_admin_hears_and_a_new_one_is_used(self):
+        call = self.serve()
+        key = self.live_phone(call)
+        calls = self.canary_answers({"cmid:2344b296f4fac74a"})
         self.server.start_tail()
         self.assertIsNone(self.server.canary_once())
         self.assertEqual(calls, [])  # nothing to log in to
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
-        self.assertEqual(self.notices[-1][1], "high")
         self.assertIn("Los teléfonos no se avisan por esto", self.notices[-1][0])
         self.assertIsNone(self.server.canary_once())
-        self.assertEqual(len(self.notices), 1)  # told once
-        # A listener login now gets the Miami crisis within the minute: that is a reference.
+        self.assertEqual(len(self.notices), 1)
         self.append({"at": self.now, "kind": "login", "identity": "listener3",
                      "topics": ["ea.54907", "ea.56c8b", "ea.88d9b", "ea.89d31"]},
                     self.crisis_push("listener3", self.now + 0.4))
         self.server.tail_once()
         self.assertTrue(self.server.canary_once())
-        self.assertEqual(calls, [["ea.54907", "ea.56c8b", "ea.88d9b", "ea.89d31"]])
+        self.assertEqual(calls, [(["ea.54907", "ea.56c8b", "ea.88d9b", "ea.89d31"], ["cmid:2344b296f4fac74a"])])
         self.assertEqual(self.notices[-1], ("Servidor compartido: el canario tiene otra vez una celda de referencia.", "default"))
 
-    def test_a_reference_cell_that_stays_silent_warns_every_phone(self):
+    def test_a_canary_that_cannot_log_in_is_told_and_the_phones_stay_quiet(self):
         call = self.serve()
         key = self.live_phone(call)
-        self.server.reference.see({"at": self.now, "kind": "login", "identity": "listener3", "topics": ["ea.88d9b"]})
-        self.server.reference.see(self.crisis_push("listener3", self.now + 1))
-        self.server.canary = lambda identity_path, topics: []
+        self.references(("miami", "cmid:floods", ["88d9b"]), ("manila", "cmid:typhoon", ["33a85"]))
+        self.canary_answers(self.topic.LoginRefused("login refused: 401"), {"cmid:floods", "cmid:typhoon"})
+        self.assertIsNone(self.server.canary_once())
+        self.assertIn("LoginRefused: login refused: 401", self.notices[-1][0])
+        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
+        self.assertTrue(self.server.canary_once())
+        self.assertEqual(self.notices[-1], ("Servidor compartido: el canario se conecta otra vez.", "default"))
+
+    def test_more_crises_than_one_login_carries_are_left_out_whole_and_not_called_ended(self):
+        for n in range(13):  # 13 crises of 4 cells: 52 cells, one login carries 50
+            self.now += 1
+            self.references((f"l{n}", f"cmid:{n:02}", [f"{n:02x}{k}" for k in range(4)]))
+        calls = self.canary_answers({f"cmid:{n:02}" for n in range(1, 13)})
+        self.assertTrue(self.server.canary_once())
+        topics, expect = calls[0]
+        self.assertEqual((len(topics), expect), (48, [f"cmid:{n:02}" for n in range(1, 13)]))  # the oldest left out
+        self.assertEqual(self.server.retired, {})  # left out is not ended
+        self.assertIn("1 quedan fuera por ahora", self.notices[-1][0])
+
+    def test_with_canary_place_any_crisis_counts_and_its_silence_is_told_to_the_admin(self):
+        self.server.canary_override = ["ea.88d9b"]
+        calls = self.canary_answers({"cmid:any"}, set())
+        self.assertTrue(self.server.canary_once())
+        self.assertEqual(calls[0], (["ea.88d9b"], []))
         self.assertFalse(self.server.canary_once())
-        self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], False)
-        self.assertIn("Todos los teléfonos muestran ahora", self.notices[-1][0])
+        self.assertTrue(self.server.canary_ok)
+        self.assertIn("--canary-place ya no llega", self.notices[-1][0])
 
     def test_the_reference_cells_are_narrowed_from_the_logins_that_got_the_crisis_and_those_that_did_not(self):
         reference = self.shared.CrisisReference()
@@ -1332,21 +1383,24 @@ class SharedTest(unittest.TestCase):
         ]
         for line in lines:
             reference.see(line)
-        self.assertEqual(reference.cells(t), [])  # 50 candidate cells: too many to tell which one
+        self.assertEqual(reference.references(t), {})  # 50 candidate cells: too many to tell which one
         reference.see({"at": t - 500, "kind": "login", "identity": "b", "topics": ["ea.00003", "ea.00007", "ea.fffff"]})
         reference.see(self.crisis_push("b", t - 470))
-        self.assertEqual(reference.cells(t), ["ea.00003", "ea.00007"])
+        self.assertEqual(reference.references(t), {"cmid:2344b296f4fac74a": ["ea.00003", "ea.00007"]})
         reference.see({"at": t - 400, "kind": "login", "identity": "c", "topics": ["ea.00007"]})
         reference.see(self.crisis_push("c", t - 300))  # 100 s after its login: not the re-send at login
-        self.assertEqual(reference.cells(t), ["ea.00003"])  # c had 00007 and got nothing at login
+        self.assertEqual(reference.references(t), {"cmid:2344b296f4fac74a": ["ea.00003"]})
+        self.assertEqual(reference.references(t, {"cmid:2344b296f4fac74a": t - 450}), {})  # retired after b's login
+        self.assertEqual(reference.references(t, {"cmid:2344b296f4fac74a": t - 550}),
+                         {"cmid:2344b296f4fac74a": ["ea.00003"]})  # b's login got it after it was retired: back
         reference.see({"at": t - 200, "kind": "login", "identity": "d", "topics": ["ea.00003"]})
-        self.assertEqual(reference.cells(t), [])  # the crisis ended: a login to its cell got nothing
+        self.assertEqual(reference.references(t), {})  # the crisis ended: a login to its cell got nothing
         reference.see(self.crisis_push("d", t - 199, kind="earthquake"))
-        self.assertEqual(reference.cells(t), [])  # an earthquake is not a crisis reference
+        self.assertEqual(reference.references(t), {})  # an earthquake is not a crisis reference
 
-    def test_the_canary_login_returns_what_google_pushes_and_forgets_a_refused_identity(self):
-        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
-        stanza = self.topic.parse(self.topic.f_text(5, "com.google.android.gms") + self.topic.f_bytes(21, self.PANAMA_M445))
+    def test_the_canary_login_returns_the_crises_that_came_and_forgets_a_refused_identity(self):
+        def crisis_stanza(alert_id):
+            return (self.topic.TAG_DATA, {"crisis": alert_id})
         frames, refuse = [], []
         topic = self.topic
 
@@ -1365,12 +1419,21 @@ class SharedTest(unittest.TestCase):
                 pass
         path = self.dir / "canary.identity.json"
         fresh = {"android_id": 1, "security_token": 2, "last_checkin": time.time(), "checkin_interval_s": 86400}
+        decoded = {"a": [{"id": "cmid:a", "kind": "sos_alert"}], "b": [{"id": "cmid:b", "kind": "public_alert"}],
+                   "q": [{"id": "quake", "kind": "earthquake"}]}
         with mock.patch.object(self.topic, "Connection", Connection), \
-                mock.patch.object(self.topic, "checkin", return_value=fresh) as checkin:
-            frames += [None, (self.topic.TAG_DATA, stanza)]
-            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], wait_s=5), ["earthquake"])
+                mock.patch.object(self.topic, "checkin", return_value=fresh) as checkin, \
+                mock.patch.object(self.topic, "text", return_value="com.google.android.gms"), \
+                mock.patch.object(self.topic, "first", side_effect=lambda fields, *_: fields["crisis"]), \
+                mock.patch.object(self.topic, "decode_alerts", side_effect=lambda raw: decoded[raw]):
+            frames += [None, (self.topic.TAG_DATA, {"crisis": "q"}), (self.topic.TAG_DATA, {"crisis": "a"}),
+                       (self.topic.TAG_DATA, {"crisis": "b"})]
+            started = time.monotonic()
+            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], {"cmid:a", "cmid:b"}, wait_s=30),
+                             {"cmid:a", "cmid:b"})
+            self.assertLess(time.monotonic() - started, 5)  # stops as soon as every expected crisis came
             self.assertEqual((json.loads(path.read_text()), oct(path.stat().st_mode & 0o777)), (fresh, "0o600"))
-            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], wait_s=0.05), [])  # nothing came
+            self.assertEqual(self.shared.canary_login(path, ["ea.88d9b"], {"cmid:a"}, wait_s=0.05), set())
             self.assertEqual(checkin.call_count, 1)  # the identity is kept between runs
             refuse.append(True)
             with self.assertRaises(self.topic.LoginRefused):
