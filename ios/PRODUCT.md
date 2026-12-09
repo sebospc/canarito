@@ -33,7 +33,7 @@ Not an alert system and not official. It carries Google's alerts to an iPhone, f
 
 ## Capabilities and Constraints
 
-- Privacy: the server operator is responsible for what the server stores. The app tells the person exactly what it sends (rounded position, device token) and to whom (the paired server). The privacy page is canarito.app/privacy (source site/build.py). No company name, no email.
+- Privacy: on the Canarito (shared) server the owner is the responsable under Ley 1581, and canarito.app/privacy (source site/build.py) is its política de tratamiento: the owner's name, Medellín as domicilio and dirección, a Canarito email and phone, what is kept (sealed push handle, position rounded to about 1 km, key hash) and why, the person's rights, how to ask (10 and 15 business days), "Leave this server" deletes, host and relay as encargados, and the date. On a self-hosted server the operator is responsible for what it stores, and that policy does not cover it. The app tells the person exactly what it sends (rounded position, device token) and to whom. No company name.
 - The app never claims what it cannot know. If the server cannot be reached, the screen says so and does not promise a fix.
 - Bundle ID `app.canarito` (team BGKJDXR2L4, Push and Time Sensitive registered), App Store Connect record exists. Open: APNs key, Critical Alerts entitlement.
 - Safety guidance on the alert screen quotes UNGRD (Colombia), word for word, with its source. No emergency number is shown, because the number depends on the country. Owner to confirm whether to keep the quote outside Colombia.

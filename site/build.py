@@ -218,62 +218,86 @@ python3 canarito.py run --name home                               <span class="c
 PRIVACY = {
     "es": {
         "path": "privacy/index.html", "home": "/", "other": "/en/privacy/", "other_label": "English", "other_lang": "en", "locale": "es_CO",
-        "title": "Privacidad de Canarito", "description": "Qué envía la app de Canarito, a quién y qué se queda en tu iPhone.",
-        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 10 de octubre de 2026.",
-        "intro": "Canarito es gratis y de código abierto. No hay empresa detrás, ni cuentas, ni correo. Esta página dice qué envía la app de iPhone, a quién y qué guarda.",
+        "title": "Privacidad de Canarito", "description": "Qué envía la app de Canarito, a quién, qué se guarda y quién responde por ello.",
+        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 9 de diciembre de 2026.",
+        "intro": "Canarito es gratis y de código abierto, sin cuentas ni correo. La app usa el servidor de Canarito, que funciona apenas la instalas, o un servidor propio que vinculas con un QR. Esta página dice qué envía la app, a quién, qué se guarda y quién responde por ello. Para el servidor de Canarito es también su política de tratamiento de datos personales (Ley 1581 de 2012).",
         "sections": (
+            ("Quién es responsable", (
+                "Del servidor de Canarito: {OWNER_NAME}, persona natural, con domicilio y dirección en Medellín, Colombia. Correo {CANARITO_EMAIL}, teléfono +57 3225862723. Esa misma persona atiende las consultas y los reclamos.",
+                "De un servidor propio: quien lo administra es responsable de lo que ese servidor guarda y por cuánto tiempo. Pregúntale. Puede ver tu posición redondeada, el nombre del dispositivo y el identificador de push. Esta política no cubre ese servidor.",
+            )),
             ("Lo que envía la app", (
-                "A tu servidor, el que vinculaste con el QR: tu posición redondeada a dos decimales (unos 1 km), cuando te mueves más de 1 km y una vez al vincular. Un identificador de push de tu iPhone, sellado para que solo el relé de Canarito lo pueda abrir. Un nombre para el dispositivo, el genérico que iOS da a las apps.",
-                "Al relé de Canarito, cuando vinculas y cada vez que Apple cambia el token de tu iPhone: ese token, para recibir el identificador sellado.",
+                "Al servidor de Canarito: tu posición redondeada a dos decimales (unos 1 km), al empezar y cuando te mueves más de 1 km, y un identificador de push de tu iPhone, sellado para que solo el relé de Canarito lo pueda abrir.",
+                "A un servidor propio, el que vinculaste con el QR: lo mismo, una vez al vincular y cuando te mueves más de 1 km, más un nombre para el dispositivo, el genérico que iOS da a las apps.",
+                "Al relé de Canarito, al empezar y cada vez que Apple cambia el token de tu iPhone: ese token, para recibir el identificador sellado.",
+            )),
+            ("Lo que guarda el servidor de Canarito y para qué", (
+                "Por cada teléfono guarda el identificador de push sellado, la posición redondeada y una huella (hash) de la clave del dispositivo. No guarda tu nombre, tu correo, tu teléfono ni tu dirección IP. La IP solo se usa en memoria, durante una hora, para limitar cuántos teléfonos se registran desde una misma dirección.",
+                "Se usan solo para enviarte las alertas de sismo de tu zona, los avisos de prueba que pides y un aviso silencioso diario que comprueba que el servidor sigue contigo. Con las posiciones, el servidor decide qué zonas escuchar; una zona cubre un área amplia y no dice quién está en ella. Tus datos no se venden ni se usan para nada más.",
+                "Se guardan hasta que sales del servidor o hasta que Apple dice que el token de tu iPhone ya no sirve. La base de datos existe mientras el servidor de Canarito funcione.",
+            )),
+            ("Quién más trata tus datos", (
+                "El servidor de Canarito corre en un proveedor de alojamiento, y el relé en Amazon Web Services. Los dos tratan los datos solo por cuenta del responsable, como encargados.",
+                "El aviso va del servidor al relé, del relé a Apple y de Apple a tu iPhone. El relé es de código abierto (carpeta relay del repositorio). No guarda tokens, vinculaciones ni avisos, y sus registros solo tienen códigos de estado e identificadores de servidor. Apple procesa los avisos según sus propias políticas.",
+            )),
+            ("Tus derechos", (
+                "Puedes conocer, actualizar y corregir tus datos, pedir prueba de que autorizaste su uso, saber cómo se han usado, revocar la autorización, pedir que se borren y quejarte ante la Superintendencia de Industria y Comercio (SIC). Consultar tus datos es gratis.",
+            )),
+            ("Cómo ejercerlos", (
+                "En el servidor de Canarito, «Salir de este servidor», en Ajustes de la app, borra tu teléfono del servidor y revoca la autorización. En un servidor propio, «Desvincular este iPhone» pide al servidor que borre el dispositivo; si no responde, quien lo administra puede quitarlo. Borrar la app quita lo que está en el iPhone.",
+                "Para cualquier otra solicitud sobre el servidor de Canarito, escribe a {CANARITO_EMAIL} o llama al +57 3225862723. Como el servidor no guarda tu nombre, el responsable te dirá cómo reconocer tu teléfono. Las consultas se responden en máximo 10 días hábiles y los reclamos en máximo 15. Después de pedirlo al responsable, puedes quejarte ante la SIC.",
             )),
             ("Lo que no envía", (
                 "Tu posición exacta no sale del iPhone. La app no tiene cuentas, anuncios, análisis ni rastreo, y no usa SDK de terceros. La cámara solo lee el QR para vincular, y no guarda nada.",
             )),
-            ("Quién es responsable", (
-                "Quien administra tu servidor es responsable de lo que ese servidor guarda y por cuánto tiempo. Pregúntale. Puede ver tu posición redondeada, el nombre del dispositivo y el identificador de push. Canarito no tiene un servidor propio y no recibe tus datos.",
-            )),
-            ("El relé de avisos", (
-                "El aviso va de tu servidor al relé, del relé a Apple y de Apple a tu iPhone. El relé es de código abierto (carpeta relay del repositorio). No guarda tokens, vinculaciones ni avisos, y sus registros solo tienen códigos de estado e identificadores de servidor. Apple procesa los avisos según sus propias políticas.",
-            )),
             ("Lo que se queda en tu iPhone", (
-                "El servidor vinculado y el nombre de tu receptor, la clave del dispositivo (en el llavero de iOS), la última posición enviada y los identificadores de los últimos 50 avisos, para que un mismo aviso no suene dos veces.",
+                "El servidor que usas y, si lo vinculaste con un QR, el nombre de tu receptor; la clave del dispositivo (en el llavero de iOS), la última posición enviada y los identificadores de los últimos 50 avisos, para que un mismo aviso no suene dos veces.",
             )),
-            ("Cómo borrar tus datos", (
-                "En Ajustes de la app, «Desvincular este iPhone» pide al servidor que borre el dispositivo y borra los datos de la app. Si el servidor no responde, quien lo administra puede quitarlo. Borrar la app quita lo que está en el iPhone.",
-            )),
-            ("Contacto y cambios", (
-                "Escribe en los issues de github.com/sebospc/canarito. Los cambios a esta página quedan en el historial del repositorio.",
+            ("Vigencia y cambios", (
+                "Esta política rige desde el {EFFECTIVE_DATE}. Un cambio importante se avisa en la app antes de aplicarlo. Los cambios a esta página quedan en el historial del repositorio. Las preguntas sobre la app van a los issues de github.com/sebospc/canarito.",
             )),
         ),
         "footer_left": "Canarito · código abierto, licencia MIT", "footer_right": "No es un sistema oficial de alertas.",
     },
     "en": {
         "path": "en/privacy/index.html", "home": "/en/", "other": "/privacy/", "other_label": "Español", "other_lang": "es", "locale": "en_US",
-        "title": "Canarito privacy", "description": "What the Canarito app sends, to whom, and what stays on your iPhone.",
-        "h1": "Canarito app privacy", "updated": "Last updated: 10 October 2026.",
-        "intro": "Canarito is free and open source. There is no company behind it, no accounts and no email. This page says what the iPhone app sends, to whom, and what it keeps.",
+        "title": "Canarito privacy", "description": "What the Canarito app sends, to whom, what is kept, and who answers for it.",
+        "h1": "Canarito app privacy", "updated": "Last updated: 9 December 2026.",
+        "intro": "Canarito is free and open source, with no accounts and no email. The app uses the Canarito server, which works as soon as you install it, or a server of your own that you link with a QR. This page says what the app sends, to whom, what is kept, and who answers for it. For the Canarito server it is also its personal data policy under Colombian law (Ley 1581 de 2012).",
         "sections": (
+            ("Who is responsible", (
+                "For the Canarito server: {OWNER_NAME}, a natural person, domiciled in Medellín, Colombia, with the address there too. Email {CANARITO_EMAIL}, phone +57 3225862723. The same person answers questions and complaints.",
+                "For a server of your own: whoever runs it is responsible for what that server stores and for how long. Ask them. They can see your rounded position, the device name and the push identifier. This policy does not cover that server.",
+            )),
             ("What the app sends", (
-                "To your server, the one you linked with the QR: your position rounded to two decimals (about 1 km), when you move more than 1 km and once when you link. A push identifier of your iPhone, sealed so only the Canarito relay can open it. A name for the device, the generic one iOS gives apps.",
-                "To the Canarito relay, when you link and each time Apple changes your iPhone's token: that token, to get the sealed identifier back.",
+                "To the Canarito server: your position rounded to two decimals (about 1 km), at the start and when you move more than 1 km, and a push identifier of your iPhone, sealed so only the Canarito relay can open it.",
+                "To a server of your own, the one you linked with the QR: the same, once when you link and when you move more than 1 km, plus a name for the device, the generic one iOS gives apps.",
+                "To the Canarito relay, at the start and each time Apple changes your iPhone's token: that token, to get the sealed identifier back.",
+            )),
+            ("What the Canarito server keeps, and why", (
+                "For each phone it keeps the sealed push identifier, the rounded position and a fingerprint (hash) of the device key. It does not keep your name, email, phone number or IP address. The IP is only used in memory, for one hour, to limit how many phones sign up from one address.",
+                "They are used only to send you earthquake alerts for your area, the test alerts you ask for, and a silent daily push that checks the server is still with you. From the positions, the server decides which areas to listen to; an area covers a wide region and does not say who is in it. Your data is not sold or used for anything else.",
+                "They are kept until you leave the server or until Apple says your iPhone's token no longer works. The database exists as long as the Canarito server runs.",
+            )),
+            ("Who else handles your data", (
+                "The Canarito server runs at a hosting provider, and the relay on Amazon Web Services. Both handle the data only on behalf of the responsible person, as processors (encargados).",
+                "The alert goes from the server to the relay, from the relay to Apple, and from Apple to your iPhone. The relay is open source (the relay folder of the repository). It stores no tokens, pairings or alerts, and its logs hold only status codes and server ids. Apple handles alerts under its own policies.",
+            )),
+            ("Your rights", (
+                "You can know, update and correct your data, ask for proof that you allowed its use, learn how it was used, withdraw your permission, ask for it to be deleted, and complain to Colombia's data protection authority, the Superintendencia de Industria y Comercio (SIC). Looking at your data is free.",
+            )),
+            ("How to use them", (
+                "On the Canarito server, \"Leave this server\" in the app's Settings deletes your phone from the server and withdraws your permission. On a server of your own, \"Unlink this iPhone\" asks the server to delete the device; if it does not answer, whoever runs it can remove it. Deleting the app removes what is on the iPhone.",
+                "For any other request about the Canarito server, write to {CANARITO_EMAIL} or call +57 3225862723. As the server does not keep your name, you will be told how to point out your phone. Questions are answered within 10 business days and complaints within 15. After asking the responsible person, you can complain to the SIC.",
             )),
             ("What it does not send", (
                 "Your exact position never leaves the iPhone. The app has no accounts, ads, analytics or tracking, and uses no third-party SDK. The camera only reads the QR to link, and saves nothing.",
             )),
-            ("Who is responsible", (
-                "Whoever runs your server is responsible for what that server stores and for how long. Ask them. They can see your rounded position, the device name and the push identifier. Canarito has no server of its own and does not receive your data.",
-            )),
-            ("The alert relay", (
-                "The alert goes from your server to the relay, from the relay to Apple, and from Apple to your iPhone. The relay is open source (the relay folder of the repository). It stores no tokens, pairings or alerts, and its logs hold only status codes and server ids. Apple handles alerts under its own policies.",
-            )),
             ("What stays on your iPhone", (
-                "The linked server and your receptor's name, the device key (in the iOS Keychain), the last position sent, and the ids of the last 50 alerts, so the same alert does not ring twice.",
+                "The server you use and, if you linked it with a QR, your receptor's name; the device key (in the iOS Keychain), the last position sent, and the ids of the last 50 alerts, so the same alert does not ring twice.",
             )),
-            ("How to delete your data", (
-                "In the app's Settings, \"Unlink this iPhone\" asks the server to delete the device and clears the app's data. If the server does not answer, whoever runs it can remove it. Deleting the app removes what is on the iPhone.",
-            )),
-            ("Contact and changes", (
-                "Write in the issues of github.com/sebospc/canarito. Changes to this page stay in the repository history.",
+            ("Effective date and changes", (
+                "This policy applies from {EFFECTIVE_DATE}. An important change is told in the app before it applies. Changes to this page stay in the repository history. Questions about the app go to the issues of github.com/sebospc/canarito.",
             )),
         ),
         "footer_left": "Canarito · open source, MIT license", "footer_right": "Not an official alert system.",
