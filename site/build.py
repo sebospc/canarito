@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Writes canarito.app in Spanish (/) and English (/en/): python3 site/build.py"""
+"""Writes canarito.app in Spanish (/) and English (/en/): python3 site/build.py [--draft]
+
+It refuses to write while a page still holds a {PLACEHOLDER} to fill at launch. --draft writes anyway."""
+import re
+import sys
 from html import escape
 from pathlib import Path
 
@@ -388,12 +392,37 @@ def privacy_page(lang, t):
 '''
 
 
+PLACEHOLDER = re.compile(r"\{[A-Z][A-Z0-9_]*\}")
+
+
+def rendered():
+    """Every page of the site, as {path under public/: html}."""
+    return ({strings["path"]: page(lang, strings) for lang, strings in PAGES.items()}
+            | {strings["path"]: privacy_page(lang, strings) for lang, strings in [*PRIVACY.items(), *SUPPORT.items()]})
+
+
+def unfilled(pages):
+    """Sorted (path, placeholder) pairs still in the pages."""
+    return sorted({(path, name) for path, html in pages.items() for name in PLACEHOLDER.findall(html)})
+
+
+def main(arguments, public=PUBLIC):
+    """Writes the site into public; 1 with nothing written when a placeholder is left and --draft is absent."""
+    pages = rendered()
+    left = unfilled(pages)
+    if left and "--draft" not in arguments:
+        print("Not written: fill these placeholders, or pass --draft for a copy that must not be deployed.", file=sys.stderr)
+        for path, name in left:
+            print(f"  {path}: {name}", file=sys.stderr)
+        return 1
+    for path, html in pages.items():
+        target = public / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(html)
+    if left:
+        print(f"Draft: {len(left)} placeholders left. Do not deploy.", file=sys.stderr)
+    return 0
+
+
 if __name__ == "__main__":
-    for lang, strings in PAGES.items():
-        target = PUBLIC / strings["path"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(page(lang, strings))
-    for lang, strings in [*PRIVACY.items(), *SUPPORT.items()]:
-        target = PUBLIC / strings["path"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(privacy_page(lang, strings))
+    sys.exit(main(sys.argv[1:]))

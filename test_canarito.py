@@ -4,6 +4,7 @@ import collections
 import io
 import hmac
 import hashlib
+import importlib.util
 import urllib.error
 import urllib.parse
 import json
@@ -1644,6 +1645,54 @@ class ApkDownloadTest(unittest.TestCase):
             self.assertFalse(target.exists())
             self.assertTrue(canarito.verified_download(source.as_uri(), good, target))
             self.assertEqual(target.read_bytes(), b"tampered")
+
+
+class SiteBuildTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("site_build", Path(__file__).parent / "site" / "build.py")
+        self.build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.build)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.public = Path(folder.name)
+
+    def run_build(self, *arguments):
+        with mock.patch("sys.stderr", io.StringIO()) as errors:
+            return self.build.main(list(arguments), self.public), errors.getvalue()
+
+    def test_an_unfilled_placeholder_writes_nothing(self):
+        self.build.PRIVACY["en"]["intro"] = "Run by {OWNER_NAME}."
+        code, errors = self.run_build()
+        self.assertEqual(code, 1)
+        self.assertIn("en/privacy/index.html: {OWNER_NAME}", errors)
+        self.assertEqual(list(self.public.iterdir()), [])
+
+    def test_draft_writes_every_page_and_warns(self):
+        self.build.PRIVACY["en"]["intro"] = "Run by {OWNER_NAME}."
+        code, errors = self.run_build("--draft")
+        self.assertEqual(code, 0)
+        self.assertIn("Run by {OWNER_NAME}.", (self.public / "en/privacy/index.html").read_text())
+        self.assertTrue((self.public / "index.html").exists())
+        self.assertIn("Do not deploy", errors)
+
+    def test_filled_pages_build_without_the_flag(self):
+        for strings in [*self.build.PAGES.values(), *self.build.PRIVACY.values(), *self.build.SUPPORT.values()]:
+            for key, value in strings.items():
+                if isinstance(value, str):
+                    strings[key] = self.build.PLACEHOLDER.sub("filled", value)
+            if "sections" in strings:
+                strings["sections"] = tuple((heading, tuple(self.build.PLACEHOLDER.sub("filled", p) for p in paragraphs))
+                                            for heading, paragraphs in strings["sections"])
+        code, errors = self.run_build()
+        self.assertEqual((code, errors), (0, ""))
+        self.assertTrue((self.public / "privacy/index.html").exists())
+
+    def test_todays_tree_needs_the_draft_flag(self):
+        """Holds until launch fills the placeholders; then delete it."""
+        self.assertEqual({name for _, name in self.build.unfilled(self.build.rendered())},
+                         {"{OWNER_NAME}", "{CANARITO_EMAIL}", "{EFFECTIVE_DATE}"})
+        self.assertEqual(self.run_build()[0], 1)
+        self.assertEqual(self.run_build("--draft")[0], 0)
 
 
 if __name__ == "__main__":
