@@ -121,6 +121,12 @@ impl Listener {
         listener
     }
 
+    /// A place-mode login that `--max-run` retires.
+    pub fn stopped_by(mut self, stop: Arc<AtomicBool>) -> Listener {
+        self.stop = Some(stop);
+        self
+    }
+
     fn stopped(&self) -> bool {
         self.stop.as_ref().is_some_and(|stop| stop.load(Ordering::Relaxed))
     }
@@ -182,7 +188,7 @@ impl Listener {
         Ok(())
     }
 
-    /// Runs until stopped, which only the shared pool does; then writes the "closed" line.
+    /// Runs until stopped, by the shared pool or by `--max-run`; then writes the "closed" line.
     pub fn run(mut self) {
         let mut backoff = 3.0f64;
         while !self.stopped() {

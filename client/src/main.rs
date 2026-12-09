@@ -25,8 +25,9 @@ use serde_json::json;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A real Play Services sends its own cell and 3 decoys. 4 is the only count known to be normal.
 const TOPICS_PER_IDENTITY: usize = 4;
@@ -37,8 +38,14 @@ const SHARED_TOPICS_PER_IDENTITY: usize = 50;
 /// ponytail: a fixed UTC hour, 4 am in Colombia where the first phones are; pick it from the push
 /// counts per hour once phones spread over many time zones.
 const DEFRAG_HOUR_UTC: u64 = 9;
+/// `--max-run`: the logins are told to stop this long before the end. A login in the middle of a connect
+/// needs up to 15 s for TCP and 15 s for TLS (mcs.rs CONNECT_TIMEOUT) before it sees the stop.
+const STOP_BEFORE_END: Duration = Duration::from_secs(35);
+/// And the process ends this long before it, closed lines or not: a Lambda at its timeout gets no clean exit.
+const EXIT_BEFORE_END: Duration = Duration::from_secs(5);
 const USAGE: &str = "usage: canarito-topic listen [@FILE] --place NAME:LAT,LON ... [--wide-place NAME:LAT,LON ...] [--notify-url URL]
        canarito-topic listen --cells FILE [--topics-per-identity N] [--defrag-hour UTC-HOUR]
+       either form also takes [--max-run SECONDS] [--identity-set NAME]
        canarito-topic decode FILE.b64";
 
 /// Its own folder, never topic.py's `topic/`: two clients on one identity make Google drop one socket.
@@ -92,6 +99,8 @@ struct ListenOptions {
     cells: Option<PathBuf>,
     topics_per_identity: Option<usize>,
     defrag_hour: Option<u64>,
+    max_run: Option<Duration>,
+    identity_set: Option<String>,
 }
 
 fn listen_options(arguments: &[String]) -> Result<ListenOptions, String> {
@@ -110,6 +119,8 @@ fn listen_options(arguments: &[String]) -> Result<ListenOptions, String> {
             "--cells" => options.cells = Some(PathBuf::from(value()?)),
             "--topics-per-identity" => options.topics_per_identity = Some(number(flag, &value()?, 1..=1000)?),
             "--defrag-hour" => options.defrag_hour = Some(number(flag, &value()?, 0..=23)? as u64),
+            "--max-run" => options.max_run = Some(Duration::from_secs(number(flag, &value()?, 60..=31_536_000)? as u64)),
+            "--identity-set" => options.identity_set = Some(identity_set(&value()?)?),
             _ => return Err(format!("unknown argument {argument}\n{USAGE}")),
         }
     }
@@ -129,14 +140,26 @@ fn number(flag: &str, value: &str, range: std::ops::RangeInclusive<usize>) -> Re
         .ok_or_else(|| format!("{flag} takes a number from {} to {}", range.start(), range.end()))
 }
 
+/// A folder name: runs that hand over to each other use two sets, so a new run never logs in on an
+/// identity that the run it replaces still holds.
+fn identity_set(value: &str) -> Result<String, String> {
+    let valid = !value.is_empty() && value.len() <= 16 && value.chars().all(|character| character.is_ascii_alphanumeric());
+    valid.then(|| value.to_string()).ok_or_else(|| format!("--identity-set takes 1 to 16 letters or digits: {value}"))
+}
+
 fn listen(options: ListenOptions) -> Result<(), String> {
-    let home = home();
+    let started = Instant::now();
+    let stop_at = options.max_run.map(|max_run| started + max_run.saturating_sub(STOP_BEFORE_END));
+    let exit_at = options.max_run.map(|max_run| started + max_run.saturating_sub(EXIT_BEFORE_END));
+    let home = options.identity_set.as_ref().map_or_else(home, |set| home().join(set));
     let _lock = lock_home(&home)?;
     let evidence = Arc::new(Evidence::new(home.join("evidence.jsonl")).map_err(|error| error.to_string())?);
     if let Some(cells) = options.cells {
         pool::run_shared(cells, options.topics_per_identity.unwrap_or(SHARED_TOPICS_PER_IDENTITY),
-                         options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence);
+                         options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence, stop_at, exit_at);
+        return Ok(());
     }
+    let stop = Arc::new(AtomicBool::new(false));
     let mut listeners: Vec<Listener> = options.places.chunks(TOPICS_PER_IDENTITY).enumerate()
         .map(|(index, group)| Listener::new(&format!("listener{}", index + 1), group.to_vec(), evidence.clone(),
                                             options.notify_url.clone(), &home))
@@ -160,15 +183,28 @@ fn listen(options: ListenOptions) -> Result<(), String> {
     let count = listeners.len();
     let mut threads = Vec::new();
     for listener in listeners {
+        let listener = listener.stopped_by(stop.clone());
         let name = listener.name.clone();
         threads.push(std::thread::Builder::new().name(name).spawn(move || listener.run()).map_err(|error| error.to_string())?);
         std::thread::sleep(Duration::from_secs(2)); // not all identities at Google's door in the same second
     }
     log(&format!("{} cells on {count} connections, evidence in {}", by_cell.len(), evidence.path.display()));
-    // A listener never returns. A panic aborts the whole process (Cargo.toml), so none dies alone.
-    for thread in threads {
-        thread.join().map_err(|_| "a listener stopped".to_string())?;
+    // A listener returns only when stopped. A panic aborts the whole process (Cargo.toml), so none dies alone.
+    let Some((stop_at, exit_at)) = stop_at.zip(exit_at) else {
+        for thread in threads {
+            thread.join().map_err(|_| "a listener stopped".to_string())?;
+        }
+        return Ok(());
+    };
+    std::thread::sleep(stop_at.saturating_duration_since(Instant::now()));
+    stop.store(true, Ordering::Relaxed);
+    while Instant::now() < exit_at && threads.iter().any(|thread| !thread.is_finished()) {
+        std::thread::sleep(Duration::from_millis(100));
     }
+    let unclosed: Vec<&str> = threads.iter().filter(|thread| !thread.is_finished())
+        .filter_map(|thread| thread.thread().name()).collect();
+    log(&format!("max_run: stopped, {} logins did not close in time", unclosed.len()));
+    evidence.write("max_run", json!({"unclosed": unclosed}));
     Ok(())
 }
 

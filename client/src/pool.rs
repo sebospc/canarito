@@ -11,9 +11,9 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// New cells wait this long so a moving phone's next cells share one login.
 pub const BATCH_S: f64 = 60.0;
@@ -331,14 +331,17 @@ fn known_identities(home: &Path) -> (Vec<String>, u64) {
     (numbers.into_iter().map(|number| format!("id{number}")).collect(), highest)
 }
 
-pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, home: &Path, evidence: Arc<Evidence>) -> ! {
+/// Runs until `stop_at`, or for ever without one; then retires every login and waits for its "closed"
+/// line until `exit_at`.
+pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, home: &Path, evidence: Arc<Evidence>,
+                  stop_at: Option<Instant>, exit_at: Option<Instant>) {
     let (identities, highest) = known_identities(home);
     let mut pool = Pool::new(per_identity, defrag_hour, identities, highest);
     let mut cells = CellsFile::new(cells_path);
     let (events, inbox) = channel();
     let mut stops: BTreeMap<String, Arc<AtomicBool>> = BTreeMap::new();
     log(&format!("following {}, {per_identity} cells a login", cells.path.display()));
-    loop {
+    while stop_at.is_none_or(|stop_at| Instant::now() < stop_at) {
         let mut actions = Vec::new();
         match cells.changed() {
             Some(Ok(desired)) => {
@@ -352,12 +355,16 @@ pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, ho
             }
             None => {}
         }
-        match inbox.recv_timeout(Duration::from_secs(1)) {
-            Ok(event) => actions.extend(pool.on_event(event)),
-            Err(RecvTimeoutError::Timeout) => {}
+        let first = match inbox.recv_timeout(Duration::from_secs(1)) {
+            Ok(event) => Some(event),
+            Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => unreachable!("run_shared holds a sender"),
-        }
-        while let Ok(event) = inbox.try_recv() {
+        };
+        for event in first.into_iter().chain(std::iter::from_fn(|| inbox.try_recv().ok())) {
+            // A line that ended on its own has nothing left to stop at the end of the run.
+            if let Event::Closed(name) | Event::Lost(name) = &event {
+                stops.remove(name);
+            }
             actions.extend(pool.on_event(event));
         }
         actions.extend(pool.tick(now()));
@@ -365,6 +372,26 @@ pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, ho
             carry_out(action, home, &evidence, &events, &mut stops);
         }
     }
+    for stop in stops.values() {
+        stop.store(true, Ordering::Relaxed);
+    }
+    let unclosed = wait_closed(&inbox, stops.into_keys().collect(), exit_at.unwrap_or_else(Instant::now));
+    log(&format!("max_run: stopped, {} logins did not close in time", unclosed.len()));
+    evidence.write("max_run", json!({"unclosed": unclosed}));
+}
+
+/// The logins in `running` that have not said Closed or Lost by `until`.
+pub fn wait_closed(inbox: &Receiver<Event>, mut running: BTreeSet<String>, until: Instant) -> Vec<String> {
+    while !running.is_empty() {
+        match inbox.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(Event::Closed(name) | Event::Lost(name)) => {
+                running.remove(&name);
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    running.into_iter().collect()
 }
 
 fn carry_out(action: Action, home: &Path, evidence: &Arc<Evidence>, events: &Sender<Event>,

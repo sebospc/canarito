@@ -478,3 +478,26 @@ fn a_replacement_that_never_answers_is_dropped_and_the_old_logins_stay() {
     assert!(closes(&pool.on_event(Event::LoggedIn(new[1].clone()))).is_empty());
     assert_eq!(old.len(), 3);
 }
+
+#[test]
+fn max_run_and_identity_set_are_checked() {
+    let arguments = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+    let options = crate::listen_options(&arguments("--cells c.txt --max-run 1740 --identity-set B")).unwrap();
+    assert_eq!(options.max_run, Some(Duration::from_secs(1740)));
+    assert_eq!(options.identity_set.as_deref(), Some("B"));
+    assert!(crate::listen_options(&arguments("--place a:1,2 --max-run 59")).is_err());
+    assert!(crate::listen_options(&arguments("--place a:1,2 --identity-set ../A")).is_err());
+}
+
+#[test]
+fn the_end_of_a_run_waits_only_for_logins_that_have_not_closed() {
+    let (events, inbox) = std::sync::mpsc::channel();
+    events.send(Event::LoggedIn("id2".into())).unwrap();
+    events.send(Event::Closed("id1".into())).unwrap();
+    events.send(Event::Lost("id3".into())).unwrap();
+    let running: BTreeSet<String> = ["id1", "id2", "id3"].map(String::from).into();
+    let started = Instant::now();
+    let unclosed = crate::pool::wait_closed(&inbox, running, started + Duration::from_millis(200));
+    assert_eq!(unclosed, vec!["id2".to_string()]);
+    assert!(started.elapsed() >= Duration::from_millis(200), "it waits for id2 until the end");
+}
