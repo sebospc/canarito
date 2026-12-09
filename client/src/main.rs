@@ -2,6 +2,7 @@
 //!
 //!     canarito-topic listen --place home:4.711,-74.072 --place parents:6.25,-75.56
 //!     canarito-topic listen @places.args
+//!     canarito-topic listen --cells /path/to/cells.txt      (the shared server's cells, followed live)
 //!     canarito-topic decode FILE.b64
 //!
 //! Same protocol, identity files and evidence lines as topic.py, in its own folder (topic-rust),
@@ -12,6 +13,7 @@
 mod alert;
 mod listener;
 mod mcs;
+mod pool;
 mod proto;
 mod s2;
 #[cfg(test)]
@@ -30,7 +32,13 @@ use std::time::Duration;
 const TOPICS_PER_IDENTITY: usize = 4;
 /// A test size: one login delivered on its 11th topic, the limit above that is not known.
 const WIDE_TOPICS: usize = 50;
+/// Shared mode: the size that runs today (owner, panel 9bb9d7), until a measurement says more is safe.
+const SHARED_TOPICS_PER_IDENTITY: usize = 50;
+/// ponytail: a fixed UTC hour, 4 am in Colombia where the first phones are; pick it from the push
+/// counts per hour once phones spread over many time zones.
+const DEFRAG_HOUR_UTC: u64 = 9;
 const USAGE: &str = "usage: canarito-topic listen [@FILE] --place NAME:LAT,LON ... [--wide-place NAME:LAT,LON ...] [--notify-url URL]
+       canarito-topic listen --cells FILE [--topics-per-identity N] [--defrag-hour UTC-HOUR]
        canarito-topic decode FILE.b64";
 
 /// Its own folder, never topic.py's `topic/`: two clients on one identity make Google drop one socket.
@@ -81,6 +89,9 @@ struct ListenOptions {
     places: Vec<Place>,
     wide: Vec<Place>,
     notify_url: Option<String>,
+    cells: Option<PathBuf>,
+    topics_per_identity: Option<usize>,
+    defrag_hour: Option<u64>,
 }
 
 fn listen_options(arguments: &[String]) -> Result<ListenOptions, String> {
@@ -96,19 +107,36 @@ fn listen_options(arguments: &[String]) -> Result<ListenOptions, String> {
             "--place" => options.places.push(parse_place(&value()?)?),
             "--wide-place" => options.wide.push(parse_place(&value()?)?),
             "--notify-url" => options.notify_url = Some(value()?),
+            "--cells" => options.cells = Some(PathBuf::from(value()?)),
+            "--topics-per-identity" => options.topics_per_identity = Some(number(flag, &value()?, 1..=1000)?),
+            "--defrag-hour" => options.defrag_hour = Some(number(flag, &value()?, 0..=23)? as u64),
             _ => return Err(format!("unknown argument {argument}\n{USAGE}")),
         }
     }
-    if options.places.is_empty() {
-        return Err(format!("listen needs at least one --place\n{USAGE}"));
+    let place_mode = !options.places.is_empty() || !options.wide.is_empty() || options.notify_url.is_some();
+    let shared_only = options.topics_per_identity.is_some() || options.defrag_hour.is_some();
+    match (&options.cells, place_mode) {
+        (Some(_), true) => return Err(format!("--cells does not go with --place, --wide-place or --notify-url\n{USAGE}")),
+        (None, _) if shared_only => return Err(format!("--topics-per-identity and --defrag-hour go with --cells\n{USAGE}")),
+        (None, _) if options.places.is_empty() => return Err(format!("listen needs at least one --place, or --cells\n{USAGE}")),
+        _ => {}
     }
     Ok(options)
+}
+
+fn number(flag: &str, value: &str, range: std::ops::RangeInclusive<usize>) -> Result<usize, String> {
+    value.parse().ok().filter(|number| range.contains(number))
+        .ok_or_else(|| format!("{flag} takes a number from {} to {}", range.start(), range.end()))
 }
 
 fn listen(options: ListenOptions) -> Result<(), String> {
     let home = home();
     let _lock = lock_home(&home)?;
     let evidence = Arc::new(Evidence::new(home.join("evidence.jsonl")).map_err(|error| error.to_string())?);
+    if let Some(cells) = options.cells {
+        pool::run_shared(cells, options.topics_per_identity.unwrap_or(SHARED_TOPICS_PER_IDENTITY),
+                         options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence);
+    }
     let mut listeners: Vec<Listener> = options.places.chunks(TOPICS_PER_IDENTITY).enumerate()
         .map(|(index, group)| Listener::new(&format!("listener{}", index + 1), group.to_vec(), evidence.clone(),
                                             options.notify_url.clone(), &home))

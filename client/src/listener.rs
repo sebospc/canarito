@@ -11,6 +11,9 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use crate::pool::Event;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -91,6 +94,9 @@ pub struct Listener {
     // ponytail: linear scan of 512 hashes per push; a HashSet if pushes ever come by the thousand.
     seen: VecDeque<String>,
     new_identities: VecDeque<f64>,
+    /// Shared mode: set by the pool to retire this login; the pool hears of logins and closes here.
+    stop: Option<Arc<AtomicBool>>,
+    events: Option<Sender<Event>>,
 }
 
 impl Listener {
@@ -102,7 +108,34 @@ impl Listener {
         });
         let topics = places.iter().map(|place| format!("ea.{}", place.cell)).collect();
         Listener { name: name.into(), places, evidence, notify_url, identity_path, identity, topics,
-                   seen: VecDeque::new(), new_identities: VecDeque::new() }
+                   seen: VecDeque::new(), new_identities: VecDeque::new(), stop: None, events: None }
+    }
+
+    /// A login of the shared server: cells with no place names, retired by the pool through `stop`.
+    pub fn for_cells(name: &str, cells: &[String], evidence: Arc<Evidence>, home: &Path, stop: Arc<AtomicBool>,
+                     events: Sender<Event>) -> Listener {
+        let mut listener = Listener::new(name, Vec::new(), evidence, None, home);
+        listener.topics = cells.iter().map(|cell| format!("ea.{cell}")).collect();
+        listener.stop = Some(stop);
+        listener.events = Some(events);
+        listener
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|stop| stop.load(Ordering::Relaxed))
+    }
+
+    fn tell(&self, event: Event) {
+        if let Some(events) = &self.events {
+            events.send(event).ok();
+        }
+    }
+
+    /// The last line this login writes: the server drops its cells, which the replacement's "login" carries.
+    pub fn finish(&self) {
+        log(&format!("{}: closed", self.name));
+        self.evidence.write("closed", json!({"identity": self.name, "topics": self.topics}));
+        self.tell(Event::Closed(self.name.clone()));
     }
 
     fn refresh_identity(&mut self, fresh: bool) -> Result<(), Failure> {
@@ -132,8 +165,9 @@ impl Listener {
         connection.connect()?;
         log(&format!("{}: logged in, listening to {}", self.name, self.topics.join(", ")));
         self.evidence.write("login", json!({"identity": self.name, "topics": self.topics}));
+        self.tell(Event::LoggedIn(self.name.clone()));
         let mut alive_written = Instant::now();
-        loop {
+        while !self.stopped() {
             let frame = connection.next_frame()?;
             alive_written = self.note_alive(connection.last_heard, alive_written);
             if let Some((tag, payload)) = frame {
@@ -145,15 +179,20 @@ impl Listener {
                 self.refresh_identity(false)?;
             }
         }
+        Ok(())
     }
 
+    /// Runs until stopped, which only the shared pool does; then writes the "closed" line.
     pub fn run(mut self) {
         let mut backoff = 3.0f64;
-        loop {
+        while !self.stopped() {
             let started = Instant::now();
             let mut connection = Connection::new(Identity::default(), Vec::new());
             let outcome = self.session(&mut connection);
             connection.close();
+            if self.stopped() {
+                break;
+            }
             if let Err(failure) = outcome {
                 if failure.is::<LoginRefused>() {
                     self.report("login_refused", &failure);
@@ -165,8 +204,12 @@ impl Listener {
                 }
             }
             backoff = if started.elapsed() >= Duration::from_secs(60) { 3.0 } else { (backoff * 2.0).min(60.0) };
-            thread::sleep(Duration::from_secs_f64(backoff + jitter(backoff / 2.0)));
+            let wake = Instant::now() + Duration::from_secs_f64(backoff + jitter(backoff / 2.0));
+            while Instant::now() < wake && !self.stopped() {
+                thread::sleep(Duration::from_millis(250).min(wake.saturating_duration_since(Instant::now())));
+            }
         }
+        self.finish();
     }
 
     /// One "alive" line per heartbeat while the server keeps answering, so a reader of the evidence can

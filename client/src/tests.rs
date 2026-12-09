@@ -241,3 +241,240 @@ fn answers_a_little_early_each_time_still_give_one_line_per_heartbeat() {
     assert_eq!(alive_lines(&folder).len(), 3);
     std::fs::remove_dir_all(folder).ok();
 }
+
+// ---------------------------------------------------------------- Shared server: cells.txt, spares, make-before-break
+
+use crate::pool::{Action, CellsFile, Event, LostLine, Pool, BATCH_S, REFILL_EVERY_S, REPLACEMENT_WAIT_S};
+use crate::s2::cell_center;
+
+const NEVER: u64 = 99; // a defrag hour no clock reaches
+
+fn starts(actions: &[Action]) -> Vec<(String, Vec<String>)> {
+    actions.iter().filter_map(|action| match action {
+        Action::Start { name, cells } => Some((name.clone(), cells.clone())),
+        _ => None,
+    }).collect()
+}
+
+fn closes(actions: &[Action]) -> Vec<String> {
+    actions.iter().filter_map(|action| match action {
+        Action::Close { name } => Some(name.clone()),
+        _ => None,
+    }).collect()
+}
+
+fn cells<T: AsRef<str>>(tokens: &[T]) -> BTreeSet<String> {
+    tokens.iter().map(|token| token.as_ref().to_string()).collect()
+}
+
+fn medellin() -> String { cell_token(6.2442, -75.5812, 8) }
+fn santiago() -> String { cell_token(-33.4489, -70.6693, 8) }
+fn davao() -> String { cell_token(7.07, 125.61, 8) }
+/// The next cell east of Medellín's, about 40 km away: what a moving phone adds.
+fn next_to_medellin() -> String { cell_token(6.2442, -75.22, 8) }
+
+#[test]
+fn a_cell_center_falls_in_its_own_cell() {
+    for lat in (-85..=85).step_by(17) {
+        for lon in (-180..180).step_by(23) {
+            let token = cell_token(f64::from(lat) + 0.3, f64::from(lon) + 0.7, 8);
+            let (center_lat, center_lon) = cell_center(&token).unwrap();
+            assert_eq!(cell_token(center_lat, center_lon, 8), token, "{lat},{lon}");
+        }
+    }
+    assert_eq!(cell_center("zz"), None);
+}
+
+#[test]
+fn cells_txt_is_read_again_only_when_it_changes() {
+    let folder = scratch("cells");
+    let path = folder.join("cells.txt");
+    std::fs::write(&path, "8e443\n9662d\n\n").unwrap();
+    let mut file = CellsFile::new(path.clone());
+    assert_eq!(file.changed(), Some(Ok(cells(&["8e443", "9662d"]))));
+    assert_eq!(file.changed(), None);
+    // The server's way: a temp file, then a rename.
+    std::fs::write(folder.join("cells.tmp"), "8e443\n8fae3\n").unwrap();
+    std::fs::rename(folder.join("cells.tmp"), &path).unwrap();
+    assert_eq!(file.changed(), Some(Ok(cells(&["8e443", "8fae3"]))));
+    std::fs::remove_file(&path).unwrap();
+    assert!(matches!(file.changed(), Some(Err(_))));
+    assert_eq!(file.changed(), None); // a missing file is told once, not every second
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[test]
+fn the_first_cells_start_at_once_on_the_spares_then_on_new_identities() {
+    let mut pool = Pool::new(2, NEVER, vec!["id1".into()], 1);
+    let wanted = cells(&[&medellin(), &santiago(), &davao()]);
+    let actions = pool.set_cells(wanted.clone(), 1000.0);
+    let sorted: Vec<String> = wanted.into_iter().collect();
+    assert_eq!(starts(&actions), [("id1".to_string(), sorted[..2].to_vec()), ("id2".to_string(), sorted[2..].to_vec())]);
+    assert!(actions.contains(&Action::Checkin { name: "id3".into() })); // the pool is empty: refill
+}
+
+#[test]
+fn a_cell_next_to_listened_ones_waits_for_the_batch_and_a_far_one_starts_at_once() {
+    assert_ne!(next_to_medellin(), medellin());
+    let mut pool = Pool::new(50, NEVER, Vec::new(), 0);
+    pool.set_cells(cells(&[&medellin()]), 1000.0);
+    // A phone driving east: its next cell joins the batch.
+    assert!(starts(&pool.set_cells(cells(&[&medellin(), &next_to_medellin()]), 1010.0)).is_empty());
+    assert!(starts(&pool.tick(1010.0 + BATCH_S - 1.0)).is_empty());
+    assert_eq!(starts(&pool.tick(1010.0 + BATCH_S)).len(), 1);
+    // A phone that landed in Santiago: nothing listens near it, so no waiting.
+    let started = starts(&pool.set_cells(cells(&[&medellin(), &next_to_medellin(), &santiago()]), 1100.0));
+    assert_eq!(started.iter().map(|(_, cells)| cells.clone()).collect::<Vec<_>>(), [vec![santiago()]]);
+}
+
+#[test]
+fn a_new_cell_uses_a_spare_and_the_spares_refill_one_every_ten_minutes() {
+    let mut pool = Pool::new(50, NEVER, Vec::new(), 0);
+    assert_eq!(pool.tick(0.0), [Action::Checkin { name: "id1".into() }]);
+    assert!(pool.tick(10.0).is_empty()); // one checkin at a time
+    pool.on_event(Event::SpareReady("id1".into()));
+    assert!(pool.tick(REFILL_EVERY_S - 1.0).is_empty());
+    assert_eq!(pool.tick(REFILL_EVERY_S), [Action::Checkin { name: "id2".into() }]);
+    pool.on_event(Event::SpareFailed("id2".into()));
+    assert!(pool.tick(REFILL_EVERY_S + 100.0).is_empty()); // a failure waits its 10 minutes too
+    let actions = pool.set_cells(cells(&[&santiago()]), 2.0 * REFILL_EVERY_S);
+    assert_eq!(starts(&actions), [("id1".to_string(), vec![santiago()])]);
+    assert_eq!(pool.spares.len(), 0);
+}
+
+/// Three small logins, packed into fewer by the defrag.
+fn three_small_logins() -> (Pool, Vec<String>) {
+    let mut pool = Pool::new(2, NEVER, Vec::new(), 0);
+    let mut names = Vec::new();
+    let mut wanted = BTreeSet::new();
+    for (index, cell) in [medellin(), santiago(), davao()].into_iter().enumerate() {
+        wanted.insert(cell);
+        let started = starts(&pool.set_cells(wanted.clone(), 1000.0 + index as f64));
+        names.push(started[0].0.clone());
+    }
+    for name in &names {
+        pool.on_event(Event::LoggedIn(name.clone()));
+    }
+    (pool, names)
+}
+
+#[test]
+fn the_defrag_closes_old_logins_only_after_every_replacement_answered() {
+    let (mut pool, old) = three_small_logins();
+    let actions = pool.defrag(2000.0);
+    let new: Vec<String> = starts(&actions).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(new.len(), 2); // 3 cells, 2 a login
+    assert!(closes(&actions).is_empty(), "make-before-break: nothing closes before the new logins answer");
+    assert!(closes(&pool.on_event(Event::LoggedIn(new[0].clone()))).is_empty());
+    let closed = closes(&pool.on_event(Event::LoggedIn(new[1].clone())));
+    assert_eq!(closed, old);
+    assert_eq!(pool.covered(), cells(&[&medellin(), &santiago(), &davao()]));
+    // Once a closed login's thread wrote its last line, its identity is a spare again: no new checkin.
+    pool.on_event(Event::Closed(old[0].clone()));
+    assert!(pool.spares.contains(&old[0]));
+}
+
+#[test]
+fn the_defrag_leaves_full_logins_alone_and_drops_cells_nobody_needs() {
+    let (mut pool, _) = three_small_logins();
+    let first = starts(&pool.defrag(2000.0));
+    for (name, _) in &first {
+        pool.on_event(Event::LoggedIn(name.clone()));
+    }
+    assert!(pool.defrag(2000.0).is_empty(), "already packed");
+    // The server dropped Davao: the login that holds it is replaced without it.
+    pool.set_cells(cells(&[&medellin(), &santiago()]), 5000.0);
+    let second = starts(&pool.defrag(2000.0));
+    assert!(second.is_empty() || second.iter().all(|(_, cells)| !cells.contains(&davao())));
+    for (name, _) in &second {
+        pool.on_event(Event::LoggedIn(name.clone()));
+    }
+    assert!(!pool.covered().contains(&davao()));
+}
+
+#[test]
+fn the_defrag_runs_once_a_day_at_its_hour() {
+    let at = |day: u64, hour: u64| (day * 86400 + hour * 3600) as f64;
+    let mut pool = Pool::new(2, 9, Vec::new(), 0);
+    let mut wanted = BTreeSet::new();
+    for (index, cell) in [medellin(), santiago(), davao()].into_iter().enumerate() {
+        wanted.insert(cell);
+        let started = starts(&pool.set_cells(wanted.clone(), at(1, 3) + index as f64));
+        pool.on_event(Event::LoggedIn(started[0].0.clone()));
+    }
+    assert!(starts(&pool.tick(at(1, 8))).is_empty());
+    assert_eq!(starts(&pool.tick(at(1, 9))).len(), 2);
+    assert!(starts(&pool.tick(at(1, 9) + 60.0)).is_empty(), "once a day");
+}
+
+#[test]
+fn a_stopped_login_writes_closed_as_its_last_line() {
+    let folder = scratch("closed");
+    let evidence = Arc::new(Evidence::new(folder.join("evidence.jsonl")).unwrap());
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (events, inbox) = std::sync::mpsc::channel();
+    Listener::for_cells("id7", &["8e443".to_string()], evidence, &folder, stop, events).run();
+    let lines = alive_lines(&folder);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(keys(&lines[0]), BTreeSet::from(["at", "kind", "identity", "topics"]));
+    assert_eq!((lines[0]["kind"].as_str(), lines[0]["identity"].as_str()), (Some("closed"), Some("id7")));
+    assert_eq!(lines[0]["topics"], serde_json::json!(["ea.8e443"]));
+    assert_eq!(inbox.try_recv(), Ok(Event::Closed("id7".into())));
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[test]
+fn a_lost_line_gives_its_cells_to_another_login_at_once() {
+    let mut pool = Pool::new(50, NEVER, vec!["id1".into()], 1);
+    let first = starts(&pool.set_cells(cells(&[&medellin()]), 0.0));
+    pool.on_event(Event::LoggedIn(first[0].0.clone()));
+    pool.on_event(Event::Lost(first[0].0.clone()));
+    let again = starts(&pool.tick(1.0));
+    assert_eq!(again.len(), 1);
+    assert_ne!(again[0].0, first[0].0, "a lost identity is not reused");
+    assert_eq!(again[0].1, vec![medellin()]);
+    assert!(!pool.spares.contains(&first[0].0));
+}
+
+#[test]
+fn a_line_that_ends_unasked_writes_a_serious_line_and_closed() {
+    let folder = scratch("lost");
+    let evidence = Arc::new(Evidence::new(folder.join("evidence.jsonl")).unwrap());
+    let (events, inbox) = std::sync::mpsc::channel();
+    let watch = |name: &str| LostLine { name: name.into(), cells: vec!["8e443".into()], evidence: evidence.clone(),
+        stop: Arc::new(std::sync::atomic::AtomicBool::new(false)), events: events.clone() };
+    drop(watch("id7")); // what a failed spawn does
+    let panicking = watch("id8");
+    assert!(std::thread::spawn(move || { let _watch = panicking; panic!("test") }).join().is_err());
+    let lines = alive_lines(&folder);
+    let kinds: Vec<(&str, &str)> = lines.iter()
+        .map(|line| (line["kind"].as_str().unwrap(), line["identity"].as_str().unwrap())).collect();
+    assert_eq!(kinds, [("identity_failed", "id7"), ("closed", "id7"), ("identity_failed", "id8"), ("closed", "id8")]);
+    assert_eq!(keys(&lines[0]), BTreeSet::from(["at", "kind", "identity", "error"]));
+    assert_eq!(lines[1]["topics"], serde_json::json!(["ea.8e443"]));
+    assert_eq!(inbox.try_iter().collect::<Vec<_>>(), [Event::Lost("id7".into()), Event::Lost("id8".into())]);
+    // A line asked to stop is not lost.
+    let stopped = watch("id9");
+    stopped.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    drop(stopped);
+    assert_eq!(alive_lines(&folder).len(), 4);
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[test]
+fn a_replacement_that_never_answers_is_dropped_and_the_old_logins_stay() {
+    let (mut pool, old) = three_small_logins();
+    let new: Vec<String> = starts(&pool.defrag(2000.0)).into_iter().map(|(name, _)| name).collect();
+    pool.on_event(Event::LoggedIn(new[0].clone()));
+    assert!(pool.tick(2000.0 + REPLACEMENT_WAIT_S - 1.0).is_empty());
+    let actions = pool.tick(2000.0 + REPLACEMENT_WAIT_S);
+    assert!(matches!(&actions[0], Action::Note { kind: "defrag_skipped", .. }), "{actions:?}");
+    let mut closed = closes(&actions);
+    closed.sort();
+    assert_eq!(closed, new, "the replacements go, the old logins stay");
+    assert!(starts(&actions).is_empty());
+    assert_eq!(pool.covered(), cells(&[&medellin(), &santiago(), &davao()]));
+    // Old logins are untouched: a late answer from the dropped one closes nothing.
+    assert!(closes(&pool.on_event(Event::LoggedIn(new[1].clone()))).is_empty());
+    assert_eq!(old.len(), 3);
+}
