@@ -10,6 +10,7 @@ import urllib.parse
 import json
 import math
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -21,6 +22,7 @@ import appserver
 import canarito
 import catalogs
 import qr
+import shared
 
 CONFIG = {"name": "home", "notify_url": "https://ntfy.sh/canarito-x", "language": "es",
           "notify_token": "", "heartbeat_url": "", "lat": 4.7, "lon": -74.1, "port": 5554}
@@ -1693,6 +1695,30 @@ class SiteBuildTest(unittest.TestCase):
                          {"{OWNER_NAME}", "{CANARITO_EMAIL}", "{EFFECTIVE_DATE}"})
         self.assertEqual(self.run_build()[0], 1)
         self.assertEqual(self.run_build("--draft")[0], 0)
+
+
+
+class PushKeysTest(unittest.TestCase):
+    """The alert keys a shared server sends are the ones the iPhone app ships, with the contract's text."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("translations_en", Path(__file__).parent / "ios" / "tools" / "translations_en.py")
+        translations = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(translations)
+        self.push_keys = translations.PUSH_KEYS
+
+    def test_keys_and_text_match_app_contract_4b(self):
+        contract = (Path(__file__).parent / "docs" / "app-contract.md").read_text()
+        rows = re.findall(r"^\| `([A-Z_]+)` \| (.+?) \| (.+?) \|$", contract, re.MULTILINE)
+        self.assertEqual({key: (es, en) for key, es, en in rows}, self.push_keys)
+
+    def test_every_key_the_server_sends_ships_in_the_app_catalog(self):
+        sent = {"ALERT_TITLE", "TEST_TITLE", "TEST_BODY"} | {key for pair in shared.ALERT_KEYS.values() for key in pair}
+        self.assertLessEqual(sent, self.push_keys.keys())
+        catalog = json.loads((Path(__file__).parent / "ios" / "Canarito" / "Localizable.xcstrings").read_text())["strings"]
+        for key, (es, en) in self.push_keys.items():
+            self.assertEqual(catalog[key]["localizations"]["es"]["stringUnit"]["value"], es)
+            self.assertEqual(catalog[key]["localizations"]["en"]["stringUnit"]["value"], en)
 
 
 if __name__ == "__main__":

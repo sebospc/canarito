@@ -144,3 +144,17 @@ INFO_PLIST = {
         "La cámara lee el código QR que muestra tu servidor para vincular este iPhone.",
         "The camera reads the QR code your server shows to link this iPhone."),
 }
+
+# Alert keys a shared server sends instead of text (docs/app-contract.md 4b): key -> (es, en). iOS fills
+# them from Localizable for the banner and the app for its alert screen, so they ship before any server
+# sends them. `%@` is the magnitude, written by the server.
+PUSH_KEYS = {
+    "ALERT_TITLE": ("Alerta de sismo", "Earthquake alert"),
+    "ALERT_TAKE_ACTION_M": ("Sismo M%@ cerca de tu zona. Protégete ahora.", "Earthquake M%@ near you. Take cover now."),
+    "ALERT_TAKE_ACTION": ("Posible sismo cerca de tu zona. Protégete ahora.", "Possible earthquake near you. Take cover now."),
+    "ALERT_BE_AWARE_M": ("Sismo M%@ cerca de tu zona. Puede sentirse un temblor.", "Earthquake M%@ near you. You may feel shaking."),
+    "ALERT_BE_AWARE": ("Posible sismo cerca de tu zona. Puede sentirse un temblor.", "Possible earthquake near you. You may feel shaking."),
+    "TEST_TITLE": ("Canarito", "Canarito"),
+    "TEST_BODY": ("Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone.",
+                  "Canarito test. If you see this, alerts reach your iPhone."),
+}

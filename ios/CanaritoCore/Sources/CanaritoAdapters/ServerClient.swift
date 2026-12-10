@@ -23,6 +23,13 @@ public struct ServerClient: CanaritoService {
         return answer.handle
     }
 
+    public func register(server: URL, handle: String, position: RoundedPosition) async throws(ServerFailure) -> DeviceCredentials {
+        struct Body: Encodable { let handle: String, lat: Double, lon: Double }
+        struct Answer: Decodable { let device_id: String, device_key: String }
+        let answer: Answer = try await send(.post, server, "/v1/register", body: Body(handle: handle, lat: position.lat, lon: position.lon))
+        return DeviceCredentials(deviceID: answer.device_id, deviceKey: answer.device_key)
+    }
+
     public func pair(invite: PairingInvite, handle: String, deviceName: String) async throws(ServerFailure) -> PairResult {
         struct Body: Encodable { let secret: String, handle: String, name: String }
         struct Answer: Decodable { let device_id: String, device_key: String, receptor: String, language: String }
@@ -45,10 +52,14 @@ public struct ServerClient: CanaritoService {
     }
 
     public func status(pairing: Pairing, deviceKey: String) async throws(ServerFailure) -> ServerStatus {
-        struct Answer: Decodable { let receptor: String, covered: Bool, receptor_up: Bool, relay_ok: Bool, following: Bool }
+        struct Answer: Decodable {
+            let receptor: String, covered: Bool, receptor_up: Bool, relay_ok: Bool, following: Bool
+            let listening: Bool?, channel_ok: Bool?
+        }
         let answer: Answer = try await send(.get, pairing.server, "/v1/status", body: Optional<RoundedPosition>.none, key: deviceKey)
         return ServerStatus(receptor: answer.receptor, covered: answer.covered, receptorUp: answer.receptor_up,
-                            relayOK: answer.relay_ok, following: answer.following)
+                            relayOK: answer.relay_ok, following: answer.following,
+                            listening: answer.listening, channelOK: answer.channel_ok)
     }
 
     public func requestTestAlert(pairing: Pairing, deviceKey: String) async throws(TestAlertFailure) {
@@ -98,10 +109,13 @@ public struct ServerClient: CanaritoService {
         case 200..<300: return data
         case 401 where key != nil: throw .unauthorized
         case 429: throw .tooMany
+        case 503 where errorCode(data) == "full": throw .full
         case 500...: throw .retryLater
-        default: throw .rejected(code: (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "http_\(http.statusCode)")
+        default: throw .rejected(code: errorCode(data) ?? "http_\(http.statusCode)")
         }
     }
 
     private struct ErrorBody: Decodable { let error: String }
+
+    private func errorCode(_ data: Data) -> String? { (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error }
 }

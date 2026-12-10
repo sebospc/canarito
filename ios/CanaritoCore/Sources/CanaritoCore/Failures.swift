@@ -9,7 +9,9 @@ public enum ServerFailure: Error, Equatable, Sendable {
     case retryLater
     /// 429 (`rate_limited`, `slow_down`): try again later, with the latest data.
     case tooMany
-
+    /// 503 `full` from a shared server's `/v1/register`: it holds as many phones as it takes. Not a retry:
+    /// the person needs to hear it and can use their own server.
+    case full
 }
 
 public enum TestAlertFailure: Error, Equatable, Sendable {

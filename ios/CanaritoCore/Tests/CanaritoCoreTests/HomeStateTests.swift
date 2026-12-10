@@ -76,6 +76,17 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(HomeState.derive(inputs(status: .ok(status(covered: false, relayOK: false), at: now))), .error(.relayDown))
     }
 
+    /// (d) Either shared field false: alerts may not arrive, even if a server ever said covered.
+    func testASharedServerNotListeningOrWithTheChannelInDoubtIsNotCovered() {
+        func shared(listening: Bool, channelOK: Bool) -> StatusOutcome {
+            .ok(ServerStatus(receptor: "canarito", covered: true, receptorUp: true, relayOK: true, following: true,
+                             listening: listening, channelOK: channelOK), at: now)
+        }
+        XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: true, channelOK: true))), .covered)
+        XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: false, channelOK: true))), .notCovered)
+        XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: true, channelOK: false))), .notCovered)
+    }
+
     func testLocationNoticeOnlyForAFollowingReceptor() {
         let following = StatusOutcome.ok(status(), at: now)
         XCTAssertEqual(HomeState.locationNotice(location: .whileUsing, status: following), .travel)

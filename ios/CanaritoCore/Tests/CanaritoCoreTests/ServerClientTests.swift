@@ -93,6 +93,47 @@ final class ServerClientTests: XCTestCase {
         let client = client { _ in (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":false,"following":false}"#) }
         let status = try await client.status(pairing: pairing, deviceKey: "K")
         XCTAssertEqual(status, ServerStatus(receptor: "casa", covered: true, receptorUp: true, relayOK: false, following: false))
+        XCTAssertNil(status.listening, "a self-hosted server does not send it")
+    }
+
+    // (b) app-contract 2e
+    func testRegisterJoinsTheSharedServerWithNoScan() async throws {
+        let client = client { _ in (200, #"{"device_id":"d_1","device_key":"KEY"}"#) }
+        let credentials = try await client.register(server: URL(string: "https://shared.example.org")!, handle: "H1",
+                                                    position: RoundedPosition(lat: 4.71, lon: -74.07))
+        XCTAssertEqual(credentials, DeviceCredentials(deviceID: "d_1", deviceKey: "KEY"))
+        let request = StubProtocol.seen[0]
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.absoluteString, "https://shared.example.org/v1/register")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["handle"] as? String, "H1")
+        XCTAssertEqual(body["lat"] as? Double, 4.71)
+        XCTAssertEqual(body["lon"] as? Double, -74.07)
+    }
+
+    // (d) 503 full is its own failure; a 503 with no such body is still a retry.
+    func testAFullSharedServerIsNotARetry() async {
+        let cases: [(String, ServerFailure)] = [(#"{"error":"full"}"#, .full), ("", .retryLater)]
+        for (body, expected) in cases {
+            let client = client { _ in (503, body) }
+            do {
+                _ = try await client.register(server: URL(string: "https://shared.example.org")!, handle: "H",
+                                              position: RoundedPosition(lat: 1, lon: 1))
+                XCTFail("expected \(expected)")
+            } catch {
+                XCTAssertEqual(error, expected)
+            }
+        }
+    }
+
+    // (d) a shared server adds listening and channel_ok (4a); a self-hosted one leaves them out.
+    func testSharedStatusFieldsAreRead() async throws {
+        let client = client { _ in (200, #"{"receptor":"canarito","covered":false,"receptor_up":true,"relay_ok":true,"following":true,"listening":true,"channel_ok":false}"#) }
+        let status = try await client.status(pairing: pairing, deviceKey: "K")
+        XCTAssertEqual(status.listening, true)
+        XCTAssertEqual(status.channelOK, false)
+        XCTAssertFalse(status.isHealthy)
     }
 
     func testAnUnreadableStatusIsRejectedNotTrusted() async {

@@ -28,13 +28,35 @@ public struct ServerStatus: Equatable, Sendable {
     public let relayOK: Bool
     /// The receptor moves with the phone, so the phone's position matters.
     public let following: Bool
+    /// Shared server only (4a), nil from a self-hosted one: the cell of this phone's position is in a live
+    /// login of the server's listener.
+    public let listening: Bool?
+    /// Shared server only: the listener's logins are up and its canary and missed-quake checks pass.
+    public let channelOK: Bool?
 
-    public init(receptor: String, covered: Bool, receptorUp: Bool, relayOK: Bool, following: Bool) {
+    public init(receptor: String, covered: Bool, receptorUp: Bool, relayOK: Bool, following: Bool,
+                listening: Bool? = nil, channelOK: Bool? = nil) {
         self.receptor = receptor
         self.covered = covered
         self.receptorUp = receptorUp
         self.relayOK = relayOK
         self.following = following
+        self.listening = listening
+        self.channelOK = channelOK
+    }
+
+    /// Everything that lets an alert reach this phone is fine. Anything less warns now (design §6).
+    public var isHealthy: Bool { covered && receptorUp && relayOK && listening != false && channelOK != false }
+}
+
+/// What `/v1/register` gives a phone that joins a shared server (2e): no receptor, no name, no language.
+public struct DeviceCredentials: Equatable, Sendable {
+    public let deviceID: String
+    public let deviceKey: String
+
+    public init(deviceID: String, deviceKey: String) {
+        self.deviceID = deviceID
+        self.deviceKey = deviceKey
     }
 }
 
@@ -43,6 +65,8 @@ public struct ServerStatus: Equatable, Sendable {
 public protocol CanaritoService: Sendable {
     /// 2a. The relay seals the APNs token into a handle bound to this server.
     func handle(relay: URL, serverID: String, apnsToken: String, environment: PushEnvironment) async throws(ServerFailure) -> String
+    /// 2e. Joining a shared server with no QR. `position` is required by the server.
+    func register(server: URL, handle: String, position: RoundedPosition) async throws(ServerFailure) -> DeviceCredentials
     /// 2b.
     func pair(invite: PairingInvite, handle: String, deviceName: String) async throws(ServerFailure) -> PairResult
     /// 2c. A new APNs token gave a new handle.

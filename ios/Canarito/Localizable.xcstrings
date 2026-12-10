@@ -18,6 +18,91 @@
         }
       }
     },
+    "ALERT_BE_AWARE": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posible sismo cerca de tu zona. Puede sentirse un temblor."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Possible earthquake near you. You may feel shaking."
+          }
+        }
+      }
+    },
+    "ALERT_BE_AWARE_M": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sismo M%@ cerca de tu zona. Puede sentirse un temblor."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earthquake M%@ near you. You may feel shaking."
+          }
+        }
+      }
+    },
+    "ALERT_TAKE_ACTION": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posible sismo cerca de tu zona. Protégete ahora."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Possible earthquake near you. Take cover now."
+          }
+        }
+      }
+    },
+    "ALERT_TAKE_ACTION_M": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sismo M%@ cerca de tu zona. Protégete ahora."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earthquake M%@ near you. Take cover now."
+          }
+        }
+      }
+    },
+    "ALERT_TITLE": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerta de sismo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earthquake alert"
+          }
+        }
+      }
+    },
     "Abre Canarito para ver qué pasa con tu servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -1510,6 +1595,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sounds when there is an earthquake"
+          }
+        }
+      }
+    },
+    "TEST_BODY": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canarito test. If you see this, alerts reach your iPhone."
+          }
+        }
+      }
+    },
+    "TEST_TITLE": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canarito"
           }
         }
       }

@@ -96,7 +96,8 @@ extension HomeState {
             if inputs.now.timeIntervalSince(at) > statusFreshness { return .error(.serverUnreachable) }
             if !status.relayOK { return .error(.relayDown) }
             if !status.receptorUp { return .error(.receptorDown) }
-            if !status.covered { return .notCovered }
+            // A shared server's listener not on this cell, or its channel in doubt: alerts may not arrive (4a).
+            if !status.covered || status.listening == false || status.channelOK == false { return .notCovered }
             // Guideline 4.5.4: notifications are optional. With them off the app still shows the server's state;
             // only an all-good server turns into this calm notice instead of a green one.
             if inputs.notifications == .denied { return .error(.notificationsOff) }
