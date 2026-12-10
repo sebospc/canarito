@@ -1,3 +1,4 @@
+# For a relay of your own. The Canarito relay runs in Mimbre's AWS stack instead (deploy/RUNBOOK.md).
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Canarito APNs push relay. One Lambda behind a function URL, key in Secrets Manager.
 

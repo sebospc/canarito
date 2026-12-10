@@ -1,5 +1,9 @@
 # Relay deploy runbook
 
+For a relay of your own. The Canarito relay itself runs in Mimbre's AWS stack: deploy/RUNBOOK.md is its
+runbook, and its section 5 says which parts of this file still apply there (the secret's format, "Rotate the
+key", the `bulk` list).
+
 Nothing here runs without the owner's OK. Region: `us-east-1` (APNs is in the US, Budgets
 and billing data live there, cheapest prices). Host latency from sa-east-1 does not matter:
 one push is one call, ~150 ms.

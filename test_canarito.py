@@ -11,9 +11,11 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -1968,6 +1970,42 @@ class LocalDynamoTest(unittest.TestCase):
         self.assertEqual(app.handle({"Records": [{"eventName": "INSERT", "dynamodb": {"NewImage": image}}]}), {"phones": 1})
         self.assertEqual([handles for handles, _ in relay.pushes], [["h-rio"]])
         self.assertEqual(self.table.get("DECIDER", "-")["version"], 1)
+
+
+class DeployBuildTest(unittest.TestCase):
+    """deploy/build.py: what goes into the server zip, and a smoke that fails when a cold start would."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("deploy_build", Path(__file__).parent / "deploy" / "build.py")
+        self.build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.build)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def test_the_server_zip_holds_every_local_module_its_files_import(self):
+        here = Path(__file__).parent
+        local = {path.stem for path in here.glob("*.py")}
+        imported = set()
+        for name in self.build.SERVER:
+            imported |= set(re.findall(r"^\s*(?:import|from) (\w+)", (here / name).read_text(), re.MULTILINE)) & local
+        self.assertEqual(imported - {Path(name).stem for name in self.build.SERVER}, set())
+
+    def zipped(self, text):
+        path = self.dir / f"server-{len(list(self.dir.iterdir()))}.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("lambda_app.py", text)
+        return path
+
+    def test_the_smoke_fails_on_an_aws_sdk_or_network_use_at_import(self):
+        smoke = [sys.executable, "-I", "-c", self.build.PYTHON_SMOKE]
+        self.assertEqual(self.build.smoke(self.zipped("APP = None\ndef handler(event, context): pass\n"), smoke), (True, "server ok"))
+        ok, said = self.build.smoke(self.zipped("import boto3\nAPP = None\ndef handler(event, context): pass\n"), smoke)
+        self.assertFalse(ok)
+        self.assertIn("boto3 must not load before an event", said)
+        ok, said = self.build.smoke(self.zipped("import socket\nsocket.create_connection(('example.org', 443))\n"), smoke)
+        self.assertFalse(ok)
+        self.assertIn("network is off", said)
 
 
 class WatchdogTest(unittest.TestCase):
