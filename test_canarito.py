@@ -1614,6 +1614,361 @@ class AwsStoreTest(unittest.TestCase):
                          ["h1", "h3"])
         self.assertIsNone(devices.by_key("not a key"))
 
+    def test_a_dead_handle_forgets_the_phone_only_if_it_did_not_send_a_new_one(self):
+        import shared
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for devices in (aws_store.Devices(self.table), shared.Devices(Path(folder.name) / "devices.json")):
+            phone = devices.register("old", (4.71, -74.07))["device_id"]
+            devices.ids_at((4.71, -74.07))  # the fan-out read "old"
+            devices.set_handle(phone, "new")  # meanwhile the phone sent a new token
+            devices.forget(phone, "old")  # and the relay called the old one dead
+            self.assertEqual(devices.handles([phone]), {phone: "new"})
+            devices.forget(phone, "new")
+            self.assertEqual(devices.count(), 0)
+
+
+class FakeAws:
+    """lambda_app.Aws: remembers the async invokes, answers the Free Tier API from a script."""
+
+    def __init__(self):
+        self.invoked, self.failures = [], []
+        self.free_tier_rows = [{"service": "AWS Lambda", "usageType": "Global-Request", "forecastedUsageAmount": 300_000,
+                                "limit": 1_000_000},
+                               {"service": "AWS Lambda", "usageType": "Global-Lambda-GB-Second",
+                                "forecastedUsageAmount": 380_000, "limit": 400_000}]
+        self.free_tier_calls = 0
+
+    def invoke_async(self, function, payload):
+        if self.failures:
+            raise self.failures.pop(0)
+        self.invoked.append((function, payload))
+
+    def free_tier(self):
+        self.free_tier_calls += 1
+        return self.free_tier_rows
+
+
+class LambdaAppTest(unittest.TestCase):
+    """lambda_app.py, one fake event per trigger, on the in-memory table (design core-2)."""
+
+    def setUp(self):
+        import lambda_app
+        import shared
+        import topic
+        self.lambda_app, self.shared, self.topic = lambda_app, shared, topic
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.now = 1_796_759_526.0
+        self.table, self.relay, self.aws, self.notices = aws_store.FakeTable(), FakeRelay([]), FakeAws(), []
+        self.canaries = []
+        quiet = mock.patch("sys.stdout", io.StringIO())  # the request log line; its test reads it itself
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        self.app = lambda_app.App(self.table, self.aws, lambda: self.relay, lambda text, priority: self.notices.append(text),
+                                  listener="canarito-listener", own_function="canarito-server",
+                                  admin_link="https://ntfy.example.org/admin-x", clock=lambda: self.now,
+                                  sleep=self.advance, canary=self.canary, world_events=lambda since: ([], []), home=folder.name)
+
+    def advance(self, seconds):
+        self.now += seconds
+
+    def canary(self, identity_path, topics, expect):
+        self.canaries.append(topics)
+        identity_path.write_text('{"android_id": 7}')
+        return set(expect)
+
+    def url(self, method, path, body=None, key=None, address="203.0.113.7", raw=None):
+        event = {"version": "2.0", "rawPath": path, "headers": {"Authorization": f"Bearer {key}"} if key else {},
+                 "requestContext": {"http": {"method": method, "path": path, "sourceIp": address}},
+                 "body": raw if raw is not None else (json.dumps(body) if body is not None else None),
+                 "isBase64Encoded": False}
+        answer = self.app.handle(event)
+        return answer["statusCode"], json.loads(answer["body"]) if answer["body"] else None
+
+    def join(self, handle="h1", position=SharedTest.RIO_GRANDE, address="203.0.113.7"):
+        return self.url("POST", "/v1/register", {"handle": handle, "lat": position[0], "lon": position[1]}, address=address)
+
+    def alert_record(self, **changes):
+        (alert,) = self.topic.decode_alerts(SharedTest.PANAMA_M445)
+        alert = {**alert, **changes}
+        return {"eventName": "INSERT", "dynamodb": {"NewImage": {
+            "pk": {"S": "ALERT"}, "sk": {"S": f"{alert['id']}#abc"}, "alert": {"S": json.dumps(alert)},
+            "received": {"N": str(alert["origin"] + 1)}, "expires": {"N": str(int(self.now) + 172800)}}}}, alert
+
+    def test_the_function_url_answers_as_the_contract_and_logs_no_address_key_or_body(self):
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output):
+            status, joined = self.join()
+            key = joined["device_key"]
+            self.assertEqual(status, 200)
+            status, answer = self.url("GET", "/v1/status", key=key)
+            self.assertEqual((status, answer["listening"], answer["channel_ok"]), (200, False, False))  # no login yet
+            encoded = base64.b64encode(json.dumps({"lat": 6.25, "lon": -75.56}).encode()).decode()
+            answer = self.app.handle({"rawPath": "/v1/position", "headers": {"authorization": f"Bearer {key}"},
+                                      "requestContext": {"http": {"method": "POST", "sourceIp": "203.0.113.7"}},
+                                      "body": encoded, "isBase64Encoded": True})
+            self.assertEqual(answer["statusCode"], 204)
+            self.assertEqual(self.url("POST", "/v1/register", raw="x" * 3000)[0], 413)
+            self.assertEqual(self.url("GET", "/v1/nothing")[0], 404)
+            self.assertEqual(self.url("GET", "/v1/status", key="wrong")[0], 401)
+            self.assertEqual([self.join(address="198.51.100.9")[0] for _ in range(11)], [200] * 10 + [429])
+        log = output.getvalue()
+        self.assertIn("POST /v1/register 200", log)
+        for secret in ("203.0.113.7", "198.51.100.9", key, "h1", "6.25"):
+            self.assertNotIn(secret, log)
+
+    def test_an_alert_row_reaches_the_phones_and_a_retry_or_revision_tells_no_one_twice(self):
+        self.join("h-rio")
+        record, alert = self.alert_record()
+        self.assertEqual(self.app.handle({"Records": [record]}), {"phones": 1})
+        ((handles, sent),) = self.relay.pushes
+        self.assertEqual((handles, sent["loc_key"]), (["h-rio"], "ALERT_BE_AWARE_M"))
+        self.assertEqual(self.table.get("DECIDER", "-")["version"], 1)
+        self.app.handle({"Records": [record, self.alert_record(id="revision")[0]]})  # the stream gives it again
+        self.assertEqual(len(self.relay.pushes), 1)
+        self.assertEqual(self.table.get("DECIDER", "-")["version"], 3)
+        self.assertEqual(self.app.handle({"Records": [{"eventName": "REMOVE", "dynamodb": {}}]}), {"phones": 0})
+
+    def test_a_lost_decider_race_judges_again_and_the_place_is_told_once(self):
+        self.join("h-rio")
+        write = self.table.put_versioned
+
+        def another_container_first(item):
+            self.table.put_versioned = write
+            write(item)  # the other container judged the same alert and told the place
+            return False
+        self.table.put_versioned = another_container_first
+        self.assertEqual(self.app.handle({"Records": [self.alert_record()[0]]}), {"phones": 0})
+        self.assertEqual((self.relay.pushes, self.table.get("DECIDER", "-")["version"]), ([], 2))
+
+    def test_a_fan_out_that_fails_is_told_and_raised_so_the_stream_retries(self):
+        self.join("h-rio")
+        broken = mock.Mock(side_effect=OSError("table unreachable"))
+        with mock.patch.object(self.table, "put_versioned", broken), self.assertRaises(OSError):
+            self.app.handle({"Records": [self.alert_record()[0]]})
+        self.assertTrue(any("la alerta" in text for text in self.notices))  # decider_failed
+        self.assertTrue(any("the fan-out falla (OSError: table unreachable)" in text for text in self.notices))
+        self.assertIsNotNone(self.table.get("NOTICE", "failed:the fan-out"))
+        self.app.handle({"Records": [self.alert_record()[0]]})
+        self.assertEqual((self.notices[-1], self.table.get("NOTICE", "failed:the fan-out")),
+                         ("Servidor compartido: funciona otra vez.", None))
+
+    def test_the_tick_starts_listener_runs_by_the_lease_rule(self):
+        self.assertEqual(self.app.start_listener(), "A")  # no lease at all
+        lease = {"pk": "LEASE", "sk": "A", "run_id": "r1", "started": self.now, "heard": self.now, "expires": self.now + 1800}
+        self.table.put(lease)
+        self.assertIsNone(self.app.start_listener())  # a young run listens
+        self.now += 1649
+        self.table.put({**lease, "heard": self.now})
+        self.assertIsNone(self.app.start_listener())
+        self.now += 1
+        self.table.put({**lease, "heard": self.now})
+        self.assertEqual(self.app.start_listener(), "B")  # 1,650 s old: its successor starts now
+        self.table.put({"pk": "LEASE", "sk": "B", "run_id": "r2", "started": self.now, "heard": self.now, "expires": self.now + 1800})
+        self.assertIsNone(self.app.start_listener())  # both live, the newest young
+        self.now += 181  # B's run went silent (crashed), A's ended
+        self.table.put({**lease, "heard": self.now - 200})
+        self.assertEqual(self.app.start_listener(), "A")
+        admin = "https://ntfy.example.org/admin-x"
+        self.assertEqual([payload for _, payload in self.aws.invoked],
+                         [{"set": "A", "admin": admin}, {"set": "B", "admin": admin}, {"set": "A", "admin": admin}])
+        with self.assertRaises(ValueError):
+            self.lambda_app.App(self.table, self.aws, None, None, "l", "s", admin_link="http://ntfy.example.org/x")
+
+    def test_the_tick_runs_each_job_in_order_when_due_and_a_failing_job_is_told_once(self):
+        first = self.app.handle({"job": "tick"})
+        self.assertEqual(first["ran"], ["listener runs", "the watch", "the daily wake", "the missed-quake check",
+                                        "the canary", "cells", "positions", "the free-tier meter"])
+        self.assertEqual(self.aws.invoked, [("canarito-listener", {"set": "A", "admin": "https://ntfy.example.org/admin-x"}),
+                                            ("canarito-server", {"job": "canary"})])
+        self.assertEqual(sum("canal de alertas" in text for text in self.notices), 1)  # no login: the channel is down
+        self.now += 60
+        self.aws.failures = [RuntimeError("throttled")]
+        self.assertEqual(self.app.handle({"job": "tick"})["ran"], ["listener runs", "the watch"])
+        self.assertEqual(sum("canal de alertas" in text for text in self.notices), 1, "told once, across invocations")
+        self.assertIn("Servidor compartido: listener runs falla (RuntimeError: throttled).", self.notices)
+        self.now += 60
+        self.app.handle({"job": "tick"})
+        self.assertEqual(self.notices[-1], "Servidor compartido: funciona otra vez.")
+        self.now += 600
+        self.assertIn("the daily wake", self.app.handle({"job": "tick"})["ran"])
+
+    def test_the_daily_wake_keeps_its_cursor_in_the_table(self):
+        self.join("h-wake")
+        self.table.put({"pk": "WAKE", "sk": "-", "woken_until": int(self.now) - 2 * 86400})
+        self.assertEqual(self.app.wake(), 1)  # down for two days: everyone at once
+        self.assertEqual(self.relay.pushes, [(["h-wake"], None)])
+        self.assertEqual(self.table.get("WAKE", "-")["woken_until"], int(self.now))
+
+    def test_positions_are_recounted_from_the_phones(self):
+        self.join("h1")
+        self.join("h2", (6.25, -75.56))
+        self.table.put({"pk": "POS", "sk": "7.78,-81.42", "n": 3})  # off after a crash
+        self.table.put({"pk": "POS", "sk": "6.25,-75.56", "n": 0})
+        self.table.put({"pk": "POS", "sk": "1.00,1.00", "n": 0})  # nobody left there
+        self.app.recount_positions()
+        self.assertEqual({row["sk"]: row["n"] for row in self.table.query("POS")}, {"6.25,-75.56": 1, "7.78,-81.42": 1})
+
+    def test_an_alarm_is_told_once_and_its_end_too(self):
+        alarm = {"source": "aws.cloudwatch", "detail-type": "CloudWatch Alarm State Change",
+                 "detail": {"alarmName": "canarito-listener-invocations", "state": {"value": "ALARM", "reason": "no run in 35 min"}}}
+        self.app.handle(alarm)
+        self.app.handle(alarm)
+        self.assertEqual(self.notices, ["Servidor compartido: alarma de AWS canarito-listener-invocations (no run in 35 min)."])
+        self.app.handle({**alarm, "detail": {**alarm["detail"], "state": {"value": "OK"}}})
+        self.assertEqual(self.notices[-1], "Servidor compartido: la alarma de AWS canarito-listener-invocations volvió a estar bien.")
+        self.assertEqual(self.table.query("NOTICE"), [])
+
+    def test_the_meter_warns_on_aws_forecast_of_requests_and_can_be_off(self):
+        self.assertEqual(self.app.meter(), 0.3)
+        self.assertEqual(self.notices, [], "GB-seconds near the limit are only told inside a requests notice")
+        self.aws.free_tier_rows[0]["forecastedUsageAmount"] = 850_000
+        self.app.meter()
+        self.assertEqual(self.notices, ["Servidor compartido: AWS prevé 850,000 de 1,000,000 llamadas gratis de Lambda "
+                                        "este mes, más del 80 %. GB-s: 380,000 / 400,000. Revisa antes de que cobre."])
+        self.app.meter_on = False
+        calls = self.aws.free_tier_calls
+        self.assertIsNone(self.app.meter())
+        self.assertEqual(self.aws.free_tier_calls, calls)
+
+    def test_the_canary_job_reads_crises_from_the_login_rows_and_keeps_its_identity(self):
+        self.assertEqual(self.app.handle({"job": "canary"}), {"answered": None})  # no reference cell known
+        self.assertIn("ninguna celda", self.notices[-1])
+        date = time.strftime("%Y-%m-%d", time.gmtime(self.now))
+        self.table.put({"pk": f"LOGINLOG#{date}", "sk": f"{int(self.now) - 600}#A#wide1", "topics": ["ea.8fae3"],
+                        "crisis": ["crisis-1"], "expires": int(self.now) + 86400})
+        self.table.put({"pk": f"LOGINLOG#{date}", "sk": f"{int(self.now) - 500}#A#wide2", "topics": ["ea.8fae5"],
+                        "crisis": ["crisis-2"], "expires": int(self.now) - 1})  # past expires: does not exist
+        self.assertEqual(self.app.handle({"job": "canary"}), {"answered": True})
+        self.assertEqual(self.canaries, [["ea.8fae3"]])
+        self.assertEqual(self.table.get("ID#canary", "canary")["identity"], '{"android_id": 7}')
+
+    def test_a_flood_breaker_alarm_makes_status_unhealthy_and_names_the_closed_url(self):
+        self.app.breakers, self.app.breaker_prefix = {"canarito-server-flood": "server"}, "canarito-flood-"
+        key = self.join("h-rio")[1]["device_key"]
+        self.table.put({"pk": "LOGIN", "sk": "A#wide1", "cells": [self.topic.cell_token(7.78, -81.42)], "up": True,
+                        "since": self.now - 60, "heard": self.now - 10, "expires": self.now + 3600})
+        self.assertTrue(self.url("GET", "/v1/status", key=key)[1]["covered"])
+
+        def alarm(name, value):
+            self.app.handle({"source": "aws.cloudwatch", "detail-type": "CloudWatch Alarm State Change",
+                             "detail": {"alarmName": name, "state": {"value": value, "reason": "3,214 calls in 1 min"}}})
+        alarm("canarito-server-flood", "ALARM")
+        self.assertEqual(self.notices[-1], "Servidor compartido: AWS cerró la URL del servidor por exceso de llamadas "
+                                           "(alarma canarito-server-flood). Mientras siga cerrada, los teléfonos ven que "
+                                           "las alertas pueden no llegar.")
+        status = self.url("GET", "/v1/status", key=key)[1]
+        self.assertEqual((status["covered"], status["channel_ok"], status["relay_ok"]), (False, False, True))
+        alarm("canarito-flood-relay-url", "ALARM")  # by prefix; "relay" in the name
+        self.assertIn("URL del relé", self.notices[-1])
+        self.assertFalse(self.url("GET", "/v1/status", key=key)[1]["relay_ok"])
+        alarm("canarito-server-flood", "OK")
+        alarm("canarito-flood-relay-url", "OK")
+        self.assertEqual(self.notices[-2:], ["Servidor compartido: la URL del servidor está abierta otra vez.",
+                                             "Servidor compartido: la URL del relé está abierta otra vez."])
+        self.assertTrue(self.url("GET", "/v1/status", key=key)[1]["covered"])
+
+    def test_the_stacks_breaker_alarm_names_are_the_default(self):
+        alarm = {"source": "aws.cloudwatch", "detail": {"alarmName": "mimbre-canarito-flood-relay", "state": {"value": "ALARM"}}}
+        self.app.handle(alarm)
+        self.assertIn("URL del relé", self.notices[-1])
+        self.assertEqual(self.table.get("NOTICE", "breaker:mimbre-canarito-flood-relay")["url"], "relay")
+        self.app.handle({**alarm, "detail": {**alarm["detail"], "state": {"value": "OK"}}})
+        self.assertEqual(self.table.query("NOTICE"), [])
+
+    def test_the_url_function_never_invokes_anything(self):
+        self.aws.failures = [AssertionError("the URL path invoked")] * 10
+        key = self.join()[1]["device_key"]
+        for method, path, body in (("GET", "/v1/status", None), ("POST", "/v1/position", {"lat": 6.25, "lon": -75.56}),
+                                   ("POST", "/v1/test", None), ("PUT", "/v1/device", {"handle": "h2"}),
+                                   ("DELETE", "/v1/device", None)):
+            self.assertLess(self.url(method, path, body, key=key)[0], 300, path)
+        self.assertEqual(self.aws.invoked, [])
+
+    def test_a_throttled_relay_in_the_fan_out_is_told_never_silent(self):
+        self.join("h-rio")
+        self.relay.answers = [appserver.RelayError("relay answered 429 rate_limited", 429, "rate_limited")] * 100
+        record, alert = self.alert_record()
+        self.now = alert["origin"] + 1
+        self.assertEqual(self.app.handle({"Records": [record]}), {"phones": 1})
+        self.assertIn("Servidor compartido: el relé no entrega (relay answered 429 rate_limited).", self.notices)
+        self.assertTrue(any("1 teléfonos no recibieron la alerta" in text for text in self.notices))  # after 3 minutes
+        self.assertIsNotNone(self.table.get("NOTICE", "relay"))
+
+    def test_an_unknown_event_is_an_error_and_is_not_printed(self):
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output), self.assertRaises(ValueError):
+            self.app.handle({"secret": "203.0.113.7"})
+        self.assertEqual(output.getvalue(), "")
+
+
+@unittest.skipUnless(os.environ.get("CANARITO_DYNAMODB_LOCAL") and importlib.util.find_spec("boto3"),
+                     "needs DynamoDB Local (CANARITO_DYNAMODB_LOCAL=http://127.0.0.1:18000) and boto3")
+class LocalDynamoTest(unittest.TestCase):
+    """aws_store.DynamoTable against DynamoDB Local: the calls FakeTable stands in for, and one local run of the
+    Lambda app (fake events, fake relay) from a register to an ALERT row to the relay."""
+
+    def setUp(self):
+        import secrets
+        import boto3
+        self.client_args = {"endpoint_url": os.environ["CANARITO_DYNAMODB_LOCAL"], "region_name": "us-east-1",
+                            "aws_access_key_id": "local", "aws_secret_access_key": "local"}
+        self.name = f"canarito-test-{secrets.token_hex(4)}"
+        client = boto3.client("dynamodb", **self.client_args)
+        client.create_table(
+            TableName=self.name, BillingMode="PROVISIONED",
+            ProvisionedThroughput={"ReadCapacityUnits": 10, "WriteCapacityUnits": 10},
+            AttributeDefinitions=[{"AttributeName": name, "AttributeType": "S"} for name in ("pk", "sk", "pos")],
+            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+            GlobalSecondaryIndexes=[{"IndexName": "by_pos", "KeySchema": [{"AttributeName": "pos", "KeyType": "HASH"}],
+                                     "Projection": {"ProjectionType": "INCLUDE", "NonKeyAttributes": ["handle", "device_id"]},
+                                     "ProvisionedThroughput": {"ReadCapacityUnits": 5, "WriteCapacityUnits": 5}}])
+        self.addCleanup(client.delete_table, TableName=self.name)
+        self.table = aws_store.DynamoTable(self.name, **self.client_args)
+        self.now = 1_796_759_526
+
+    def test_the_table_calls_answer_as_the_fake_does(self):
+        table, fake = self.table, aws_store.FakeTable()
+        for each in (table, fake):
+            self.assertEqual([each.add("COUNT", "-", 1, below=2), each.add("COUNT", "-", 1, below=2),
+                              each.add("COUNT", "-", 1, below=2)], [1, 2, None])
+            each.put({"pk": "DEV#d_1", "sk": "-", "device_id": "d_1", "handle": "h", "pos": "4.71,-74.07"})
+            self.assertEqual((each.update("DEV#d_1", "-", {"handle": "h2"}), each.update("DEV#none", "-", {"handle": "x"})),
+                             (True, False))
+            self.assertIsNone(each.delete("DEV#d_1", "-", only_if={"handle": "h"}))
+            self.assertEqual(each.by_pos("4.71,-74.07")[0]["handle"], "h2")
+            self.assertEqual([row["device_id"] for row in each.all_devices()], ["d_1"])
+            self.assertEqual(each.delete("DEV#d_1", "-", only_if={"handle": "h2"})["device_id"], "d_1")
+            self.assertEqual([each.put_versioned({"pk": "DECIDER", "sk": "-", "quakes": "[]", "version": version})
+                              for version in (1, 1, 2, 4)], [True, False, True, False])
+            each.put({"pk": "CELL", "sk": "8fae3", "expires": self.now})
+            self.assertEqual(each.query("CELL"), [{"pk": "CELL", "sk": "8fae3", "expires": self.now}])
+            self.assertEqual(each.get("COUNT", "-")["n"], 2)
+
+    def test_a_local_run_registers_a_phone_and_an_alert_row_reaches_the_relay(self):
+        import lambda_app
+        import topic
+        from boto3.dynamodb.types import TypeSerializer
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        relay = FakeRelay([])
+        app = lambda_app.App(self.table, FakeAws(), lambda: relay, lambda text, priority: None, "canarito-listener",
+                             "canarito-server", clock=lambda: self.now, sleep=lambda seconds: None, home=folder.name)
+        with mock.patch("sys.stdout", io.StringIO()):
+            answer = app.handle({"rawPath": "/v1/register", "headers": {},
+                                 "requestContext": {"http": {"method": "POST", "sourceIp": "203.0.113.7"}},
+                                 "body": json.dumps({"handle": "h-rio", "lat": 7.7846, "lon": -81.4214})})
+        self.assertEqual(answer["statusCode"], 200)
+        (alert,) = topic.decode_alerts(SharedTest.PANAMA_M445)
+        row = {"pk": "ALERT", "sk": f"{alert['id']}#abc", "alert": json.dumps(alert), "received": int(alert["origin"]) + 1,
+               "expires": self.now + 172800}
+        self.table.put(row)  # as the listener's sink writes it
+        image = {name: TypeSerializer().serialize(value) for name, value in self.table.get("ALERT", row["sk"]).items()}
+        self.assertEqual(app.handle({"Records": [{"eventName": "INSERT", "dynamodb": {"NewImage": image}}]}), {"phones": 1})
+        self.assertEqual([handles for handles, _ in relay.pushes], [["h-rio"]])
+        self.assertEqual(self.table.get("DECIDER", "-")["version"], 1)
+
 
 class WatchdogTest(unittest.TestCase):
     """The app server being down must reach the admin, once, and its return too."""

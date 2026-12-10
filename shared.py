@@ -75,7 +75,13 @@ NOTICES = {
            "possibly_missed": "Servidor compartido: el catálogo lista un sismo cerca del borde de lo que Google avisa, y no llegó alerta: {quakes}. Puede ser solo otra magnitud; los teléfonos no se avisan.",
            "possibly_missed_ok": "Servidor compartido: ya no hay sismos dudosos sin alerta en las últimas 6 horas.",
            "catalogs": "Servidor compartido: no se pudo revisar si faltan sismos ({error}).",
-           "catalogs_ok": "Servidor compartido: la revisión de sismos perdidos funciona otra vez."},
+           "catalogs_ok": "Servidor compartido: la revisión de sismos perdidos funciona otra vez.",
+           "alarm": "Servidor compartido: alarma de AWS {name} ({reason}).",
+           "alarm_ok": "Servidor compartido: la alarma de AWS {name} volvió a estar bien.",
+           "breaker": "Servidor compartido: AWS cerró la URL del {url} por exceso de llamadas (alarma {name}). Mientras siga cerrada, los teléfonos ven que las alertas pueden no llegar.",
+           "breaker_ok": "Servidor compartido: la URL del {url} está abierta otra vez.",
+           "meter": "Servidor compartido: AWS prevé {requests} de {limit} llamadas gratis de Lambda este mes, más del 80 %. GB-s: {gb_s}. Revisa antes de que cobre.",
+           "meter_ok": "Servidor compartido: el uso de Lambda de este mes vuelve a caber en lo gratis."},
     "en": {"relay": "Shared server: the relay does not deliver ({error}).", "relay_ok": "Shared server: the relay delivers again.",
            "channel": "Shared server: the alert channel is down since {since}. Alerts may not arrive.",
            "channel_ok": "Shared server: the alert channel is back.",
@@ -96,7 +102,13 @@ NOTICES = {
            "possibly_missed": "Shared server: the catalog lists a quake near the edge of what Google alerts, and no alert came: {quakes}. It may only be another magnitude; the phones are not warned.",
            "possibly_missed_ok": "Shared server: no doubtful quakes without an alert in the last 6 hours any more.",
            "catalogs": "Shared server: could not check for missed quakes ({error}).",
-           "catalogs_ok": "Shared server: the missed-quake check works again."},
+           "catalogs_ok": "Shared server: the missed-quake check works again.",
+           "alarm": "Shared server: AWS alarm {name} ({reason}).",
+           "alarm_ok": "Shared server: AWS alarm {name} is fine again.",
+           "breaker": "Shared server: AWS closed the {url} URL for too many calls (alarm {name}). While it stays closed, the phones show that alerts may not arrive.",
+           "breaker_ok": "Shared server: the {url} URL is open again.",
+           "meter": "Shared server: AWS forecasts {requests} of {limit} free Lambda requests this month, over 80%. GB-s: {gb_s}. Check before it costs money.",
+           "meter_ok": "Shared server: this month's Lambda use fits in the free amount again."},
 }
 
 
@@ -210,6 +222,13 @@ class Devices:
             self.by_hash.pop(device["key_hash"], None)
             del self.devices[device_id]
             self._save()
+
+    def forget(self, device_id, handle):
+        """The relay called `handle` dead: remove the phone, unless it sent a new handle since."""
+        with self.lock:
+            if self.devices.get(device_id, {}).get("handle") != handle:
+                return
+        self.remove(device_id)
 
     def count(self):
         with self.lock:
@@ -371,10 +390,10 @@ class Notices:
             self.open.add(key)
             self.send(self.texts[text or key].format(**values), "high")
 
-    def clear(self, key, text=None):
+    def clear(self, key, text=None, **values):
         if key in self.open:
             self.open.discard(key)
-            self.send(self.texts[f"{text or key}_ok"], "default")
+            self.send(self.texts[f"{text or key}_ok"].format(**values), "default")
 
     def note(self, key, **values):
         self.send(self.texts[key].format(**values), "high")
@@ -408,10 +427,10 @@ class Fanout:
         """Returns {(level, late): number of phones} for what was sent."""
         self.sync_places()
         try:
-            decisions, _ = self.decider.judge(alert, received)
+            decisions = self.judge(alert, received)
         except Exception as failure:  # noqa: BLE001 - the rule must never fail silently
             self.notices.note("decider_failed", alert=alert.get("id"), error=f"{type(failure).__name__}: {failure}")
-            return {}
+            return self.judge_failed(failure)
         groups = collections.defaultdict(list)
         for decision in decisions:
             position = tuple(float(part) for part in decision["place"].split(","))
@@ -430,6 +449,14 @@ class Fanout:
         for pending, out in leftovers:
             self.retry(lambda pending=pending, out=out: self.retry_until_stale(pending, out))
         return {group: len(device_ids) for group, device_ids in groups.items()}
+
+    def judge(self, alert, received):
+        """The Decider's decisions. lambda_app.py keeps its state in the table between invocations."""
+        return self.decider.judge(alert, received)[0]
+
+    def judge_failed(self, failure):
+        """Nothing is sent for that alert. Here the reader goes on; lambda_app.py raises, so the stream retries."""
+        return {}
 
     def alert_for(self, alert, level, late, received):
         magnitude = alert.get("magnitude")
@@ -474,7 +501,7 @@ class Fanout:
                         del pending[device_id]
                     elif status in ("gone", "rejected"):
                         # ponytail: no notice per phone here; at this size the admin would drown in them.
-                        self.devices.remove(device_id)
+                        self.devices.forget(device_id, pending[device_id])
                         del pending[device_id]
                     else:
                         failure = result.get("reason", "unknown") if isinstance(result, dict) else "unknown"
@@ -844,76 +871,98 @@ def client_address(handler):
     return peer
 
 
+class Api:
+    """docs/app-contract.md for a shared server, with no socket: /v1/register instead of /v1/pair, the rest as
+    before. The threaded server below and lambda_app.py both answer through `answer`. The 10 s limits on position
+    and test live here, in memory."""
+
+    def __init__(self, server, clock=time.time):
+        self.server, self.clock = server, clock
+        self.last_position, self.last_test = {}, {}
+
+    @staticmethod
+    def parse(text):
+        """The JSON object of a request body, or the failure to answer: as appserver.JsonHandler.json_body."""
+        if text is None:
+            return None, (413, {"error": "too_large"})
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        return (parsed, None) if isinstance(parsed, dict) else (None, (400, {"error": "bad_request"}))
+
+    def answer(self, method, path, authorization, text, address):
+        """(status, JSON body or None). `text` is the request body, None when it was over appserver.MAX_BODY;
+        `address` the caller's, used for the register limit only and never kept past the hour."""
+        server = self.server
+        if (method, path) == ("POST", "/v1/register"):
+            return self.register(text, address)
+        if path not in ("/v1/device", "/v1/position", "/v1/status", "/v1/test"):
+            return 404, {"error": "not_found"}
+        found = server.devices.by_key(authorization[7:]) if authorization.startswith("Bearer ") else None
+        if not found:
+            return 401, {"error": "bad_key"}
+        device_id, device = found
+        now = self.clock()
+        if (method, path) == ("PUT", "/v1/device"):
+            body, failure = self.parse(text)
+            if failure:
+                return failure
+            handle = body.get("handle")
+            if not isinstance(handle, str) or not 0 < len(handle) <= 1000:
+                return 400, {"error": "bad_request"}
+            server.devices.set_handle(device_id, handle)
+            return 204, None
+        if (method, path) == ("DELETE", "/v1/device"):
+            server.devices.remove(device_id)
+            return 204, None
+        if (method, path) == ("GET", "/v1/status"):
+            return 200, server.status(device)
+        if (method, path) == ("POST", "/v1/position"):
+            body, failure = self.parse(text)
+            if failure:
+                return failure
+            if now - self.last_position.get(device_id, -appserver.POSITION_EVERY_S) < appserver.POSITION_EVERY_S:
+                return 429, {"error": "slow_down"}
+            position = read_position(body)
+            if position is None:
+                return 400, {"error": "bad_request"}
+            self.last_position[device_id] = now
+            server.devices.set_position(device_id, position)
+            server.cells.add(position)
+            return 204, None
+        if (method, path) == ("POST", "/v1/test"):
+            if now - self.last_test.get(device_id, -appserver.TEST_EVERY_S) < appserver.TEST_EVERY_S:
+                return 429, {"error": "slow_down"}
+            self.last_test[device_id] = now
+            return (204, None) if server.test_push(device) else (502, {"error": "relay_failed"})
+        return 404, {"error": "not_found"}
+
+    def register(self, text, address):
+        body, failure = self.parse(text)
+        if failure:
+            return failure
+        handle, position = body.get("handle"), read_position(body)
+        if not isinstance(handle, str) or not 0 < len(handle) <= 1000 or position is None:
+            return 400, {"error": "bad_request"}
+        if not self.server.register_limit.allow(address):
+            return 429, {"error": "slow_down"}
+        registered = self.server.devices.register(handle, position)
+        if registered is None:
+            return 503, {"error": "full"}
+        self.server.cells.add(position)
+        return 200, registered
+
+
 def make_server(bind, port, server, clock=time.time):
-    """docs/app-contract.md for a shared server: /v1/register instead of /v1/pair, the rest as before."""
-    last_position, last_test = {}, {}
+    api = Api(server, clock)
 
     class Handler(appserver.JsonHandler):
-        def device(self):
-            header = self.headers.get("Authorization", "")
-            found = server.devices.by_key(header[7:]) if header.startswith("Bearer ") else None
-            if not found:
-                self.fail(401, "bad_key")
-            return found
-
         def route(self, method):
-            path = urllib.parse.urlsplit(self.path).path
-            if (method, path) == ("POST", "/v1/register"):
-                return self.register()
-            if path not in ("/v1/device", "/v1/position", "/v1/status", "/v1/test"):
-                return self.fail(404, "not_found")
-            found = self.device()
-            if not found:
-                return None
-            device_id, device = found
-            now = clock()
-            if (method, path) == ("PUT", "/v1/device"):
-                body = self.json_body()
-                if body is None:
-                    return None
-                handle = body.get("handle")
-                if not isinstance(handle, str) or not 0 < len(handle) <= 1000:
-                    return self.fail(400, "bad_request")
-                server.devices.set_handle(device_id, handle)
-                return self.reply(204)
-            if (method, path) == ("DELETE", "/v1/device"):
-                server.devices.remove(device_id)
-                return self.reply(204)
-            if (method, path) == ("GET", "/v1/status"):
-                return self.reply(200, server.status(device))
-            if (method, path) == ("POST", "/v1/position"):
-                body = self.json_body()
-                if body is None:
-                    return None
-                if now - last_position.get(device_id, -appserver.POSITION_EVERY_S) < appserver.POSITION_EVERY_S:
-                    return self.fail(429, "slow_down")
-                position = read_position(body)
-                if position is None:
-                    return self.fail(400, "bad_request")
-                last_position[device_id] = now
-                server.devices.set_position(device_id, position)
-                server.cells.add(position)
-                return self.reply(204)
-            if (method, path) == ("POST", "/v1/test"):
-                if now - last_test.get(device_id, -appserver.TEST_EVERY_S) < appserver.TEST_EVERY_S:
-                    return self.fail(429, "slow_down")
-                last_test[device_id] = now
-                return self.reply(204) if server.test_push(device) else self.fail(502, "relay_failed")
-            return self.fail(404, "not_found")
-
-        def register(self):
-            body = self.json_body()
-            if body is None:
-                return None
-            handle, position = body.get("handle"), read_position(body)
-            if not isinstance(handle, str) or not 0 < len(handle) <= 1000 or position is None:
-                return self.fail(400, "bad_request")
-            if not server.register_limit.allow(client_address(self)):
-                return self.fail(429, "slow_down")
-            registered = server.devices.register(handle, position)
-            if registered is None:
-                return self.fail(503, "full")
-            server.cells.add(position)
-            return self.reply(200, registered)
+            length = int(self.headers.get("Content-Length") or 0)
+            text = self.rfile.read(length).decode(errors="replace") if length <= appserver.MAX_BODY else None
+            status, body = api.answer(method, urllib.parse.urlsplit(self.path).path,
+                                      self.headers.get("Authorization", ""), text, client_address(self))
+            self.reply(status, body)
 
     return ThreadingHTTPServer((bind, port), Handler)

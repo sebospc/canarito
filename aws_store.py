@@ -87,12 +87,17 @@ class Devices:
     def flush(self):
         pass
 
-    def remove(self, device_id):
+    def remove(self, device_id, only_if_handle=None):
         self.known_handles.pop(device_id, None)
-        row = self.table.delete(self._pk(device_id), "-")
+        row = self.table.delete(self._pk(device_id), "-", only_if={"handle": only_if_handle} if only_if_handle else None)
         if row is not None:
             self.table.add("COUNT", "-", -1)
             self.table.add("POS", row["pos"], -1)
+
+    def forget(self, device_id, handle):
+        """The relay called `handle` dead: remove the phone, unless it sent a new handle since. One conditional
+        delete: by_pos is eventually consistent, so the handle the fan-out used may already be an old one."""
+        self.remove(device_id, only_if_handle=handle)
 
     def count(self):
         row = self.table.get("COUNT", "-")
@@ -188,8 +193,19 @@ class FakeTable:
         self.rows[(pk, sk)].update(values)
         return True
 
-    def delete(self, pk, sk):
-        return self.rows.pop((pk, sk), None)
+    def delete(self, pk, sk, only_if=None):
+        """The old row, or None when there was none or a field in `only_if` differs (nothing deleted then)."""
+        row = self.rows.get((pk, sk))
+        if row is None or any(row.get(name) != value for name, value in (only_if or {}).items()):
+            return None
+        return self.rows.pop((pk, sk))
+
+    def put_versioned(self, item):
+        """Writes `item` only if the row's `version` is still item["version"] - 1 (no row counts as 0)."""
+        if self.rows.get((item["pk"], item["sk"]), {}).get("version", 0) != item["version"] - 1:
+            return False
+        self.put(item)
+        return True
 
     def add(self, pk, sk, delta, below=None):
         """ADD n; refused (None) when n is already `below` or more. Returns the new n."""
@@ -203,11 +219,15 @@ class FakeTable:
         return [dict(row) for (row_pk, _), row in sorted(self.rows.items()) if row_pk == pk]
 
     def by_pos(self, place):
-        return [{"device_id": row["device_id"], "handle": row.get("handle")} for row in self.rows.values()
-                if row.get("pos") == place]
+        return [self._indexed(row) for row in self.rows.values() if row.get("pos") == place]
 
     def all_devices(self):
-        return [{"device_id": row["device_id"], "handle": row.get("handle")} for row in self.rows.values() if "pos" in row]
+        return [self._indexed(row) for row in self.rows.values() if "pos" in row]
+
+    @staticmethod
+    def _indexed(row):
+        """What the by_pos index holds: its key, the projected fields and the table's keys."""
+        return {name: row[name] for name in ("pk", "sk", "pos", "device_id", "handle") if name in row}
 
 
 def plain(item):
@@ -248,8 +268,27 @@ class DynamoTable:
             return False
         return True
 
-    def delete(self, pk, sk):
-        return plain(self.table.delete_item(Key=self._key(pk, sk), ReturnValues="ALL_OLD").get("Attributes"))
+    def delete(self, pk, sk, only_if=None):
+        arguments = {"Key": self._key(pk, sk), "ReturnValues": "ALL_OLD"}
+        if only_if:
+            arguments["ConditionExpression"] = " AND ".join(f"#c{index} = :c{index}" for index in range(len(only_if)))
+            arguments["ExpressionAttributeNames"] = {f"#c{index}": name for index, name in enumerate(only_if)}
+            arguments["ExpressionAttributeValues"] = {f":c{index}": value for index, value in enumerate(only_if.values())}
+        try:
+            return plain(self.table.delete_item(**arguments).get("Attributes"))
+        except self.refused:
+            return None
+
+    def put_versioned(self, item):
+        old = item["version"] - 1
+        arguments = {"Item": item, "ConditionExpression": "attribute_not_exists(pk)" if old == 0 else "#v = :old"}
+        if old:
+            arguments.update(ExpressionAttributeNames={"#v": "version"}, ExpressionAttributeValues={":old": old})
+        try:
+            self.table.put_item(**arguments)
+        except self.refused:
+            return False
+        return True
 
     def add(self, pk, sk, delta, below=None):
         arguments = {"Key": self._key(pk, sk), "UpdateExpression": "ADD #n :delta", "ReturnValues": "UPDATED_NEW",
