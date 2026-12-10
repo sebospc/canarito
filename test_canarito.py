@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import appserver
+import aws_store
 import canarito
 import catalogs
 import qr
@@ -903,7 +904,9 @@ class AppTest(unittest.TestCase):
 
 
 class SharedTest(unittest.TestCase):
-    """The default shared server (shared.py): join with no QR, cells.txt, alerts from the listener's evidence."""
+    """The default shared server (shared.py): join with no QR, cells.txt, alerts from the listener's evidence.
+    Every case runs twice: on the files (here) and on the DynamoDB store's in-memory table (SharedOnTableTest)."""
+    store = "file"
     PANAMA_M445 = base64.b64decode((Path(__file__).parent / "testdata/quake_panama_20261208.b64").read_text())
     RIO_GRANDE, ZAPOTILLO, MONTIJO, TOKYO = (7.7846, -81.4214), (7.7808, -81.5336), (7.7, -81.1), (35.68, 139.69)
 
@@ -921,10 +924,30 @@ class SharedTest(unittest.TestCase):
         self.evidence.write_text("")
         self.events = []  # pushes and sleeps, in order
         self.retries = []  # retry work handed off by the evidence reader, run by the test when it wants
-        self.server = shared.Server(self.dir, self.evidence, self.dir / "cells.txt", lambda: self.relay,
-                                    lambda text, priority: self.notices.append((text, priority)), "es",
-                                    max_devices=50, clock=lambda: self.now, sleep=self.advance,
-                                    retry=self.retries.append)
+        self.table = aws_store.FakeTable()
+        self.server = self.make_server(lambda text, priority: self.notices.append((text, priority)), max_devices=50,
+                                       retry=self.retries.append)
+
+    def make_server(self, send_notice, max_devices=50, **options):
+        """A Server on this test's store: the same files, or the same table, so a second one reads as a restart."""
+        if self.store == "table":
+            options.update(devices=aws_store.Devices(self.table, max_devices, lambda: self.now),
+                           cells=aws_store.Cells(self.table, lambda: self.now))
+        return self.shared.Server(self.dir, self.evidence, self.dir / "cells.txt", lambda: self.relay, send_notice, "es",
+                                  max_devices=max_devices, clock=lambda: self.now, sleep=self.advance, **options)
+
+    def stored_devices(self):
+        """{device_id: what is kept about it}, read back from the store itself."""
+        if self.store == "table":
+            return {row["device_id"]: {name: value for name, value in row.items() if name not in ("pk", "sk", "device_id")}
+                    for (pk, _), row in self.table.rows.items() if pk.startswith("DEV#")}
+        self.server.devices.flush()
+        return json.loads((self.dir / "shared-devices.json").read_text())
+
+    def stored_cells(self):
+        if self.store == "table":
+            return self.server.cells.tokens()
+        return set((self.dir / "cells.txt").read_text().split())
 
     def advance(self, seconds):
         self.events.append(("sleep", seconds))
@@ -971,19 +994,22 @@ class SharedTest(unittest.TestCase):
             status, joined = call("POST", "/v1/register", {"handle": "h1", "lat": 4.71234, "lon": -74.07219})
         self.assertEqual((status, sorted(joined)), (200, ["device_id", "device_key"]))
         self.assertEqual(stderr.getvalue(), "")  # no request log: it would hold the address
-        saved = (self.dir / "shared-devices.json").read_text()
-        self.assertEqual(json.loads(saved), {joined["device_id"]: {
-            "handle": "h1", "pos": [4.71, -74.07], "key_hash": appserver.sha(joined["device_key"])}})
-        self.assertNotIn("127.0.0.1", saved)
-        self.assertEqual(oct((self.dir / "shared-devices.json").stat().st_mode & 0o777), "0o600")
         key = joined["device_key"]
+        if self.store == "table":
+            # The id is a hash of the key, and the row holds nothing else but the handle and the rounded position.
+            self.assertEqual(self.stored_devices(), {joined["device_id"]: {"handle": "h1", "pos": "4.71,-74.07"}})
+            self.assertEqual(joined["device_id"], "d_" + appserver.sha(key)[:32])
+            self.assertNotIn("127.0.0.1", repr(self.table.rows))
+        else:
+            self.assertEqual(self.stored_devices(), {joined["device_id"]: {
+                "handle": "h1", "pos": [4.71, -74.07], "key_hash": appserver.sha(key)}})
+            self.assertNotIn("127.0.0.1", (self.dir / "shared-devices.json").read_text())
+            self.assertEqual(oct((self.dir / "shared-devices.json").stat().st_mode & 0o777), "0o600")
         self.assertEqual(call("POST", "/v1/pair", {"secret": "x", "handle": "h"})[0], 404)
         self.assertEqual(call("GET", "/v1/status", key="wrong")[0], 401)
         self.assertEqual(call("POST", "/v1/position", {"lat": 6.25184, "lon": -75.56359}, key=key)[0], 204)
         self.assertEqual(call("POST", "/v1/position", {"lat": 6.3, "lon": -75.5}, key=key)[1], {"error": "slow_down"})
-        self.server.devices.flush()
-        self.assertEqual(json.loads((self.dir / "shared-devices.json").read_text())[joined["device_id"]]["pos"],
-                         [6.25, -75.56])
+        self.assertIn(self.stored_devices()[joined["device_id"]]["pos"], ([6.25, -75.56], "6.25,-75.56"))
         self.assertEqual(call("PUT", "/v1/device", {"handle": "h2"}, key=key)[0], 204)
         self.assertEqual(self.server.devices.handles([joined["device_id"]]), {joined["device_id"]: "h2"})
         self.assertEqual(call("POST", "/v1/register", {"handle": "h1", "lat": 91, "lon": 0})[0], 400)
@@ -1019,16 +1045,16 @@ class SharedTest(unittest.TestCase):
         self.server.cells.add(self.shared.round_position(*self.RIO_GRANDE))
         self.server.devices.register("h2", self.shared.round_position(*self.TOKYO))
         self.server.cells.add(self.shared.round_position(*self.TOKYO))
-        cells = set((self.dir / "cells.txt").read_text().split())
-        self.assertEqual(cells, set(self.shared.cells_around(7.78, -81.42)) | set(self.shared.cells_around(35.68, 139.69)))
+        self.assertEqual(self.stored_cells(),
+                         set(self.shared.cells_around(7.78, -81.42)) | set(self.shared.cells_around(35.68, 139.69)))
         self.assertFalse((self.dir / "cells.tmp").exists())
         self.server.devices.remove(rio["device_id"])
         self.now += 6 * 86400
         self.server.cells.refresh(self.server.devices.positions()[1])
-        self.assertIn(self.topic.cell_token(*self.RIO_GRANDE), (self.dir / "cells.txt").read_text().split())
+        self.assertIn(self.topic.cell_token(*self.RIO_GRANDE), self.stored_cells())
         self.now += 86400 + 1
         self.server.cells.refresh(self.server.devices.positions()[1])
-        self.assertEqual(set((self.dir / "cells.txt").read_text().split()), set(self.shared.cells_around(35.68, 139.69)))
+        self.assertEqual(self.stored_cells(), set(self.shared.cells_around(35.68, 139.69)))
 
     def test_8fae3_from_the_evidence_file_reaches_the_phones_inside_and_no_one_else(self):
         joined = {name: self.server.devices.register(f"h-{name}", self.shared.round_position(*position))["device_id"]
@@ -1217,10 +1243,10 @@ class SharedTest(unittest.TestCase):
         self.relay.pushes.clear()
         self.now += 2 * 86400  # down for two days: everyone is woken at once on the way back
         self.assertEqual(self.server.wake_once(), 1440)
-        # A restart after 3 hours down: the new process wakes the phones of those 3 hours, from the file.
-        self.server.devices._save()  # the phones were added above with saving switched off
-        restarted = self.shared.Server(self.dir, self.evidence, self.dir / "cells.txt", lambda: self.relay,
-                                       lambda text, priority: None, clock=lambda: self.now, sleep=self.advance)
+        # A restart after 3 hours down: the new process wakes the phones of those 3 hours, from the store.
+        if self.store == "file":
+            self.server.devices._save()  # the phones were added above with saving switched off
+        restarted = self.make_server(lambda text, priority: None, max_devices=self.shared.DEFAULT_MAX_DEVICES)
         self.now += 3 * 3600
         self.assertEqual(restarted.wake_once(), sum(1 for device_id in ids if (
             self.now - 3 * 3600) % 86400 <= restarted.wake_slot(device_id) < self.now % 86400))
@@ -1536,6 +1562,57 @@ class SharedTest(unittest.TestCase):
         self.server.watch_once()
         self.assertEqual(self.notices[-1], ("Servidor compartido: el canal de alertas volvió.", "default"))
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
+
+
+class SharedOnTableTest(SharedTest):
+    """Every SharedTest case on aws_store (the DynamoDB store) over its in-memory table."""
+    store = "table"
+
+
+class AwsStoreTest(unittest.TestCase):
+    """What only the table has: rows past `expires`, the COUNT cap and POS counts (serverless-design.md section 2)."""
+
+    def setUp(self):
+        self.now = 1_796_759_526
+        self.table = aws_store.FakeTable()
+
+    def test_an_expired_login_row_does_not_exist(self):
+        live = {"pk": "LOGIN", "sk": "B#wide1", "cells": ["8fae3"], "up": True, "since": self.now - 600,
+                "heard": self.now - 30, "expires": self.now + 3570}
+        # A run killed at its timeout: still "up", heard 2 h ago, its 1 h TTL passed but the row not deleted yet.
+        dead = {"pk": "LOGIN", "sk": "A#wide1", "cells": ["8fae3"], "up": True, "since": self.now - 9000,
+                "heard": self.now - 7200, "expires": self.now - 3600}
+        self.table.put(live)
+        self.table.put(dead)
+        state = aws_store.listener_state(self.table, started=self.now - 86400, now=self.now)
+        self.assertEqual((state.down_since(self.now), state.live_cells(self.now)), (None, {"8fae3"}))
+        self.table.delete("LOGIN", "B#wide1")
+        state = aws_store.listener_state(self.table, started=self.now - 86400, now=self.now)
+        self.assertEqual(state.down_since(self.now), self.now - 86400, "no live login at all is down")
+
+    def test_an_expired_cell_row_is_not_listened_to(self):
+        cells = aws_store.Cells(self.table, clock=lambda: self.now)
+        self.table.put({"pk": "CELL", "sk": "8fae3", "expires": self.now - 1})
+        self.table.put({"pk": "CELL", "sk": "8fae5", "expires": self.now + 1})
+        self.assertEqual(cells.tokens(), {"8fae5"})
+
+    def test_the_cap_holds_and_positions_count_phones(self):
+        devices = aws_store.Devices(self.table, max_devices=2, clock=lambda: self.now)
+        first = devices.register("h1", (4.71, -74.07))
+        second = devices.register("h2", (4.71, -74.07))
+        self.assertIsNone(devices.register("h3", (6.25, -75.56)), "full")
+        self.assertEqual((devices.count(), devices.positions()[1]), (2, [(4.71, -74.07)]))
+        version = devices.positions()[0]
+        devices.set_position(first["device_id"], (6.25, -75.56))
+        self.assertEqual(devices.positions()[1], [(4.71, -74.07), (6.25, -75.56)])
+        self.assertNotEqual(devices.positions()[0], version)
+        devices.remove(second["device_id"])
+        devices.remove(second["device_id"])  # a second DELETE changes nothing
+        self.assertEqual((devices.count(), devices.positions()[1]), (1, [(6.25, -75.56)]))
+        self.assertIsNotNone(devices.register("h3", (6.25, -75.56)), "room again")
+        self.assertEqual(devices.ids_at((6.25, -75.56)) and sorted(devices.handles(devices.ids_at((6.25, -75.56))).values()),
+                         ["h1", "h3"])
+        self.assertIsNone(devices.by_key("not a key"))
 
 
 class WatchdogTest(unittest.TestCase):

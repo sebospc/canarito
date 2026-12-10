@@ -631,10 +631,11 @@ class Server:
 
     def __init__(self, config_dir, evidence_path, cells_path, relay_loader, send_notice, language="es",
                  max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None,
-                 canary_places=None, canary=canary_login, world_events=None):
+                 canary_places=None, canary=canary_login, world_events=None, devices=None, cells=None):
+        """`devices` and `cells` replace the files with another store of the same methods (aws_store.py)."""
         self.clock, self.sleep = clock, sleep
-        self.devices = Devices(config_dir / "shared-devices.json", max_devices, clock)
-        self.cells = Cells(cells_path, clock)
+        self.devices = devices or Devices(config_dir / "shared-devices.json", max_devices, clock)
+        self.cells = cells or Cells(cells_path, clock)
         self.state = ListenerState(clock())
         self.notices = Notices(send_notice, language, clock)
         self.fanout = Fanout(self.devices, relay_loader, self.notices, clock, sleep, retry=retry)
