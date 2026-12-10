@@ -1,6 +1,13 @@
 "use strict";
 // Canarito push relay. Stateless: servers and pairings are proven by HMAC and AES-GCM keyed from
 // one master secret, so nothing about a server, a phone or an alert is stored. docs/app-contract.md.
+//
+// Two ways in. A function URL request (it always has requestContext.http) is checked as the contract says:
+// signed by the server's key. A direct invoke with no HTTP envelope, {server_id, handles, alert | wake},
+// skips the key, so it is off unless the function's env has DIRECT_INVOKE=1. Only the shared server's
+// private copy has it (canarito-push: no URL, only canarito-jobs may invoke it), so a flood that closes the
+// public URL does not stop earthquake pushes. The public relay answers a direct event 400 whatever IAM
+// allows. Handles are still bound to their server_id in both.
 const crypto = require("node:crypto");
 const apns = require("./apns");
 
@@ -89,7 +96,9 @@ function rateLimiter(now) {
   };
 }
 
-function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
+const limitsFor = (secrets, serverId) => (Array.isArray(secrets.bulk) && secrets.bulk.includes(serverId) ? LIMITS.bulk : LIMITS.normal);
+
+function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now, allowDirect = false }) {
   const jwt = apns.jwtCache();
   const overLimit = rateLimiter(now);
   let secret = null;
@@ -121,13 +130,28 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
     const expected = hmac(Buffer.from(serverKey(secrets.master, serverId), "hex"), `${timestamp}\n${rawBody}`).toString("hex");
     if (!safeEqualHex(expected, event.headers["x-canarito-signature"] || "")) return fail(401, "bad_signature");
     if (!/^\d+$/.test(timestamp) || Math.abs(now() / 1000 - Number(timestamp)) > CLOCK_SKEW_S) return fail(401, "bad_timestamp");
-    const limits = Array.isArray(secrets.bulk) && secrets.bulk.includes(serverId) ? LIMITS.bulk : LIMITS.normal;
+    const limits = limitsFor(secrets, serverId);
     if (Buffer.byteLength(rawBody) > limits.bodyBytes) return fail(413, "too_large");
     const wait = overLimit(serverId, limits.perMinute);
     if (wait) return fail(429, "rate_limited", { "retry-after": String(wait) });
 
     let body;
     try { body = JSON.parse(rawBody); } catch { return fail(400, "bad_request"); }
+    return send(secrets, serverId, limits, body);
+  }
+
+  // A direct invoke: the push body plus server_id, no envelope and no key (IAM already decided).
+  async function direct(secrets, event) {
+    const serverId = event.server_id || "";
+    if (!HEX_ID.test(serverId)) return fail(400, "bad_request");
+    const limits = limitsFor(secrets, serverId);
+    const wait = overLimit(serverId, limits.perMinute);
+    if (wait) return fail(429, "rate_limited", { "retry-after": String(wait) });
+    const { handles, alert, critical, wake } = event;
+    return send(secrets, serverId, limits, { handles, alert, critical, wake });
+  }
+
+  async function send(secrets, serverId, limits, body) {
     // Before the shape check, so a signed push with no phones doubles as a health check:
     // 400 means up and configured, 502 means the APNs settings are missing.
     if (!secrets.p8 || !secrets.keyId || !secrets.teamId || !secrets.topic) return fail(502, "apns_unavailable");
@@ -160,6 +184,12 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
 
   return async function handler(event) {
     try {
+      if (!event || !event.requestContext) {
+        if (!allowDirect) return fail(400, "bad_request");
+        const secrets = await config();
+        if (!secrets || !/^[0-9a-f]{64}$/.test(secrets.master || "")) throw new Error("no master");
+        return await direct(secrets, event || {});
+      }
       const method = event.requestContext.http.method;
       const path = event.rawPath;
       const headers = Object.fromEntries(Object.entries(event.headers || {}).map(([key, value]) => [key.toLowerCase(), value]));
@@ -196,11 +226,14 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now }) {
 
 let handler = null;
 exports.handler = async (event) => {
+  // The direct event on a function without DIRECT_INVOKE=1: refused before the SDK loads or a secret is read.
+  if (!(event && event.requestContext) && process.env.DIRECT_INVOKE !== "1") return fail(400, "bad_request");
   if (!handler) {
     // The AWS SDK v3 ships inside the nodejs22.x runtime.
     const { SecretsManagerClient, GetSecretValueCommand } = require("@aws-sdk/client-secrets-manager");
     const client = new SecretsManagerClient({});
     handler = createRelay({
+      allowDirect: process.env.DIRECT_INVOKE === "1",
       readSecret: async () => JSON.parse((await client.send(new GetSecretValueCommand({ SecretId: process.env.SECRET_ID }))).SecretString),
     });
   }

@@ -15,7 +15,22 @@ Nothing here runs without the owner's yes for that deploy.
 | `canarito-server` (function URL, 30 s) | python3.13, x86_64 | `lambda_app.handler` | `server.zip` |
 | `canarito-jobs` (tick, ALERT stream, alarms, canary; 900 s) | python3.13, x86_64 | `lambda_app.handler` | `server.zip` |
 | `canarito-relay` (function URL) | nodejs22.x, arm64 | `handler.handler` | `relay.zip` |
+| `canarito-push` (no URL; only canarito-jobs may invoke it) | nodejs22.x, arm64 | `handler.handler` | `relay.zip` |
 | `canarito-listener` | provided.al2023, x86_64 | `bootstrap` | the Rust side's zip (`client/`), not this runbook |
+
+`canarito-push` is the relay's code with no URL. `canarito-jobs` has `PUSH_FUNCTION=canarito-push` and sends every
+earthquake alert and daily wake to it by a direct invoke. That event skips the server key, so the relay code only
+takes it on a function whose env has `DIRECT_INVOKE=1`: canarito-push and nothing else. canarito-relay must not
+have it, whatever its invoke permissions say. No alarm watches canarito-push, so when an invoke stays throttled or
+crashing for an alert's 3 minutes, canarito-jobs ends with an error (its Errors alarm) after the admin notice.
+The flood breakers close only public doors:
+
+| Breaker in ALARM | Stops | Keeps working |
+|---|---|---|
+| `mimbre-canarito-flood-relay` (canarito-relay at 0) | phones getting a handle (new joins, a new APNs token), canarito-server's test push, outside servers | earthquake alerts and wakes (canarito-push) |
+| `mimbre-canarito-flood-server` (canarito-server at 0) | every app call: join, position, status, test, leave | the listener, alerts and wakes (canarito-jobs) |
+
+While either is in ALARM, `/v1/status` reads "alerts may not arrive" and the admin link says which URL is closed.
 
 ## 1. Build (brain, this PC)
 
@@ -33,8 +48,10 @@ deploy: the handler did not import with the network off and no AWS SDK, which is
 
 The relay first: a server that sends alert keys needs a relay that knows them (docs/app-contract.md 4b).
 
-    aws lambda update-function-code --function-name canarito-relay \
-      --zip-file fileb://build/deploy/relay.zip --query CodeSha256 --output text
+    for function in canarito-relay canarito-push; do
+      aws lambda update-function-code --function-name "$function" \
+        --zip-file fileb://build/deploy/relay.zip --query CodeSha256 --output text
+    done
     for function in canarito-server canarito-jobs; do
       aws lambda update-function-code --function-name "$function" \
         --zip-file fileb://build/deploy/server.zip --query CodeSha256 --output text
@@ -43,7 +60,7 @@ The relay first: a server that sends alert keys needs a relay that knows them (d
 Each answer must equal the `CodeSha256` that build.py printed for that zip. Then read it back once the update
 is done (`Successful`; `InProgress` means ask again in a few seconds):
 
-    for function in canarito-relay canarito-server canarito-jobs; do
+    for function in canarito-relay canarito-push canarito-server canarito-jobs; do
       aws lambda get-function --function-name "$function" \
         --query 'Configuration.[FunctionName,LastUpdateStatus,CodeSha256]' --output text
     done
@@ -140,14 +157,20 @@ The link is shown once so the owner can subscribe to it in the ntfy app:
    `aws freetier get-free-tier-usage --region us-east-1 --profile $OWNER`. A mismatch is loud, not silent: the
    admin link gets "the free-tier meter falla" once a day until it is fixed.
 6. **The flood breaker (owner or Mimbre; canarito-deploy cannot).** AWS does not say whether a call to a URL
-   whose function is set to 0 counts in `Throttles` or in `UrlRequestCount`. While the relay is at 0 no alert
-   reaches any phone, so do it in a quiet minute (no quake in the news) and keep it to one minute. First read
-   the stack's value, to put back exactly that: `aws lambda get-function-concurrency --function-name
-   canarito-relay`. Set the relay to 0 with `aws lambda put-function-concurrency --function-name
-   canarito-relay --reserved-concurrent-executions 0`, call `$RELAY_URL` a few times, set it back to the value
-   read, then read both metrics for that minute (`aws cloudwatch get-metric-statistics --namespace AWS/Lambda
-   --metric-name Throttles` and `--metric-name UrlRequestCount`, dimension `FunctionName=canarito-relay`,
-   period 60). If neither counted, the breaker cannot reopen by itself; tell Mimbre.
+   whose function is set to 0 counts in `Throttles` or in `UrlRequestCount`. While canarito-relay is at 0, no
+   phone can join and no test push goes out (alerts still go through canarito-push), so pick a quiet minute and
+   keep it to one minute.
+   - Read the stack's value first, to put back exactly that: `aws lambda get-function-concurrency
+     --function-name canarito-relay`.
+   - Close it: `aws lambda put-function-concurrency --function-name canarito-relay
+     --reserved-concurrent-executions 0`, then call `$RELAY_URL` a few times.
+   - Put it back: the same command with the value read. If the read printed nothing there was no reservation,
+     and `aws lambda delete-function-concurrency --function-name canarito-relay` restores that.
+   - Read both metrics for that minute: `aws cloudwatch get-metric-statistics --namespace AWS/Lambda
+     --metric-name Throttles` and `--metric-name UrlRequestCount`, dimension `FunctionName=canarito-relay`,
+     period 60.
+
+   If neither counted, the breaker cannot reopen by itself; tell Mimbre.
 
 ## 5. relay/deploy/ is now for people who run their own relay
 

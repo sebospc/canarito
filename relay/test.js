@@ -15,7 +15,7 @@ const SECRETS = {
 const NOW = 1_791_650_000_000;
 const TOKEN = "cd".repeat(32);
 
-async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStreams } = {}) {
+async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStreams, allowDirect = false } = {}) {
   const received = [];
   const secrets = { ...SECRETS };
   const server = http2.createServer(maxConcurrentStreams ? { settings: { maxConcurrentStreams } } : {});
@@ -33,7 +33,7 @@ async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStream
   const origin = `http://127.0.0.1:${server.address().port}`;
   let clock = NOW;
   const relay = createRelay({
-    readSecret: async () => secrets, origins: { production: origin, sandbox: origin }, now: () => clock,
+    readSecret: async () => secrets, origins: { production: origin, sandbox: origin }, now: () => clock, allowDirect,
   });
   const call = (path, body, headers = {}) => relay({
     rawPath: path, requestContext: { http: { method: "POST" } }, headers,
@@ -50,7 +50,9 @@ async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStream
       "X-Canarito-Signature": tamper ? "0".repeat(64) : signature,
     });
   };
-  return { call, register, handleFor, signedPush, received, secrets, setClock: (ms) => { clock = ms; }, close: () => server.close() };
+  // A direct invoke (canarito-push): the event is the push body plus server_id, with no HTTP envelope.
+  const direct = (event) => relay(event).then((res) => ({ ...res, json: JSON.parse(res.body) }));
+  return { call, direct, register, handleFor, signedPush, received, secrets, setClock: (ms) => { clock = ms; }, close: () => server.close() };
 }
 
 const ALERT = { id: "evt1", receptor: "sebastian", lang: "es", title: "Alerta de sismo",
@@ -345,4 +347,51 @@ test("a secret without master fails loud with 502", async () => {
   const relay = createRelay({ readSecret: async () => ({ keyId: "x" }), now: () => NOW });
   const res = await relay({ rawPath: "/v1/servers", requestContext: { http: { method: "POST" } }, headers: {}, body: "" });
   assert.strictEqual(res.statusCode, 502);
+});
+
+test("a direct invoke pushes with no key, and handles stay bound to their server", async () => {
+  const world = await setup(undefined, { allowDirect: true });
+  const server = await world.register();
+  const other = await world.register();
+  const handle = await world.handleFor(server.server_id);
+  const res = await world.direct({ server_id: server.server_id, handles: [handle], alert: LOCALIZED });
+  assert.strictEqual(res.statusCode, 200);
+  assert.deepStrictEqual(res.json.results, [{ status: "sent" }]);
+  assert.strictEqual(world.received.length, 1);
+  const wake = await world.direct({ server_id: server.server_id, handles: [handle], wake: true });
+  assert.deepStrictEqual(wake.json.results, [{ status: "sent" }]);
+  const elsewhere = await world.direct({ server_id: other.server_id, handles: [handle], alert: LOCALIZED });
+  assert.deepStrictEqual(elsewhere.json.results, [{ status: "rejected" }]);
+  assert.strictEqual((await world.direct({ server_id: "nope", handles: [handle], alert: LOCALIZED })).statusCode, 400);
+  assert.strictEqual((await world.direct({ server_id: server.server_id, handles: [], alert: LOCALIZED })).statusCode, 400);
+  assert.strictEqual(world.received.length, 2, "only the two good ones reached APNs");
+  world.close();
+});
+
+test("an HTTP request whose body imitates the direct event still needs the server's key", async () => {
+  const world = await setup();
+  const server = await world.register();
+  const handle = await world.handleFor(server.server_id);
+  const imitation = { server_id: server.server_id, handles: [handle], alert: LOCALIZED };
+  for (const path of ["/v1/push", "/", ""]) {
+    const res = await world.call(path, imitation);
+    assert.ok([400, 401].includes(res.statusCode), `${path}: ${res.statusCode}`);
+  }
+  assert.strictEqual((await world.call("/v1/push", imitation, { "X-Canarito-Server": server.server_id })).json.error, "bad_signature");
+  assert.strictEqual(world.received.length, 0, "nothing reached APNs");
+  world.close();
+});
+
+test("the direct event is refused unless DIRECT_INVOKE=1 (the public relay never takes it)", async () => {
+  const world = await setup();
+  const server = await world.register();
+  const handle = await world.handleFor(server.server_id);
+  const res = await world.direct({ server_id: server.server_id, handles: [handle], alert: LOCALIZED });
+  assert.strictEqual(res.statusCode, 400);
+  assert.strictEqual(world.received.length, 0, "nothing reached APNs");
+  world.close();
+  const { handler } = require("./handler");
+  delete process.env.DIRECT_INVOKE;
+  assert.strictEqual((await handler({ server_id: server.server_id, handles: [handle], alert: LOCALIZED })).statusCode, 400,
+    "the exported handler, with no env, refuses before reading any secret");
 });

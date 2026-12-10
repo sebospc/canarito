@@ -1634,7 +1634,7 @@ class FakeAws:
     """lambda_app.Aws: remembers the async invokes, answers the Free Tier API from a script."""
 
     def __init__(self):
-        self.invoked, self.failures = [], []
+        self.invoked, self.failures, self.push_answers = [], [], []
         self.free_tier_rows = [{"service": "AWS Lambda", "usageType": "Global-Request", "forecastedUsageAmount": 300_000,
                                 "limit": 1_000_000},
                                {"service": "AWS Lambda", "usageType": "Global-Lambda-GB-Second",
@@ -1649,6 +1649,17 @@ class FakeAws:
     def free_tier(self):
         self.free_tier_calls += 1
         return self.free_tier_rows
+
+    def invoke(self, function, payload):
+        """A synchronous invoke of the push function: answers as relay/handler.js does, or as scripted
+        (an exception, or a status per handle)."""
+        self.invoked.append((function, payload))
+        answer = self.push_answers.pop(0) if self.push_answers else "sent"
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, tuple):  # (FunctionError, payload) as the Lambda API gives them
+            return answer
+        return None, {"statusCode": 200, "body": json.dumps({"results": [{"status": answer}] * len(payload["handles"])})}
 
 
 class LambdaAppTest(unittest.TestCase):
@@ -1897,6 +1908,82 @@ class LambdaAppTest(unittest.TestCase):
         self.assertIn("Servidor compartido: el relé no entrega (relay answered 429 rate_limited).", self.notices)
         self.assertTrue(any("1 teléfonos no recibieron la alerta" in text for text in self.notices))  # after 3 minutes
         self.assertIsNotNone(self.table.get("NOTICE", "relay"))
+
+    def with_push_function(self):
+        pusher = self.lambda_app.InvokeRelay(self.aws, "canarito-push", "b2" * 16)
+        self.app.server.fanout.relay_loader = lambda: pusher
+
+    def test_with_a_push_function_alerts_and_wakes_go_by_direct_invoke_and_the_test_push_by_the_url(self):
+        self.with_push_function()
+        key = self.join("h-rio")[1]["device_key"]
+        record, alert = self.alert_record()
+        self.assertEqual(self.app.handle({"Records": [record]}), {"phones": 1})
+        ((function, payload),) = self.aws.invoked
+        self.assertEqual((function, payload["server_id"], payload["handles"], payload["critical"]),
+                         ("canarito-push", "b2" * 16, ["h-rio"], False))
+        self.assertEqual(payload["alert"]["loc_key"], "ALERT_BE_AWARE_M")
+        self.table.put({"pk": "WAKE", "sk": "-", "woken_until": int(self.now) - 2 * 86400})
+        self.app.wake()
+        self.assertEqual(self.aws.invoked[-1][1], {"server_id": "b2" * 16, "handles": ["h-rio"], "wake": True})
+        self.assertEqual(self.relay.pushes, [], "the public relay URL was not used for alerts or wakes")
+        self.assertEqual(self.url("POST", "/v1/test", key=key)[0], 204)
+        self.assertEqual(len(self.relay.pushes), 1, "the test push goes through the URL")
+
+    def test_a_dead_handle_answered_by_the_push_function_is_forgotten(self):
+        self.with_push_function()
+        self.join("h-rio")
+        self.aws.push_answers = ["gone"]
+        self.app.handle({"Records": [self.alert_record()[0]]})
+        self.assertEqual(self.app.server.devices.count(), 0)
+
+    def push_function_failing(self, answer):
+        """Every invoke fails with `answer` for the alert's 3 minutes: told, retried, then raised."""
+        self.with_push_function()
+        self.join("h-rio")
+        self.aws.push_answers = [answer] * 100
+        record, alert = self.alert_record()
+        self.now = alert["origin"] + 1
+        with self.assertRaises(RuntimeError) as raised:
+            self.app.handle({"Records": [record]})
+        self.assertIn("1 phones not reached", str(raised.exception))
+        self.assertGreater(len(self.aws.invoked), 3, "retried inside the alert's 3 minutes first")
+        self.assertTrue(any("1 teléfonos no recibieron la alerta" in text for text in self.notices))
+        self.assertIsNotNone(self.table.get("NOTICE", "failed:the fan-out"))
+        self.assertEqual(self.app.server.devices.count(), 1, "a failure is not a dead phone")
+        return alert
+
+    def test_a_throttled_push_function_is_told_and_then_raised(self):
+        throttled = type("TooManyRequestsException", (Exception,), {})
+        self.push_function_failing(throttled("Rate exceeded"))
+        self.assertIn("Servidor compartido: el relé no entrega (push function not reached (TooManyRequestsException)).",
+                      self.notices)
+
+    def test_a_push_function_that_crashes_is_told_and_then_raised(self):
+        alert = self.push_function_failing(("Unhandled", {"errorMessage": "x"}))
+        self.assertIn("Servidor compartido: el relé no entrega (push function failed (Unhandled)).", self.notices)
+        self.aws.push_answers = []  # it works again: the next alert goes out and the notices close
+        self.app.handle({"Records": [self.alert_record(id="next", origin=alert["origin"] + 7200)[0]]})
+        self.assertIn("Servidor compartido: el relé entrega otra vez.", self.notices)
+        self.assertEqual(self.notices[-1], "Servidor compartido: funciona otra vez.")
+
+    def test_a_throttle_then_answers_that_still_fail_is_raised_too(self):
+        throttled = type("TooManyRequestsException", (Exception,), {})
+        alert = self.push_function_failing(throttled("Rate exceeded"))  # raised once all calls are throttled
+        self.aws.push_answers = [throttled("Rate exceeded")] + ["failed"] * 100  # later calls run, APNs fails
+        self.aws.invoked.clear()
+        self.now = alert["origin"] + 7201
+        with self.assertRaises(RuntimeError):
+            self.app.handle({"Records": [self.alert_record(id="next", origin=alert["origin"] + 7200)[0]]})
+        self.assertGreater(len(self.aws.invoked), 3)
+
+    def test_a_relay_refusal_through_the_push_function_is_told_but_not_raised(self):
+        self.with_push_function()
+        self.join("h-rio")
+        self.aws.push_answers = [(None, {"statusCode": 429, "body": '{"error":"rate_limited"}'})] * 100
+        record, alert = self.alert_record()
+        self.now = alert["origin"] + 1
+        self.app.handle({"Records": [record]})
+        self.assertIn("Servidor compartido: el relé no entrega (push function answered 429 rate_limited).", self.notices)
 
     def test_an_unknown_event_is_an_error_and_is_not_printed(self):
         output = io.StringIO()

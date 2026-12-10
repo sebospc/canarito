@@ -6,7 +6,9 @@ One zip, two functions (Mimbre's stack): `canarito-server` has the function URL 
 invokes anything.
 
 - Function URL event: the routes of shared.Api, the same paths and answers as docs/app-contract.md.
-- DynamoDB stream event: each new ALERT row to Fanout.on_alert. The Decider's state is the DECIDER row, written
+- DynamoDB stream event: each new ALERT row to Fanout.on_alert. With PUSH_FUNCTION set (canarito-jobs), the
+  fan-out and the daily wake reach the relay by a direct invoke of that private function, not through the public
+  relay URL, which a flood breaker may close; the test push of canarito-server still uses the URL. The Decider's state is the DECIDER row, written
   back with a version check; retries run inside the invocation while the alert is under 3 minutes old. A fan-out
   that fails raises, so the stream tries the batch again (twice, then drops it after 300 s: the stack's setting).
 - {"job": "tick"} from EventBridge Scheduler, every minute: the jobs of design section 3c, in that order, each
@@ -80,6 +82,12 @@ class Aws:
     def invoke_async(self, function, payload):
         self.functions_client.invoke(FunctionName=function, InvocationType="Event", Payload=json.dumps(payload).encode())
 
+    def invoke(self, function, payload):
+        """(FunctionError or None, the function's answer) of a synchronous invoke."""
+        answer = self.functions_client.invoke(FunctionName=function, InvocationType="RequestResponse",
+                                              Payload=json.dumps(payload).encode())
+        return answer.get("FunctionError"), json.loads(answer["Payload"].read() or b"null")
+
     def parameter(self, name):
         """An SSM SecureString, decrypted. Read once per cold start."""
         return self.boto3.client("ssm").get_parameter(Name=name, WithDecryption=True)["Parameter"]["Value"]
@@ -95,6 +103,50 @@ class Aws:
                 return rows
 
 
+class InvokeRelay:
+    """appserver.RelayClient's push and wake, by a direct invoke of the private push function (canarito-push, the
+    relay's own code with no URL). IAM, not the server key, decides who may call it; the relay still checks that
+    each handle belongs to this server id. Every failure is a RelayError, so the fan-out tells it and retries."""
+
+    def __init__(self, aws, function, server_id):
+        self.aws, self.function, self.server_id = aws, function, server_id
+        # A call for the current alert was throttled by Lambda or crashed in the function. Sticky: up to 30
+        # batches run at once, so a later call that went fine must not clear it. TableFanout resets it per alert;
+        # no alarm watches canarito-push, so it raises when phones are still unreached after the retries.
+        self.hard_failure = False
+
+    def push(self, handles, alert, critical=False):
+        return self._results(handles, {"handles": handles, "alert": alert, "critical": critical})
+
+    def wake(self, handles):
+        return self._results(handles, {"handles": handles, "wake": True})
+
+    def _results(self, handles, body):
+        try:
+            error, answer = self.aws.invoke(self.function, {"server_id": self.server_id, **body})
+        except Exception as failure:  # noqa: BLE001 - boto3's throttling and network errors have no common class here
+            code = getattr(failure, "response", {}).get("Error", {}).get("Code", "")
+            if "TooManyRequestsException" in (type(failure).__name__, code):
+                self.hard_failure = True
+            raise appserver.RelayError(f"push function not reached ({type(failure).__name__})") from failure
+        if error or not isinstance(answer, dict):
+            if error:
+                self.hard_failure = True
+            raise appserver.RelayError(f"push function failed ({error or 'no answer'})")
+        try:
+            parsed = json.loads(answer.get("body") or "{}")
+        except ValueError:
+            parsed = {}
+        if answer.get("statusCode") != 200:
+            code = parsed.get("error", "") if isinstance(parsed, dict) else ""
+            raise appserver.RelayError(f"push function answered {answer.get('statusCode')} {code}".strip(),
+                                       answer.get("statusCode"), code)
+        results = parsed.get("results") if isinstance(parsed, dict) else None
+        if not isinstance(results, list) or len(results) != len(handles):
+            raise appserver.RelayError("the push function answered something else than one result per phone")
+        return results
+
+
 class TableFanout(shared.Fanout):
     """shared.Fanout with the Decider's memory in the DECIDER row. Judge, then write back with the version as a
     condition; a lost race reads again and judges again, so two revisions at once still tell each place once, at
@@ -103,6 +155,19 @@ class TableFanout(shared.Fanout):
     def __init__(self, table, *arguments, **options):
         super().__init__(*arguments, **options)
         self.table = table
+        self.unreached = 0  # phones of this invocation's alerts that the push function never took
+
+    def on_alert(self, alert, received):
+        relay = self.relay_loader()
+        if hasattr(relay, "hard_failure"):
+            relay.hard_failure = False
+        return super().on_alert(alert, received)
+
+    def retry_until_stale(self, pending, alert):
+        left = super().retry_until_stale(pending, alert)
+        if left and getattr(self.relay_loader(), "hard_failure", False):
+            self.unreached += left
+        return left
 
     def judge(self, alert, received):
         for _ in range(DECIDER_TRIES):
@@ -124,7 +189,7 @@ class App:
 
     def __init__(self, table, aws, relay_loader, send_notice, listener, own_function, admin_link="", language="es",
                  max_devices=shared.DEFAULT_MAX_DEVICES, meter=True, handover_s=HANDOVER_S, breakers=None,
-                 breaker_prefix=None, clock=time.time,
+                 breaker_prefix=None, push_loader=None, clock=time.time,
                  sleep=time.sleep, canary=shared.canary_login, world_events=None, home=None):
         self.table, self.aws, self.clock = table, aws, clock
         self.listener, self.own_function = listener, own_function
@@ -143,7 +208,8 @@ class App:
         server = shared.Server(self.home, None, None, relay_loader, send_notice, language, max_devices, clock, sleep,
                                retry=lambda work: work(), canary=canary, world_events=world_events,
                                devices=aws_store.Devices(table, max_devices, clock), cells=aws_store.Cells(table, clock))
-        server.fanout = TableFanout(table, server.devices, relay_loader, server.notices, clock, sleep,
+        # Alerts and wakes: the private push function when there is one; the test push keeps relay_loader.
+        server.fanout = TableFanout(table, server.devices, push_loader or relay_loader, server.notices, clock, sleep,
                                     retry=lambda work: work())
         self.server, self.api = server, shared.Api(server, clock)
         self.notices_loaded = set()
@@ -232,6 +298,7 @@ class App:
         wrote down is not told twice on that retry."""
         self.load(self.clock())
         sent = 0
+        self.server.fanout.unreached = 0
         try:
             for record in records:
                 image = (record.get("dynamodb") or {}).get("NewImage") or {}
@@ -240,6 +307,10 @@ class App:
                 alert = json.loads(image["alert"]["S"])
                 if alert.get("kind") == "earthquake" and alert.get("mode") == "live":
                     sent += sum(self.server.fanout.on_alert(alert, float(image["received"]["N"])).values())
+            if self.server.fanout.unreached:
+                # Every group of every alert got its retries first; then the Lambda error is the alarm.
+                raise RuntimeError(f"the push function was throttled or failed until the alerts were 3 minutes "
+                                   f"old: {self.server.fanout.unreached} phones not reached")
             self.server.notices.clear("failed:the fan-out", "failed")
         except Exception as failure:
             self.server.notices.problem("failed:the fan-out", "failed", what="the fan-out",
@@ -390,13 +461,14 @@ class App:
 
 def from_environment(environ=os.environ):
     """The App the deployed function runs, from its environment (names are the stack's parameters): TABLE,
-    LISTENER_FUNCTION (canarito-jobs only), RELAY_URL, RELAY_SERVER_ID, LANGUAGE, MAX_DEVICES, METER (on | off),
+    LISTENER_FUNCTION and PUSH_FUNCTION (canarito-jobs only), RELAY_URL, RELAY_SERVER_ID, LANGUAGE, MAX_DEVICES, METER (on | off),
     HANDOVER_S, BREAKER_ALARMS ("name=server,name=relay"), BREAKER_PREFIX, and the names of two SSM SecureStrings,
     ADMIN_LINK_PARAMETER and RELAY_KEY_PARAMETER, read once per cold start."""
     aws = Aws()
     admin_link = aws.parameter(environ.get("ADMIN_LINK_PARAMETER", "/canarito/admin-link"))
     relay = appserver.RelayClient(environ["RELAY_URL"], environ["RELAY_SERVER_ID"],
                                   aws.parameter(environ.get("RELAY_KEY_PARAMETER", "/canarito/relay-server-key")))
+    pusher = InvokeRelay(aws, environ["PUSH_FUNCTION"], environ["RELAY_SERVER_ID"]) if environ.get("PUSH_FUNCTION") else None
     return App(aws_store.DynamoTable(environ.get("TABLE", aws_store.TABLE)), aws, lambda: relay,
                lambda text, priority: post_notice(admin_link, None, text, priority),
                listener=environ.get("LISTENER_FUNCTION", ""), own_function=environ["AWS_LAMBDA_FUNCTION_NAME"],
@@ -404,6 +476,7 @@ def from_environment(environ=os.environ):
                breakers=dict(pair.split("=", 1) for pair in environ["BREAKER_ALARMS"].split(",") if "=" in pair)
                if environ.get("BREAKER_ALARMS") else None,
                breaker_prefix=environ.get("BREAKER_PREFIX") or None,
+               push_loader=(lambda: pusher) if pusher else None,
                language=environ.get("LANGUAGE", "es"),
                max_devices=int(environ.get("MAX_DEVICES", shared.DEFAULT_MAX_DEVICES)),
                meter=environ.get("METER", "on") != "off", handover_s=int(environ.get("HANDOVER_S", HANDOVER_S)))
