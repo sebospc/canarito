@@ -17,9 +17,10 @@ Parameters:
     Type: Number
     Default: 5
     Description: >
-      Reserved concurrency, the hard ceiling on parallel pushes. 0 = none. Lambda needs 10
-      unreserved executions left in the account, so on an account with the default limit of 10
-      deploy with 0 and set it after a quota increase.
+      Reserved concurrency, the hard ceiling on parallel pushes. 0 = none. Lambda keeps 100
+      unreserved executions in the account, so it can reserve at most the account limit minus 100.
+      The default limit is 1,000, but a new account may get a lower one: at 100 or less deploy
+      with 0 and set it after a quota increase (RUNBOOK.md step 2).
   MonthlyBudgetUsd:
     Type: Number
     Default: 5

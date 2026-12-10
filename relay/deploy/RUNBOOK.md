@@ -26,9 +26,12 @@ Set once: `export AWS_REGION=us-east-1`. Use a profile that is not the live host
          --capabilities CAPABILITY_NAMED_IAM \
          --parameter-overrides MaxConcurrency=0
 
-   `MaxConcurrency=0` means no reservation. Lambda needs 10 unreserved executions left in the
-   account, so an account with the default limit of 10 cannot reserve any. Once the limit is
-   raised (AWS Support case), redeploy with `MaxConcurrency=5`.
+   `MaxConcurrency=0` means no reservation. Lambda keeps 100 unreserved executions in the account,
+   so it can reserve at most the account limit minus 100. The default limit is 1,000, but new
+   accounts may get a lower one that AWS raises with use, and the number is not published. Read
+   it with `aws lambda get-account-settings` (`AccountLimit.ConcurrentExecutions`). Above 100,
+   redeploy with `MaxConcurrency=5`; at 100 or less no function can reserve any, so ask for an
+   increase (Service Quotas, Lambda, "Concurrent executions") and redeploy after.
 
 3. Real code (`handler.js` and `node_modules` if any at the zip root, built from `relay/`):
 
@@ -86,7 +89,7 @@ minutes, no redeploy.
      | aws secretsmanager put-secret-value --secret-id canarito/apns --secret-string file:///dev/stdin
 
 A bulk server sends many pushes at once (30 for 30,000 phones), so `MaxConcurrency` must be at least
-40 before it is used, or pushes queue behind the cap and arrive late. Raise the function `Timeout`
+40 before it is used (an account limit of at least 140, see step 2), or pushes queue behind the cap and arrive late. Raise the function `Timeout`
 (10 s in template.yaml) to 30 s at the same time: one send may wait 8 s, 1,000 sends queue behind
 APNs' stream limit, and a Lambda killed at its timeout returns 5xx for the whole batch, so the server
 retries phones that were already sent (the app drops the repeated `id`, but it is still a second
