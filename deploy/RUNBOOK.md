@@ -32,6 +32,13 @@ The flood breakers close only public doors:
 
 While either is in ALARM, `/v1/status` reads "alerts may not arrive" and the admin link says which URL is closed.
 
+The stack sets `MAX_DEVICES=5000` on canarito-server and canarito-jobs (the code's default is 50,000), so the
+requests stay inside the free tier. Phone 5,001 gets `503 full` from `/v1/register` (docs/app-contract.md) and
+can still pair with a server of its own. Raising the cap is a change to Mimbre's stack, not to this code.
+
+Profile `canarito-deploy` cannot read the stack. The two function URLs are its outputs `ServerUrl` and `RelayUrl`:
+ask Mimbre for them. They are written `$SERVER_URL` and `$RELAY_URL` below, with no trailing slash.
+
 ## 1. Build (brain, this PC)
 
     python3 deploy/build.py <commit>
@@ -42,25 +49,51 @@ Lambda shows), size, path, and `smoke: ok`. The same commit always gives the sam
 doubt, and compare the hex with the sha256 written on the landing note. A smoke that is not `ok` stops the
 deploy: the handler did not import with the network off and no AWS SDK, which is what a cold start does first.
 
-## 2. Upload (brain, profile canarito-deploy)
+The listener's zip comes from the Rust side, with the same commit checked out and no change in `client/`. It is a
+cargo release build, so it runs under a heavy slot:
+
+    python3 ~/Documents/agent-suite/tools/team/slots.py request heavy canarito-brain --minutes 15 \
+        --run "client/lambda-zip.sh"
+    client/lambda-zip.sh          # writes build/deploy/listener.zip, prints its sha256 and CodeSha256
+    python3 ~/Documents/agent-suite/tools/team/slots.py free heavy canarito-brain
+
+## 2. Order and upload (brain, profile canarito-deploy)
+
+The first deploy goes in this order. Mimbre runs the two stack deploys; the brain uploads; the owner sets the
+secrets.
+
+1. **Stack deploy 1 (Mimbre).** `RelayServerId` empty and `ScheduleEnabled=false`: the stack's condition
+   `TickOn` keeps the minute tick off, so no listener starts and no job runs before the server has its relay id.
+2. **relay.zip to canarito-relay and canarito-push (brain).** The relay first: 3b needs it, and a server that
+   sends alert keys needs a relay that knows them (docs/app-contract.md 4b).
+3. **3a, 3b, 3c (owner).** The `server_id` from 3b goes to Mimbre.
+4. **server.zip to canarito-server and canarito-jobs, listener.zip to canarito-listener (brain).** Before the
+   tick is on, so its first run already has this code and nothing fails on placeholder code.
+5. **Stack deploy 2 (Mimbre).** `RelayServerId` set to that id (the functions' `RELAY_SERVER_ID`) and
+   `ScheduleEnabled=true`. The new environment starts fresh containers. If this deploy also changes a
+   function's code in the template, upload step 4 again right after it and check that it took.
+6. **Section 4, the checks.**
+
+A later deploy of new code is only steps 2 and 4, the relay first.
 
     export AWS_PROFILE=canarito-deploy AWS_REGION=us-east-1
-
-The relay first: a server that sends alert keys needs a relay that knows them (docs/app-contract.md 4b).
 
     for function in canarito-relay canarito-push; do
       aws lambda update-function-code --function-name "$function" \
         --zip-file fileb://build/deploy/relay.zip --query CodeSha256 --output text
     done
+
     for function in canarito-server canarito-jobs; do
       aws lambda update-function-code --function-name "$function" \
         --zip-file fileb://build/deploy/server.zip --query CodeSha256 --output text
     done
+    aws lambda update-function-code --function-name canarito-listener \
+      --zip-file fileb://build/deploy/listener.zip --query CodeSha256 --output text
 
-Each answer must equal the `CodeSha256` that build.py printed for that zip. Then read it back once the update
-is done (`Successful`; `InProgress` means ask again in a few seconds):
+Each answer must equal the `CodeSha256` that build.py or lambda-zip.sh printed for that zip. Then read it back
+once the update is done (`Successful`; `InProgress` means ask again in a few seconds):
 
-    for function in canarito-relay canarito-push canarito-server canarito-jobs; do
+    for function in canarito-relay canarito-push canarito-server canarito-jobs canarito-listener; do
       aws lambda get-function --function-name "$function" \
         --query 'Configuration.[FunctionName,LastUpdateStatus,CodeSha256]' --output text
     done
@@ -103,7 +136,7 @@ here and never rotated with the key (relay/deploy/RUNBOOK.md, "Rotate the key", 
 ### 3b. The shared server's id and key at the relay
 
 After 3a and the relay's code are in, the relay hands out a server id and key (docs/app-contract.md 5,
-`POST /v1/servers`). `RELAY_URL` is the relay's function URL with no trailing slash.
+`POST /v1/servers`).
 
     answer=$(curl -sf -X POST "$RELAY_URL/v1/servers" -H 'Content-Type: application/json' -d '{}')
     echo "$answer" | jq -j .server_key \
@@ -113,8 +146,8 @@ After 3a and the relay's code are in, the relay hands out a server id and key (d
     unset answer
 
 - `/canarito/relay-server-key`: 64 lowercase hex characters, no newline (`jq -j`).
-- The `server_id` goes to Mimbre for the stack's `RELAY_SERVER_ID` parameter, with the relay URL as
-  `RELAY_URL`, and into the relay's bulk list (the shared server sends up to 1,000 handles per push):
+- The `server_id` goes to Mimbre for the stack parameter `RelayServerId` (stack deploy 2, step 5 in section 2), and
+  into the relay's bulk list (the shared server sends up to 1,000 handles per push):
 
       aws secretsmanager get-secret-value --secret-id canarito/apns --query SecretString --output text \
           --profile $OWNER --region us-east-1 \
@@ -142,7 +175,7 @@ The link is shown once so the owner can subscribe to it in the ntfy app:
    minute is the tick. Its jobs print nothing; their failures go to the admin link as "Servidor compartido: …
    falla". Until the first listener run logs in, the admin link says the alert channel is down, then that it
    is back.
-2. **The server's routes (brain).** With `SERVER_URL` the server's function URL: `curl -s -X POST
+2. **The server's routes (brain).** `curl -s -X POST
    "$SERVER_URL/v1/register" -d '{"handle":"deploy-check","lat":4.71,"lon":-74.07}'` gives a `device_key`;
    `curl -s "$SERVER_URL/v1/status" -H "Authorization: Bearer <key>"` gives the status; `curl -s -X DELETE
    "$SERVER_URL/v1/device" -H "Authorization: Bearer <key>"` removes it (204). If a wake comes before the
@@ -180,3 +213,18 @@ only for someone hosting a relay of their own, and do not apply here: "First dep
 `MaxConcurrency` and `Timeout` advice, and "Budget off switch". Here, Mimbre's stack fixes concurrency, timeout,
 alarms and budgets, and section 2 above is the upload. Still true for both: the secret's format (its step 1,
 and 3a above), "Rotate the key" and the `bulk` list command.
+
+## 6. The AWS actions each function's code calls
+
+Checked against the code at the commit of this runbook, so a stack's roles can be compared with it. CloudWatch
+Logs writes come on top, as for any Lambda, and `kms:Decrypt` if the SSM parameters or the secret use a customer
+key (none with the default `aws/ssm` and `aws/secretsmanager` keys). Table `canarito-server`, index `by_pos`.
+
+| Function | Actions | Where |
+|---|---|---|
+| canarito-server | `dynamodb:GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query` on the table; `ssm:GetParameter` on `/canarito/admin-link` and `/canarito/relay-server-key` | aws_store.py `DynamoTable`; lambda_app.py `Aws.parameter`, `from_environment` |
+| canarito-jobs | the same, plus `dynamodb:Query` and `dynamodb:Scan` on `by_pos`; the stream read on the table (`DescribeStream`, `GetRecords`, `GetShardIterator`, `ListStreams`); `lambda:InvokeFunction` on canarito-listener, canarito-jobs itself (the canary) and canarito-push; `freetier:GetFreeTierUsage` | aws_store.py `by_pos`, `all_devices`; lambda_app.py `Aws.invoke_async`, `Aws.invoke`, `Aws.free_tier` |
+| canarito-listener | `dynamodb:PutItem`, `DeleteItem`, `Query` on the table | client/src/dynamo.rs |
+| canarito-relay, canarito-push | `secretsmanager:GetSecretValue` on `canarito/apns` | relay/handler.js |
+
+canarito-server reads no index: the fan-out and the wakes, which read `by_pos`, run only in canarito-jobs.
