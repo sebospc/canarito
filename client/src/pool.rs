@@ -331,17 +331,17 @@ fn known_identities(home: &Path) -> (Vec<String>, u64) {
     (numbers.into_iter().map(|number| format!("id{number}")).collect(), highest)
 }
 
-/// Runs until `stop_at`, or for ever without one; then retires every login and waits for its "closed"
-/// line until `exit_at`.
+/// Runs until `stop_at` or `stop_now` (the Lambda lost its lease), or for ever without either; then retires every
+/// login and waits for its "closed" line until `exit_at`.
 pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, home: &Path, evidence: Arc<Evidence>,
-                  stop_at: Option<Instant>, exit_at: Option<Instant>) {
+                  stop_at: Option<Instant>, exit_at: Option<Instant>, stop_now: Arc<AtomicBool>) {
     let (identities, highest) = known_identities(home);
     let mut pool = Pool::new(per_identity, defrag_hour, identities, highest);
     let mut cells = CellsFile::new(cells_path);
     let (events, inbox) = channel();
     let mut stops: BTreeMap<String, Arc<AtomicBool>> = BTreeMap::new();
     log(&format!("following {}, {per_identity} cells a login", cells.path.display()));
-    while stop_at.is_none_or(|stop_at| Instant::now() < stop_at) {
+    while stop_at.is_none_or(|stop_at| Instant::now() < stop_at) && !stop_now.load(Ordering::Relaxed) {
         let mut actions = Vec::new();
         match cells.changed() {
             Some(Ok(desired)) => {

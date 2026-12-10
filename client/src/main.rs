@@ -11,13 +11,18 @@
 //! and Chromium's GCM client. Its licence: docs/licenses/quake-alert-listener.txt
 
 mod alert;
+mod dynamo;
+mod lambda;
 mod listener;
 mod mcs;
 mod pool;
 mod proto;
 mod s2;
+mod sigv4;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lambda_tests;
 
 use base64::Engine;
 use listener::{log, save_private, Evidence, Listener, Place};
@@ -37,7 +42,7 @@ const WIDE_TOPICS: usize = 50;
 const SHARED_TOPICS_PER_IDENTITY: usize = 50;
 /// ponytail: a fixed UTC hour, 4 am in Colombia where the first phones are; pick it from the push
 /// counts per hour once phones spread over many time zones.
-const DEFRAG_HOUR_UTC: u64 = 9;
+pub(crate) const DEFRAG_HOUR_UTC: u64 = 9;
 /// `--max-run`: the logins are told to stop this long before the end. A login in the middle of a connect
 /// needs up to 15 s for TCP and 15 s for TLS (mcs.rs CONNECT_TIMEOUT) before it sees the stop.
 const STOP_BEFORE_END: Duration = Duration::from_secs(35);
@@ -156,7 +161,8 @@ fn listen(options: ListenOptions) -> Result<(), String> {
     let evidence = Arc::new(Evidence::new(home.join("evidence.jsonl")).map_err(|error| error.to_string())?);
     if let Some(cells) = options.cells {
         pool::run_shared(cells, options.topics_per_identity.unwrap_or(SHARED_TOPICS_PER_IDENTITY),
-                         options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence, stop_at, exit_at);
+                         options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence, stop_at, exit_at,
+                         Arc::new(AtomicBool::new(false)));
         return Ok(());
     }
     let stop = Arc::new(AtomicBool::new(false));
@@ -218,6 +224,10 @@ fn decode(path: &str) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    // As the Lambda's bootstrap: Lambda runs it with no arguments and the Runtime API in the environment.
+    if std::env::args().len() == 1 && std::env::var_os("AWS_LAMBDA_RUNTIME_API").is_some() {
+        return lambda::run();
+    }
     let outcome = expand_arguments(std::env::args().skip(1)).and_then(|arguments| match arguments.split_first() {
         Some((command, rest)) if command == "listen" => listen(listen_options(rest)?),
         Some((command, [file])) if command == "decode" => decode(file),

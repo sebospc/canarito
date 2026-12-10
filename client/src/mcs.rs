@@ -72,43 +72,73 @@ fn tls_config() -> Arc<ClientConfig> {
 type Tls = StreamOwned<ClientConnection, TcpStream>;
 
 fn open_tls(host: &str, port: u16) -> Result<Tls> {
-    let mut last_error: Failure = failure(format!("{host} has no address"));
-    for address in (host, port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(socket) => {
-                socket.set_read_timeout(Some(CONNECT_TIMEOUT))?;
-                socket.set_write_timeout(Some(CONNECT_TIMEOUT))?;
-                let name = ServerName::try_from(host.to_string())?;
-                return Ok(StreamOwned::new(ClientConnection::new(tls_config(), name)?, socket));
-            }
-            Err(error) => last_error = error.into(),
-        }
-    }
-    Err(last_error)
+    let socket = open_plain(host, port)?;
+    socket.set_read_timeout(Some(CONNECT_TIMEOUT))?;
+    let name = ServerName::try_from(host.to_string())?;
+    Ok(StreamOwned::new(ClientConnection::new(tls_config(), name)?, socket))
 }
 
-/// POST over HTTPS and return the body of a 2xx answer. HTTP/1.0, so the answer is never chunked
-/// and ends when the server closes.
+/// POST over HTTPS and return the body of a 2xx answer.
 pub fn https_post(url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<Vec<u8>> {
-    let rest = url.strip_prefix("https://").ok_or_else(|| failure(format!("not an https link: {url}")))?;
+    if !url.starts_with("https://") {
+        return Err(failure(format!("not an https link: {url}")));
+    }
+    let answer = http("POST", url, headers, body, Some(CONNECT_TIMEOUT))?;
+    if !(200..300).contains(&answer.status) {
+        return Err(failure(format!("{} answered {}", answer.host, answer.status_line)));
+    }
+    Ok(answer.body)
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub status_line: String,
+    pub head: String,
+    pub body: Vec<u8>,
+    host: String,
+}
+
+impl Answer {
+    pub fn header(&self, wanted: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim().eq_ignore_ascii_case(wanted).then(|| value.trim())
+        })
+    }
+}
+
+/// One request over http:// (the Lambda Runtime API, a local DynamoDB) or https://. HTTP/1.0, so the answer
+/// is never chunked and ends when the server closes. `timeout` None waits for ever: the Runtime API's
+/// "next invocation" answers only when there is one.
+pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], timeout: Option<Duration>) -> Result<Answer> {
+    let (tls, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
+        (Some(rest), _) => (true, rest),
+        (None, Some(rest)) => (false, rest),
+        _ => return Err(failure(format!("not an http link: {url}"))),
+    };
     let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let (host, port) = match authority.rsplit_once(':') {
         Some((host, port)) => (host, port.parse()?),
-        None => (authority, 443),
+        None => (authority, if tls { 443 } else { 80 }),
     };
-    let mut stream = open_tls(host, port)?;
-    let mut request = format!("POST {} HTTP/1.0\r\nHost: {authority}\r\nContent-Length: {}\r\n",
+    let mut request = format!("{method} {} HTTP/1.0\r\nHost: {authority}\r\nContent-Length: {}\r\n",
                               if path.is_empty() { "/" } else { path }, body.len());
     for (name, value) in headers {
         request.push_str(&format!("{name}: {value}\r\n"));
     }
     request.push_str("\r\n");
-    stream.write_all(request.as_bytes())?;
-    stream.write_all(body)?;
-    stream.flush()?;
     let mut answer = Vec::new();
-    match stream.read_to_end(&mut answer) {
-        Ok(_) => {}
+    let read = if tls {
+        let mut stream = open_tls(host, port)?;
+        stream.sock.set_read_timeout(timeout)?;
+        send_and_read(&mut stream, &request, body, &mut answer)
+    } else {
+        let mut stream = open_plain(host, port)?;
+        stream.set_read_timeout(timeout)?;
+        send_and_read(&mut stream, &request, body, &mut answer)
+    };
+    match read {
+        Ok(()) => {}
         // Many servers close without a TLS close_notify; the length check below catches a cut answer.
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
         Err(error) => return Err(error.into()),
@@ -117,18 +147,39 @@ pub fn https_post(url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<Ve
         .ok_or_else(|| failure(format!("{host} answered without HTTP headers")))?;
     let head = String::from_utf8_lossy(&answer[..split]).into_owned();
     let content = answer.split_off(split + 4);
-    let status = head.split_whitespace().nth(1).unwrap_or("");
-    if !status.starts_with('2') {
-        return Err(failure(format!("{host} answered {}", head.lines().next().unwrap_or(""))));
+    let status_line = head.lines().next().unwrap_or("").to_string();
+    let status = status_line.split_whitespace().nth(1).and_then(|code| code.parse().ok())
+        .ok_or_else(|| failure(format!("{host} answered {status_line}")))?;
+    let answer = Answer { status, status_line, head, body: content, host: host.to_string() };
+    let declared = answer.header("content-length").and_then(|value| value.parse::<usize>().ok());
+    if declared.is_some_and(|length| answer.body.len() < length) {
+        return Err(failure(format!("{host} answer cut at {} of {} bytes", answer.body.len(), declared.unwrap())));
     }
-    let declared = head.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.trim().eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<usize>().ok())?
-    });
-    if declared.is_some_and(|length| content.len() < length) {
-        return Err(failure(format!("{host} answer cut at {} of {} bytes", content.len(), declared.unwrap())));
+    Ok(answer)
+}
+
+fn send_and_read(stream: &mut impl ReadWrite, request: &str, body: &[u8], answer: &mut Vec<u8>) -> io::Result<()> {
+    stream.write_all(request.as_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()?;
+    stream.read_to_end(answer).map(|_| ())
+}
+
+trait ReadWrite: Read + Write {}
+impl<T: Read + Write> ReadWrite for T {}
+
+fn open_plain(host: &str, port: u16) -> Result<TcpStream> {
+    let mut last_error: Failure = failure(format!("{host} has no address"));
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(socket) => {
+                socket.set_write_timeout(Some(CONNECT_TIMEOUT))?;
+                return Ok(socket);
+            }
+            Err(error) => last_error = error.into(),
+        }
     }
-    Ok(content)
+    Err(last_error)
 }
 
 // ---------------------------------------------------------------- identity (checkin)

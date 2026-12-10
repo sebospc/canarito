@@ -1,0 +1,366 @@
+//! The Lambda side: SigV4 against AWS's published test suite, the DynamoDB attribute form, the lease
+//! conditions, the sink's rules, the Runtime API, and a whole run on a table in memory.
+
+use crate::dynamo::{from_attributes, to_attributes, Condition, Item, Table};
+use crate::lambda::{invoke, live, next_invocation, utc_date, Invocation, LineReader, Sink, Write};
+use crate::mcs::{now, Result};
+use crate::sigv4::{amz_date, sign, Credentials};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::{Read, Write as _};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+// ---------------------------------------------------------------- SigV4, AWS's test suite
+// github.com/awslabs/aws-c-auth tests/aws-signing-test-suite/v4/<name>/header-signature.txt, 2015-08-30T12:36:00Z.
+
+fn example(token: Option<&str>) -> Credentials {
+    Credentials { access_key_id: "AKIDEXAMPLE".into(), secret_access_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY".into(),
+                  session_token: token.map(String::from) }
+}
+
+fn signature(method: &str, headers: &[(&str, &str)], body: &[u8], credentials: &Credentials) -> String {
+    let signed = sign(method, headers, body, credentials, "us-east-1", "service", "20150830T123600Z");
+    let authorization = &signed.last().unwrap().1;
+    authorization.rsplit("Signature=").next().unwrap().to_string()
+}
+
+#[test]
+fn sigv4_get_vanilla() {
+    assert_eq!(signature("GET", &[("Host", "example.amazonaws.com")], b"", &example(None)),
+               "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31");
+}
+
+#[test]
+fn sigv4_post_vanilla() {
+    assert_eq!(signature("POST", &[("Host", "example.amazonaws.com")], b"", &example(None)),
+               "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b");
+}
+
+#[test]
+fn sigv4_post_x_www_form_urlencoded() {
+    let body = b"Param1=value1";
+    let headers = [("Content-Type", "application/x-www-form-urlencoded"), ("Host", "example.amazonaws.com"),
+                   ("Content-Length", "13"),
+                   ("X-Amz-Content-Sha256", "9095672bbd1f56dfc5b65f3e153adc8731a4a654192329106275f4c7b24d0b6e")];
+    assert_eq!(signature("POST", &headers, body, &example(None)),
+               "d3875051da38690788ef43de4db0d8f280229d82040bfac253562e56c3f20e0b");
+}
+
+/// A Lambda role's credentials carry a session token, which is signed too.
+#[test]
+fn sigv4_post_sts_header_before() {
+    let token = "AQoDYXdzEPT//////////wEXAMPLEtc764bNrC9SAPBSM22wDOk4x4HIZ8j4FZTwdQWLWsKWHGBuFqwAeMicRXmxfpSPfIeoIYRqTflfKD8YUuwthAx7mSEI/qkPpKPi/kMcGdQrmGdeehM4IC1NtBmUpp2wUE8phUZampKsburEDy0KPkyQDYwT7WZ0wq5VSXDvp75YU9HFvlRd8Tx6q6fE8YQcHNVXAkiY9q6d+xo0rKwT38xVqr7ZD0u0iPPkUL64lIZbqBAz+scqKmlzm8FDrypNC9Yjc8fPOLn9FX9KSYvKTr4rvx3iSIlTJabIQwj2ICCR/oLxBA==";
+    assert_eq!(signature("POST", &[("Host", "example.amazonaws.com")], b"", &example(Some(token))),
+               "85d96828115b5dc0cfc3bd16ad9e210dd772bbebba041836c64533a82be05ead");
+}
+
+#[test]
+fn amz_date_and_utc_date() {
+    assert_eq!(amz_date(1440938160), "20150830T123600Z");
+    assert_eq!(utc_date(1796921193.357), "2026-12-10");
+    assert_eq!(utc_date(1796947199.999), "2026-12-10");
+    assert_eq!(utc_date(1796947200.0), "2026-12-11");
+}
+
+// ---------------------------------------------------------------- rows
+
+fn item(value: Value) -> Item {
+    value.as_object().cloned().unwrap()
+}
+
+#[test]
+fn attributes_round_trip() {
+    let row = item(json!({"pk": "LOGIN", "sk": "A#id1", "cells": ["8fd0d", "8fd0f"], "up": true, "heard": 1796921193.357,
+                          "n": 3, "crisis": []}));
+    let typed = to_attributes(&row);
+    assert_eq!(typed["cells"], json!({"L": [{"S": "8fd0d"}, {"S": "8fd0f"}]}));
+    assert_eq!(typed["heard"], json!({"N": "1796921193.357"}));
+    assert_eq!(typed["up"], json!({"BOOL": true}));
+    assert_eq!(from_attributes(&typed), row);
+}
+
+#[test]
+fn lease_conditions() {
+    let lease = |run: &str, heard: f64, expires: f64| item(json!({"pk": "LEASE", "sk": "A", "run_id": run, "heard": heard, "expires": expires}));
+    let free = Condition::LeaseFree { now: 1000.0, stale_before: 820.0 };
+    assert!(free.holds(None));
+    assert!(!free.holds(Some(&lease("r1", 990.0, 2000.0))), "live and heard: taken");
+    assert!(free.holds(Some(&lease("r1", 990.0, 999.0))), "past its expires");
+    assert!(free.holds(Some(&lease("r1", 800.0, 2000.0))), "silent for over 180 s: its run died");
+    let mine = Condition::RunIs("r1".into());
+    assert!(mine.holds(Some(&lease("r1", 990.0, 2000.0))));
+    assert!(!mine.holds(Some(&lease("r2", 990.0, 2000.0))));
+    assert!(!mine.holds(None), "a released or deleted lease is not this run's");
+    assert!(Condition::Absent.holds(None));
+    assert!(!Condition::Absent.holds(Some(&lease("r1", 0.0, 0.0))));
+}
+
+/// Design §2: every reader treats a row past its `expires` as absent; a row with none never expires.
+#[test]
+fn expired_rows_do_not_exist() {
+    let rows = vec![item(json!({"sk": "old", "expires": 99.0})), item(json!({"sk": "now", "expires": 100.0})),
+                    item(json!({"sk": "forever"}))];
+    let kept: Vec<String> = live(rows, 100.0).map(|row| row["sk"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kept, ["now", "forever"]);
+}
+
+// ---------------------------------------------------------------- the sink
+
+fn puts(writes: &[Write]) -> Vec<&Item> {
+    writes.iter().filter_map(|write| match write { Write::Put(item) => Some(item), _ => None }).collect()
+}
+
+fn login(sink: &mut Sink, name: &str, at: f64) -> Vec<Write> {
+    sink.see(&json!({"at": at, "kind": "login", "identity": name, "topics": ["ea.8fd0d", "ea.8fd0f"]}))
+}
+
+#[test]
+fn login_writes_its_login_row_and_its_log_row() {
+    let mut sink = Sink::new("A");
+    let writes = login(&mut sink, "id1", 1796921195.035);
+    let rows = puts(&writes);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["pk"], "LOGIN");
+    assert_eq!(rows[0]["sk"], "A#id1");
+    assert_eq!(rows[0]["cells"], json!(["8fd0d", "8fd0f"]));
+    assert_eq!(rows[0]["up"], true);
+    assert_eq!(rows[0]["expires"], json!(1796921195.035 + 3600.0));
+    assert_eq!(rows[1]["pk"], "LOGINLOG#2026-12-10");
+    assert_eq!(rows[1]["sk"], "1796921195.035#A#id1");
+    assert_eq!(rows[1]["topics"], json!(["ea.8fd0d", "ea.8fd0f"]));
+    assert_eq!(rows[1]["crisis"], json!([]));
+    assert_eq!(rows[1]["expires"], json!(1796921195.035 + 172800.0));
+}
+
+/// shared.py ListenerState.see, rule by rule.
+#[test]
+fn login_rows_follow_listener_state() {
+    let mut sink = Sink::new("B");
+    login(&mut sink, "id1", 100.0);
+    let alive = sink.see(&json!({"at": 220.0, "kind": "alive", "identity": "id1"}));
+    assert_eq!(puts(&alive)[0]["heard"], json!(220.0));
+    assert_eq!(puts(&alive)[0]["since"], json!(100.0));
+    let down = sink.see(&json!({"at": 250.0, "kind": "disconnected", "identity": "id1", "error": "the push server sent Close"}));
+    assert_eq!(puts(&down)[0]["up"], false);
+    assert_eq!(puts(&down)[0]["since"], json!(250.0));
+    assert!(sink.see(&json!({"at": 260.0, "kind": "alive", "identity": "id1"})).is_empty(), "a down login is not heard");
+    assert!(sink.see(&json!({"at": 261.0, "kind": "disconnected", "identity": "id1"})).is_empty(), "already down");
+    assert!(sink.see(&json!({"at": 262.0, "kind": "alive", "identity": "id9"})).is_empty(), "never logged in");
+    assert_eq!(puts(&login(&mut sink, "id1", 270.0))[0]["up"], true);
+    assert_eq!(sink.see(&json!({"at": 300.0, "kind": "closed", "identity": "id1"})),
+               vec![Write::Delete { pk: "LOGIN".into(), sk: "B#id1".into() }]);
+    assert!(sink.see(&json!({"at": 301.0, "kind": "closed", "identity": "id1"})).is_empty());
+}
+
+fn crisis_push(at: f64, name: &str, sha: &str) -> Value {
+    json!({"at": at, "kind": "push", "identity": name, "sha": sha,
+           "alerts": [{"id": "cmid:36aa61da782713de", "kind": "sos_alert", "mode": "live", "title": "Central Manabí Province floods"}]})
+}
+
+#[test]
+fn a_push_is_an_alert_row_written_only_if_new() {
+    let mut sink = Sink::new("A");
+    login(&mut sink, "id3", 100.0);
+    let writes = sink.see(&crisis_push(100.3, "id3", "4e9a4aca875adb27"));
+    let alert = writes.iter().find_map(|write| match write { Write::PutNew(item) => Some(item), _ => None }).unwrap();
+    assert_eq!(alert["pk"], "ALERT");
+    assert_eq!(alert["sk"], "cmid:36aa61da782713de#4e9a4aca875adb27");
+    assert_eq!(alert["received"], json!(100.3));
+    let decoded: Value = serde_json::from_str(alert["alert"].as_str().unwrap()).unwrap();
+    assert_eq!(decoded["title"], "Central Manabí Province floods");
+}
+
+/// shared.py CrisisReference.see: a crisis push within 60 s of the login goes on that login's log row.
+#[test]
+fn a_crisis_at_login_goes_on_the_login_log() {
+    let mut sink = Sink::new("A");
+    login(&mut sink, "id3", 100.0);
+    let writes = sink.see(&crisis_push(100.3, "id3", "aa"));
+    let log = puts(&writes).into_iter().find(|row| row["pk"].as_str().unwrap().starts_with("LOGINLOG")).unwrap();
+    assert_eq!(log["crisis"], json!(["cmid:36aa61da782713de"]));
+    assert_eq!(log["sk"], "100.000#A#id3");
+    let again = sink.see(&crisis_push(101.0, "id3", "aa"));
+    assert!(puts(&again).iter().all(|row| row["pk"] == "LOGIN"), "the same crisis twice: no new log write");
+    let late = sink.see(&crisis_push(161.0, "id3", "bb"));
+    assert!(puts(&late).iter().all(|row| row["pk"] == "LOGIN"), "61 s after the login: not a crisis at login");
+}
+
+#[test]
+fn checkins_copy_the_identity_and_failures_reach_the_admin_once() {
+    let mut sink = Sink::new("A");
+    assert_eq!(sink.see(&json!({"at": 1.0, "kind": "checkin", "identity": "id4", "spare": true})),
+               vec![Write::Identity("id4".into())]);
+    assert!(sink.see(&json!({"at": 1.0, "kind": "checkin", "identity": "../x"})).is_empty());
+    let first = sink.see(&json!({"at": 2.0, "kind": "spare_failed", "identity": "id5", "error": "checkin answered 503"}));
+    assert!(matches!(&first[..], [Write::Notice(text)] if text.contains("set A") && text.contains("id5: spare_failed: checkin answered 503")));
+    assert!(sink.see(&json!({"at": 3.0, "kind": "spare_failed", "identity": "id6", "error": "again"})).is_empty());
+}
+
+#[test]
+fn line_reader_waits_for_a_whole_line() {
+    let path = std::env::temp_dir().join(format!("canarito-lines-{}", std::process::id()));
+    std::fs::write(&path, "{\"kind\":\"cells\"}\n{\"kind\":\"lo").unwrap();
+    let mut reader = LineReader::new(path.clone());
+    assert_eq!(reader.lines(), vec![json!({"kind": "cells"})]);
+    assert!(reader.lines().is_empty());
+    std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"gin\"}\n").unwrap();
+    assert_eq!(reader.lines(), vec![json!({"kind": "login"})]);
+    std::fs::remove_file(path).ok();
+}
+
+// ---------------------------------------------------------------- the Runtime API
+
+#[test]
+fn next_invocation_reads_id_deadline_and_event() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = server.local_addr().unwrap().to_string();
+    let answer = std::thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        let mut request = [0u8; 1024];
+        let read = socket.read(&mut request).unwrap();
+        let body = "{\"set\":\"B\"}";
+        write!(socket, "HTTP/1.1 200 OK\r\nLambda-Runtime-Aws-Request-Id: 8eb8901e\r\nLambda-Runtime-Deadline-Ms: 1796923412190\r\n\
+                        Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        String::from_utf8_lossy(&request[..read]).into_owned()
+    });
+    let invocation = next_invocation(&api).unwrap();
+    assert!(answer.join().unwrap().starts_with("GET /2018-06-01/runtime/invocation/next HTTP/1.0\r\n"));
+    assert_eq!(invocation.request_id, "8eb8901e");
+    assert_eq!(invocation.deadline_ms, 1796923412190);
+    assert_eq!(invocation.event, json!({"set": "B"}));
+}
+
+/// A 410 or anything without an id is not an invocation: a run never starts on it (the probe's v1 bug).
+#[test]
+fn an_answer_without_an_id_is_not_an_invocation() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = server.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        socket.read(&mut [0u8; 1024]).unwrap();
+        socket.write_all(b"HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n").unwrap();
+    });
+    assert!(next_invocation(&api).is_err());
+}
+
+// ---------------------------------------------------------------- a run on a table in memory
+
+#[derive(Default)]
+struct FakeTable {
+    rows: Mutex<BTreeMap<(String, String), Item>>,
+}
+
+fn key(item: &Item) -> (String, String) {
+    (item["pk"].as_str().unwrap().into(), item["sk"].as_str().unwrap().into())
+}
+
+impl Table for FakeTable {
+    fn put(&self, item: &Item, condition: Option<&Condition>) -> Result<bool> {
+        let mut rows = self.rows.lock().unwrap();
+        if condition.is_some_and(|condition| !condition.holds(rows.get(&key(item)))) {
+            return Ok(false);
+        }
+        rows.insert(key(item), item.clone());
+        Ok(true)
+    }
+
+    fn delete(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool> {
+        let mut rows = self.rows.lock().unwrap();
+        let key = (pk.to_string(), sk.to_string());
+        if condition.is_some_and(|condition| !condition.holds(rows.get(&key))) {
+            return Ok(false);
+        }
+        rows.remove(&key);
+        Ok(true)
+    }
+
+    fn query(&self, pk: &str) -> Result<Vec<Item>> {
+        Ok(self.rows.lock().unwrap().iter().filter(|((row_pk, _), _)| row_pk == pk).map(|(_, row)| row.clone()).collect())
+    }
+}
+
+fn base(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("canarito-lambda-{name}-{}", std::process::id()))
+}
+
+#[test]
+fn a_second_run_of_a_set_ends_at_once() {
+    let fake = Arc::new(FakeTable::default());
+    let start = now();
+    fake.put(&item(json!({"pk": "LEASE", "sk": "A", "run_id": "first", "started": start, "heard": start, "expires": start + 1800.0})), None).unwrap();
+    let table: Arc<dyn Table> = fake.clone();
+    let invocation = Invocation { request_id: "second".into(), deadline_ms: ((start + 900.0) * 1000.0) as u64, event: json!({"set": "A"}) };
+    let result = invoke(&table, &base("second"), &invocation).unwrap();
+    assert_eq!(result, json!({"set": "A", "lease": "taken"}));
+    assert_eq!(fake.query("LEASE").unwrap()[0]["run_id"], "first", "the first run keeps its lease");
+}
+
+/// No cells, so no login and no network: the two spare identities from the table cover the pool's refill.
+/// Another run takes the lease 2 s in; this one stops at its next refresh, writes its lines and does not
+/// release a lease that is no longer its own.
+#[test]
+fn a_run_loads_the_table_and_stops_when_its_lease_is_taken() {
+    let fake = Arc::new(FakeTable::default());
+    let identity = crate::mcs::Identity { android_id: 1, security_token: 2, ..Default::default() }.to_json().to_string();
+    for name in ["id1", "id2"] {
+        fake.put(&item(json!({"pk": "ID#B", "sk": name, "identity": identity})), None).unwrap();
+    }
+    fake.put(&item(json!({"pk": "CELL", "sk": "8fd0d", "expires": now() - 1.0})), None).unwrap();
+    let table: Arc<dyn Table> = fake.clone();
+    let deadline_ms = ((now() + 900.0) * 1000.0) as u64;
+    let thief = {
+        let fake = fake.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let mut lease = fake.query("LEASE").unwrap().remove(0);
+            lease.insert("run_id".into(), json!("thief"));
+            fake.put(&lease, None).unwrap();
+        })
+    };
+    let home = base("lease");
+    let started = std::time::Instant::now();
+    let result = invoke(&table, &home, &Invocation { request_id: "run1".into(), deadline_ms, event: json!({"set": "B"}) }).unwrap();
+    thief.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(15), "stopped at the lease, not at the deadline");
+    assert_eq!(result["lease_lost"], true);
+    assert_eq!(fake.query("LEASE").unwrap()[0]["run_id"], "thief");
+    let evidence = std::fs::read_to_string(home.join("B/evidence.jsonl")).unwrap();
+    assert!(evidence.contains("\"count\":0"), "the expired cell was not loaded: {evidence}");
+    assert!(evidence.contains("\"kind\":\"max_run\""));
+    assert!(home.join("B/id1.identity.json").exists() && home.join("B/id2.identity.json").exists());
+    std::fs::remove_dir_all(home).ok();
+}
+
+#[test]
+fn the_admin_link_comes_in_the_event_and_only_as_https() {
+    use crate::lambda::admin_link;
+    assert_eq!(admin_link(&json!({"set": "A", "admin": "https://ntfy.sh/x"})).as_deref(), Some("https://ntfy.sh/x"));
+    assert_eq!(admin_link(&json!({"set": "A", "admin": "http://ntfy.sh/x"})), None);
+    assert_eq!(admin_link(&json!({"set": "A"})), None);
+}
+
+#[test]
+fn too_little_time_takes_no_lease() {
+    let fake = Arc::new(FakeTable::default());
+    let table: Arc<dyn Table> = fake.clone();
+    let invocation = Invocation { request_id: "short".into(), deadline_ms: ((now() + 60.0) * 1000.0) as u64, event: json!({"set": "A"}) };
+    assert!(invoke(&table, &base("short"), &invocation).is_err());
+    assert!(fake.query("LEASE").unwrap().is_empty());
+}
+
+/// The shortest run allowed (76 s to the deadline): it stops 45 s before it and releases its lease.
+#[test]
+fn a_run_ends_before_its_deadline_and_releases_its_lease() {
+    let fake = Arc::new(FakeTable::default());
+    let table: Arc<dyn Table> = fake.clone();
+    let deadline = now() + 76.0;
+    let invocation = Invocation { request_id: "whole".into(), deadline_ms: (deadline * 1000.0) as u64, event: json!({"set": "C"}) };
+    let home = base("whole");
+    let result = invoke(&table, &home, &invocation).unwrap();
+    assert!(now() < deadline - 40.0, "ended {} s before the deadline", deadline - now());
+    assert_eq!(result["lease_lost"], false);
+    assert!(fake.query("LEASE").unwrap().is_empty(), "released");
+    std::fs::remove_dir_all(home).ok();
+}
