@@ -16,7 +16,7 @@ Nothing here runs without the owner's yes for that deploy.
 | `canarito-jobs` (tick, ALERT stream, alarms, canary; 900 s) | python3.13, x86_64 | `lambda_app.handler` | `server.zip` |
 | `canarito-relay` (function URL) | nodejs22.x, arm64 | `handler.handler` | `relay.zip` |
 | `canarito-push` (no URL; only canarito-jobs may invoke it) | nodejs22.x, arm64 | `handler.handler` | `relay.zip` |
-| `canarito-listener` | provided.al2023, x86_64 | `bootstrap` | the Rust side's zip (`client/`), not this runbook |
+| `canarito-listener` | provided.al2023, x86_64 | `bootstrap` | `listener.zip`, from `client/lambda-zip.sh` with the commit checked out (it prints the shas) |
 
 `canarito-push` is the relay's code with no URL. `canarito-jobs` has `PUSH_FUNCTION=canarito-push` and sends every
 earthquake alert and daily wake to it by a direct invoke. That event skips the server key, so the relay code only
