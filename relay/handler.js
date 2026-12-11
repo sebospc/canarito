@@ -204,7 +204,8 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now, allow
         secrets = await config();
         if (!secrets || !/^[0-9a-f]{64}$/.test(secrets.master || "")) throw new Error("no master");
       } catch (error) {
-        console.error("secret not usable:", error.message);
+        // Never the message: JSON.parse quotes part of the text it could not read, here the secret itself.
+        console.error("secret not usable:", error.message === "no master" ? "no master" : error.name);
         return fail(502, "apns_unavailable");
       }
       const request = { headers, requestContext: event.requestContext };

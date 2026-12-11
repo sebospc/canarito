@@ -349,6 +349,21 @@ test("a secret without master fails loud with 502", async () => {
   assert.strictEqual(res.statusCode, 502);
 });
 
+test("a secret that is not JSON is never logged, not even a piece of it", async (t) => {
+  const secret = "Zq8vXw3kPm7nRt2yLc5hJd9fGb4sAe6u";
+  const logged = [];
+  t.mock.method(console, "error", (...parts) => logged.push(parts.join(" ")));
+  const relay = createRelay({ readSecret: async () => JSON.parse(secret), now: () => NOW, allowDirect: true });
+  const http = await relay({ rawPath: "/v1/servers", requestContext: { http: { method: "POST" } }, headers: {}, body: "" });
+  const direct = await relay({ server_id: "ab".repeat(16), handles: [], alert: {} });
+  assert.strictEqual(http.statusCode, 502);
+  assert.strictEqual(direct.statusCode, 502);
+  assert.deepStrictEqual(logged, ["secret not usable: SyntaxError", "relay error: SyntaxError"]);
+  for (let start = 0; start + 4 <= secret.length; start++) {
+    assert.ok(!logged.join("\n").includes(secret.slice(start, start + 4)), "secret text in the log");
+  }
+});
+
 test("a direct invoke pushes with no key, and handles stay bound to their server", async () => {
   const world = await setup(undefined, { allowDirect: true });
   const server = await world.register();
