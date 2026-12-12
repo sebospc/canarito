@@ -12,12 +12,17 @@ struct RootView: View {
             if case .alert(let alert) = state {
                 AlertView(alert: alert, now: model.now, playsSound: !model.alertCameFromTap, startsOnAfterScreen: Samples.startsOnAfterScreen, onClose: model.dismissAlert)
                     .transition(.opacity)
-            } else if state == .notSetUp || Samples.showsSetup != nil {
-                if Samples.showsSetup == .pair || (Samples.showsSetup == nil && model.hasSeenIntro) {
-                    PairView(model: model)
-                } else {
-                    IntroView(model: model)
+            // A sample home state (screenshots) wins over the real setup, as before.
+            } else if let screen = Samples.showsSetup ?? (Samples.state == nil ? model.setupScreen : nil) {
+                switch screen {
+                case .intro: IntroView(model: model)
+                case .pair: PairView(model: model)
+                case .consent(let policyChanged): ConsentView(model: model, policyChanged: policyChanged)
+                case .full: SharedFullView(model: model)
                 }
+            } else if state == .notSetUp {
+                // Paired, but the first-run permissions were never asked (an older install): the intro asks them.
+                IntroView(model: model)
             } else {
                 HomeView(model: model, state: state, locationNotice: Samples.state != nil ? Samples.locationNotice : model.locationNotice,
                          showsNotificationsOff: Samples.state != nil ? Samples.showsNotificationsOff : model.notifications == .denied,
@@ -25,6 +30,7 @@ struct RootView: View {
             }
         }
         .animation(motion.stateChange, value: state)
+        .animation(motion.stateChange, value: model.setupScreen)
         .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
         // An alert must not open behind Settings: the test alert is sent from there, and with notifications
         // off there is no banner on top to see it by.

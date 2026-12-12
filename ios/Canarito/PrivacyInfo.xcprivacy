@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   What the app sends (docs/app-contract.md): a position rounded to 1 km and a sealed push handle, to the
-  server the person paired with. Canarito has no server of its own, so nothing reaches us, but the app
-  does send both off the phone: they are declared, not linked to an identity (owner decision 2026-10-10). No tracking, no third-party SDK.
+  Canarito server (2e, run by the project) or to a server the person links with a QR. Both are declared,
+  not linked to an identity: the Canarito server keeps no name, email, phone or IP, only the handle, the
+  rounded position and a hash of the device key (owner decision 2026-10-10, kept for the shared server by
+  design section 9 and site/build.py PRIVACY). No tracking, no third-party SDK.
   UserDefaults: app-only settings (CA92.1).
 -->
 <plist version="1.0">

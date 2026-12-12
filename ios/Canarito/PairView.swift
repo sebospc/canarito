@@ -15,6 +15,18 @@ struct PairView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Vincula tu servidor").displayTitle(size: 30, relativeTo: .title).accessibilityAddTraits(.isHeader).padding(.top, 32)
+                if model.sharedServer != nil, model.pendingInvite == nil {
+                    // Linking is optional with the shared server: a way back to it, or to the server the phone already has.
+                    Text("Solo si tienes tu propio servidor de Canarito. Si no, usa el servidor de Canarito: funciona sin QR.")
+                        .font(.subheadline).foregroundStyle(Brand.textSecondary)
+                    if model.pairing != nil {
+                        Button("Cancelar") { model.cancelChoice() }.buttonStyle(.canaritoOutlined())
+                    } else {
+                        Button("Usar el servidor de Canarito") { model.chooseShared() }
+                            .buttonStyle(.canaritoOutlined(Brand.accent))
+                            .accessibilityIdentifier("useSharedServer")
+                    }
+                }
                 if let invite = model.pendingInvite {
                     confirmation(invite)
                 } else {

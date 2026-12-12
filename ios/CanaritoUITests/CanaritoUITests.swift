@@ -2,6 +2,7 @@ import XCTest
 
 /// Runs against the app's in-process fake gateway (`-fakeGateway YES`) with a fake APNs token, so it
 /// needs no server and cannot reach a live host. Sample screens come from `-state <name>`.
+@MainActor
 final class PairingFlowUITests: XCTestCase {
     private let link = "canarito://pair?v=1&server=http%3A%2F%2Flocalhost%3A1&secret=\(String(repeating: "3f", count: 16))"
         + "&relay=http%3A%2F%2Flocalhost%3A2&sid=\(String(repeating: "a1", count: 16))"
@@ -45,6 +46,96 @@ final class PairingFlowUITests: XCTestCase {
         attach(app, "paired-refusing-everything")
     }
 
+    /// cn-31v.9: with a shared server the app works right after install. Intro, the prompts, the consent screen
+    /// (nothing is sent before «Aceptar»), then home, with no QR. The server is the debug stand-in (`-sharedServer`).
+    /// Run after a clean install.
+    func testFirstRunJoinsTheSharedServerAfterConsent() {
+        _ = joinSharedServerOnFirstRun()
+    }
+
+    /// cn-31v.9: after a real join, Settings shows the proof of the yes. English is a second launch of the joined
+    /// app, so one clean install is enough. Run after a clean install, alone.
+    func testSettingsShowTheConsentProofAfterJoining() {
+        let app = joinSharedServerOnFirstRun()
+        attachConsentProof(app, language: "es")
+        attachConsentProof(launchApp(sharedServerArguments, language: "en"), language: "en")
+    }
+
+    /// cn-31v.9: joining needs a position. With location refused, «Aceptar» says why and stays on the consent screen.
+    /// Run after a clean install, alone.
+    func testJoiningWithoutLocationSaysWhy() {
+        attachJoinProblem(consentOnFirstRun(allowingLocation: false), language: "es")
+        attachJoinProblem(launchApp(sharedServerArguments, language: "en"), language: "en")
+    }
+
+    /// cn-31v.9: from an own server, Settings opens the consent screen with «Cancelar», which keeps that server.
+    /// The pairing run has no shared server, so it is the same as in the other tests. Run after a clean install, alone.
+    func testConsentOpenedFromSettingsCanBeCancelled() throws {
+        _ = try firstRunAndPair(allowingNotifications: true)
+        for (language, cancel) in [("es", "Cancelar"), ("en", "Cancel")] {
+            let app = launchApp(sharedServerArguments, language: language)
+            openSettings(app)
+            let useShared = app.buttons["useSharedServer"]
+            scroll(app, to: useShared)
+            useShared.tap()
+            XCTAssertTrue(app.buttons["acceptConsent"].waitForExistence(timeout: 10), "\(language): no consent screen")
+            XCTAssertTrue(app.buttons[cancel].exists, "\(language): no way back to the own server")
+            XCTAssertFalse(app.buttons["useOwnServer"].exists, "\(language): offers an own server to a phone that has one")
+            attach(app, "s2-15-consent-from-settings-\(language)")
+        }
+    }
+
+    private let sharedServerArguments = ["-fakeGateway", "YES", "-fakeToken", "YES", "-sharedServer", "YES"]
+
+    private func joinSharedServerOnFirstRun() -> XCUIApplication {
+        let app = consentOnFirstRun(allowingLocation: true)
+        XCTAssertTrue(app.buttons["useOwnServer"].exists, "no way to use an own server instead")
+        attach(app, "s2-12-first-run-consent-es")
+        app.buttons["acceptConsent"].tap()
+        XCTAssertTrue(app.staticTexts["Avisos activos"].waitForExistence(timeout: 20), "not covered after joining")
+        attach(app, "s2-12-first-run-covered-es")
+        return app
+    }
+
+    /// Clean install to the consent screen. Notifications are allowed; a refused location leaves the phone with no position.
+    private func consentOnFirstRun(allowingLocation: Bool) -> XCUIApplication {
+        let app = launchApp(sharedServerArguments + (allowingLocation ? ["-fakePosition", "YES"] : []), language: "es")
+        if app.buttons["continue"].waitForExistence(timeout: 20) { app.buttons["continue"].tap() }
+        let accept = app.buttons["acceptConsent"]
+        // The notification prompt comes first, then location.
+        var labels = allowLabels
+        for _ in 0..<12 where !accept.waitForExistence(timeout: 3) {
+            if tapSystemAlert(labels), !allowingLocation { labels = denyLabels }
+        }
+        XCTAssertTrue(accept.exists, "no consent screen before joining")
+        // iOS offers "Always" on top of the consent screen, and it would cover the picture.
+        if allowingLocation { tapSystemAlert(allowLabels) }
+        return app
+    }
+
+    private func openSettings(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 20), "home not shown")
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "settings not shown")
+    }
+
+    private func attachConsentProof(_ app: XCUIApplication, language: String) {
+        openSettings(app)
+        scroll(app, to: app.staticTexts["consentProof"])
+        attach(app, "s2-13-settings-consent-proof-\(language)")
+    }
+
+    private func attachJoinProblem(_ app: XCUIApplication, language: String) {
+        let accept = app.buttons["acceptConsent"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 20), "\(language): no consent screen")
+        accept.tap()
+        XCTAssertTrue(app.staticTexts["joinProblem"].waitForExistence(timeout: 30), "\(language): no reason shown")
+        // The reason is the last line of a text longer than the screen.
+        scrollToEnd(app)
+        XCTAssertTrue(app.staticTexts["joinProblem"].isHittable, "\(language): the reason is not on screen")
+        attach(app, "s2-14-consent-no-position-\(language)")
+    }
+
     private func firstRunAndPair(allowingNotifications: Bool, allowingLocation: Bool = true) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-fakeGateway", "YES", "-fakeToken", "YES", "-AppleLanguages", "(es)"]
@@ -57,14 +148,12 @@ final class PairingFlowUITests: XCTestCase {
             XCTAssertFalse(springboard.alerts.firstMatch.waitForExistence(timeout: 2), "a permission prompt before the person read why")
             next.tap()
         }
-        let allow = ["Allow", "Permitir", "Allow While Using App", "Permitir al usar la app", "Keep Only While Using", "Mantener solo al usar la app"]
-        let deny = ["Don’t Allow", "Don't Allow", "No permitir"]
         // The notification prompt comes first, then location: refusing location refuses every prompt after it.
         var refuseNext = !allowingNotifications
         for _ in 0..<12 where !app.textFields["pairLink"].waitForExistence(timeout: 3) {
             let alert = springboard.alerts.firstMatch
             guard alert.exists else { continue }
-            let labels = refuseNext ? deny : allow
+            let labels = refuseNext ? denyLabels : allowLabels
             if let button = alert.buttons.allElementsBoundByIndex.first(where: { labels.contains($0.label) }) {
                 button.tap()
                 refuseNext = !allowingLocation
@@ -97,16 +186,62 @@ final class PairingFlowUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "app did not come to the foreground (crash?)")
         XCTAssertTrue(app.buttons["close"].waitForExistence(timeout: 10), "alert screen not shown after the tap")
     }
+}
 
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+/// cn-31v.9: one picture of each shared-server screen, in Spanish and English, for a person to look at. Sample
+/// states only, so no clean install between them: the whole class runs in one go. Names: `s2-NN-<state>-<language>`;
+/// `-end` is the same screen scrolled down.
+@MainActor
+final class SharedServerScreensUITests: XCTestCase {
+    func testIntroWithTheSharedServer() { capture("01-intro-shared", ["-sharedServer", "YES", "-state", "intro"], wait: "continue", isLong: true) }
+    func testIntroWithAnOwnServer() { capture("02-intro-own", ["-state", "intro"], wait: "continue") }
+    func testConsent() { capture("03-consent", ["-state", "consent"], wait: "useOwnServer", isLong: true) }
+    func testConsentChanged() { capture("04-consent-changed", ["-state", "consent-changed"], wait: "leaveShared", isLong: true) }
+    func testFull() { capture("05-full", ["-state", "full"], wait: "retryJoin") }
+    func testPair() { capture("06-pair-optional", ["-sharedServer", "YES", "-state", "pair"], wait: "useSharedServer", asksForCamera: true) }
+    func testHomeCovered() { capture("07-home-covered", ["-state", "shared"], wait: "serverCard") }
+    func testHomeNotListening() { capture("08-home-not-listening", ["-state", "shared-not-listening"], wait: "action") }
+
+    func testSettingsOnTheSharedServerAndLeaving() {
+        for (language, question) in [("es", "¿Salir del servidor de Canarito?"), ("en", "Leave the Canarito server?")] {
+            let app = captureSettings("09-settings-shared", ["-state", "shared"], scrollingTo: "leaveShared", language: language)
+            app.buttons["leaveShared"].tap()
+            let dialog = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", question)).firstMatch
+            XCTAssertTrue(dialog.waitForExistence(timeout: 10), "\(language): leaving does not ask first")
+            attach(app, "s2-10-leave-dialog-\(language)")
+        }
+    }
+
+    func testSettingsOnAnOwnServer() {
+        for language in ["es", "en"] {
+            _ = captureSettings("11-settings-own", ["-sharedServer", "YES", "-state", "covered"], scrollingTo: "useSharedServer", language: language)
+        }
+    }
+
+    private func capture(_ name: String, _ arguments: [String], wait identifier: String, isLong: Bool = false, asksForCamera: Bool = false) {
+        for language in ["es", "en"] {
+            let app = launchApp(arguments, language: language)
+            XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 20), "\(name) \(language): \(identifier) missing")
+            if asksForCamera { tapSystemAlert(allowLabels) }
+            attach(app, "s2-\(name)-\(language)")
+            guard isLong else { continue }
+            scrollToEnd(app)
+            attach(app, "s2-\(name)-end-\(language)")
+        }
+    }
+
+    private func captureSettings(_ name: String, _ arguments: [String], scrollingTo identifier: String, language: String) -> XCUIApplication {
+        let app = launchApp(arguments + ["-sheet", "settings"], language: language)
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 20), "\(name) \(language): settings not shown")
+        attach(app, "s2-\(name)-\(language)")
+        scroll(app, to: app.buttons[identifier])
+        attach(app, "s2-\(name)-end-\(language)")
+        return app
     }
 }
 
 /// The system accessibility audit on each sample screen: contrast, hit areas, labels, Dynamic Type clipping.
+@MainActor
 final class AccessibilityAuditUITests: XCTestCase {
     private func audit(_ state: String, wait identifier: String) throws {
         let app = XCUIApplication()
@@ -128,4 +263,49 @@ final class AccessibilityAuditUITests: XCTestCase {
     func testAfter() throws { try audit("after", wait: "afterTitle") }
     func testIntro() throws { try audit("intro", wait: "continue") }
     func testPair() throws { try audit("pair", wait: "pairLink") }
+}
+
+/// System prompts come in the Simulator's language, not the app's.
+private let allowLabels = ["Allow", "Permitir", "Allow While Using App", "Permitir al usar la app", "Keep Only While Using", "Mantener solo al usar la app", "OK"]
+private let denyLabels = ["Don’t Allow", "Don't Allow", "No permitir"]
+
+@MainActor
+private extension XCTestCase {
+    /// The region goes with the language: dates on screen follow it.
+    func launchApp(_ arguments: [String], language: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = arguments + ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "es" ? "es_CO" : "en_US"]
+        app.launch()
+        return app
+    }
+
+    /// Answers the prompt on screen, if there is one. True when it tapped a button.
+    @discardableResult
+    func tapSystemAlert(_ labels: [String]) -> Bool {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 3),
+              let button = alert.buttons.allElementsBoundByIndex.first(where: { labels.contains($0.label) }) else { return false }
+        button.tap()
+        return true
+    }
+
+    /// Slow swipes: a fast one can throw a row of the list past the top, and the list then drops it from the tree.
+    func scroll(_ app: XCUIApplication, to element: XCUIElement) {
+        func isOnScreen() -> Bool { element.exists && element.isHittable && app.frame.contains(element.frame) }
+        for _ in 0..<10 where !isOnScreen() { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(isOnScreen(), "could not scroll to \(element)")
+    }
+
+    func scrollToEnd(_ app: XCUIApplication) {
+        for _ in 0..<3 { app.swipeUp() }
+    }
+
+    func attach(_ app: XCUIApplication, _ name: String) {
+        // An element is in the tree before its sheet, dialog or fade has finished moving.
+        Thread.sleep(forTimeInterval: 1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

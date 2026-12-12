@@ -154,6 +154,40 @@
         }
       }
     },
+    "Aceptar": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceptar"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept"
+          }
+        }
+      }
+    },
+    "Aceptaste la política del %@ el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceptaste la política del %@ el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You accepted the policy of %@ on %@."
+          }
+        }
+      }
+    },
     "Activar notificaciones": {
       "extractionState": "manual",
       "localizations": {
@@ -167,6 +201,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turn on notifications"
+          }
+        }
+      }
+    },
+    "Ahora no tiene espacio para otro iPhone, así que no te llegarán avisos por él. Puedes usar un servidor propio o volver a intentarlo más tarde.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora no tiene espacio para otro iPhone, así que no te llegarán avisos por él. Puedes usar un servidor propio o volver a intentarlo más tarde."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It has no room for another iPhone right now, so no alerts will reach you through it. You can use a server of your own or try again later."
           }
         }
       }
@@ -201,6 +252,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "To the relay: the alert goes through it to Apple. It stores nothing."
+          }
+        }
+      }
+    },
+    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To the Canarito server: your position rounded to 1 km, at the start and when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert."
+          }
+        }
+      }
+    },
+    "Antes de usar el servidor de Canarito": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de usar el servidor de Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before you use the Canarito server"
           }
         }
       }
@@ -337,6 +422,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Earthquake alerts from your server, on your iPhone."
+          }
+        }
+      }
+    },
+    "Avisos de sismo en tu iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avisos de sismo en tu iPhone."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earthquake alerts on your iPhone."
+          }
+        }
+      }
+    },
+    "Cambió la política del servidor de Canarito": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambió la política del servidor de Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server's policy changed"
           }
         }
       }
@@ -494,6 +613,23 @@
         }
       }
     },
+    "Conectando…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        }
+      }
+    },
     "Continuar": {
       "extractionState": "manual",
       "localizations": {
@@ -524,6 +660,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "When your server's receptor gets an earthquake early warning, your iPhone sounds. For that it asks to send you notifications: you can say no and turn them on later."
+          }
+        }
+      }
+    },
+    "Cuando el servidor de Canarito recibe una alerta temprana de sismo para tu zona, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando el servidor de Canarito recibe una alerta temprana de sismo para tu zona, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the Canarito server gets an earthquake early warning for your area, your iPhone sounds. For that it asks to send you notifications: you can say no and turn them on later."
           }
         }
       }
@@ -694,6 +847,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "Whoever runs the server is responsible for what it stores."
+          }
+        }
+      }
+    },
+    "El servidor borra este iPhone y dejarás de recibir sus avisos. Si no responde ahora, Canarito lo intenta de nuevo cada vez que abras la app.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor borra este iPhone y dejarás de recibir sus avisos. Si no responde ahora, Canarito lo intenta de nuevo cada vez que abras la app."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server deletes this iPhone and you will stop getting its alerts. If it does not answer now, Canarito tries again each time you open the app."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server is not listening to your area yet, or its alert channel has a problem. Check again in a few minutes."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito está lleno": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito está lleno"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server is full"
+          }
+        }
+      }
+    },
+    "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server works with no QR. This iPhone leaves your server only once the Canarito one accepts it."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server needs your location, rounded to 1 km, to know where to warn you. Turn it on in Settings or use a server of your own."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito rechazó la solicitud (%@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito rechazó la solicitud (%@)."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server refused the request (%@)."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito ya no te conoce": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito ya no te conoce"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server no longer knows you"
           }
         }
       }
@@ -936,6 +1208,23 @@
         }
       }
     },
+    "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It works as soon as you install it. No sign-up, no email, no ads. Linking a server of your own is optional."
+          }
+        }
+      }
+    },
     "Hablando con tu servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -970,6 +1259,23 @@
         }
       }
     },
+    "Hace más de un día que Canarito no sabe nada del servidor. Abre la app para comprobar que sigues cubierto.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hace más de un día que Canarito no sabe nada del servidor. Abre la app para comprobar que sigues cubierto."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canarito has not heard from the server for more than a day. Open the app to check you are still covered."
+          }
+        }
+      }
+    },
     "Le enviará tu posición redondeada a 1 km cada vez que te muevas. Si no lo reconoces, cancela.": {
       "extractionState": "manual",
       "localizations": {
@@ -987,6 +1293,23 @@
         }
       }
     },
+    "Leer la política completa": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer la política completa"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read the full policy"
+          }
+        }
+      }
+    },
     "Listo": {
       "extractionState": "manual",
       "localizations": {
@@ -1000,6 +1323,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Done"
+          }
+        }
+      }
+    },
+    "Lo administra %@, %@. Correo %@, teléfono %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo administra %@, %@. Correo %@, teléfono %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is run by %@, %@. Email %@, phone %@."
           }
         }
       }
@@ -1034,6 +1374,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alerts may not sound"
+          }
+        }
+      }
+    },
+    "Léela antes de seguir. Mientras tanto, los avisos siguen llegando.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Léela antes de seguir. Mientras tanto, los avisos siguen llegando."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read it before you go on. In the meantime, alerts keep arriving."
+          }
+        }
+      }
+    },
+    "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Many iPhones joined from your network in the last hour. Try again later."
           }
         }
       }
@@ -1089,6 +1463,23 @@
         }
       }
     },
+    "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not reach the Canarito server. Check your connection and try again."
+          }
+        }
+      }
+    },
     "No llegamos al servidor. Revisa tu conexión y vuelve a intentarlo.": {
       "extractionState": "manual",
       "localizations": {
@@ -1119,6 +1510,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "We could not tell the server"
+          }
+        }
+      }
+    },
+    "No pudimos unirte. Vuelve a intentarlo más tarde.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pudimos unirte. Vuelve a intentarlo más tarde."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not add you. Try again later."
           }
         }
       }
@@ -1174,6 +1582,23 @@
         }
       }
     },
+    "Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To warn you of earthquakes where you are, the Canarito server keeps your position rounded to 1 km, an identifier to send you notifications and a fingerprint of this iPhone. It does not keep your name, your email or your IP."
+          }
+        }
+      }
+    },
     "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.": {
       "extractionState": "manual",
       "localizations": {
@@ -1204,6 +1629,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "To make your iPhone sound when Canarito is not open, turn on notifications."
+          }
+        }
+      }
+    },
+    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To know where to warn you, Canarito sends the server your position rounded to 1 km, only when you move. Your exact position never leaves the iPhone."
           }
         }
       }
@@ -1310,6 +1752,23 @@
         }
       }
     },
+    "Política vigente desde el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política vigente desde el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy in force since %@."
+          }
+        }
+      }
+    },
     "Prueba: no hay sismo": {
       "extractionState": "manual",
       "localizations": {
@@ -1323,6 +1782,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Test: no earthquake"
+          }
+        }
+      }
+    },
+    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can see, correct or delete your data and withdraw this permission at any time, with “Leave this server” in Settings or by writing to %@."
           }
         }
       }
@@ -1395,6 +1871,23 @@
         }
       }
     },
+    "Responde por el servidor de Canarito %@, %@. Correo %@, teléfono %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responde por el servidor de Canarito %@, %@. Correo %@, teléfono %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@."
+          }
+        }
+      }
+    },
     "Revisa tu conexión y que el servidor esté encendido. Mientras tanto no sabemos si te llegarán avisos.": {
       "extractionState": "manual",
       "localizations": {
@@ -1408,6 +1901,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Check your connection and that the server is on. Meanwhile we do not know if alerts will reach you."
+          }
+        }
+      }
+    },
+    "Salir de este servidor": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir de este servidor"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this server"
           }
         }
       }
@@ -1429,6 +1939,23 @@
         }
       }
     },
+    "Servidor de Canarito": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servidor de Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canarito server"
+          }
+        }
+      }
+    },
     "Si desvinculas ahora, el servidor seguirá creyendo que este iPhone existe hasta que su administrador lo quite.": {
       "extractionState": "manual",
       "localizations": {
@@ -1442,6 +1969,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "If you unlink now, the server will keep thinking this iPhone exists until its administrator removes it."
+          }
+        }
+      }
+    },
+    "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you have your own Canarito server, link it with its QR. This iPhone leaves the Canarito server only once yours accepts it."
           }
         }
       }
@@ -1582,6 +2126,40 @@
         }
       }
     },
+    "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They are used only to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you."
+          }
+        }
+      }
+    },
+    "Solo si tienes tu propio servidor de Canarito. Si no, usa el servidor de Canarito: funciona sin QR.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo si tienes tu propio servidor de Canarito. Si no, usa el servidor de Canarito: funciona sin QR."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only if you have your own Canarito server. If not, use the Canarito server: it works with no QR."
+          }
+        }
+      }
+    },
     "Suena cuando hay un sismo": {
       "extractionState": "manual",
       "localizations": {
@@ -1680,6 +2258,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Receptor “%@” covers you. While Canarito is open, you will see and hear alerts here."
+          }
+        }
+      }
+    },
+    "Te cubre el servidor de Canarito.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te cubre el servidor de Canarito."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server covers you."
+          }
+        }
+      }
+    },
+    "Te cubre el servidor de Canarito. Mientras Canarito esté abierto, aquí verás y oirás los avisos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te cubre el servidor de Canarito. Mientras Canarito esté abierto, aquí verás y oirás los avisos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server covers you. While Canarito is open, you will see and hear alerts here."
           }
         }
       }
@@ -1837,6 +2449,57 @@
         }
       }
     },
+    "Unirme otra vez": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unirme otra vez"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join again"
+          }
+        }
+      }
+    },
+    "Usar el servidor de Canarito": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar el servidor de Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the Canarito server"
+          }
+        }
+      }
+    },
+    "Usar el servidor por defecto": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar el servidor por defecto"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the default server"
+          }
+        }
+      }
+    },
     "Usar enlace": {
       "extractionState": "manual",
       "localizations": {
@@ -1850,6 +2513,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use link"
+          }
+        }
+      }
+    },
+    "Usar mi propio servidor": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar mi propio servidor"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my own server"
           }
         }
       }
@@ -1973,6 +2653,23 @@
         }
       }
     },
+    "¿Salir del servidor de Canarito?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Salir del servidor de Canarito?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave the Canarito server?"
+          }
+        }
+      }
+    },
     "¿Vincular este iPhone con este servidor?": {
       "extractionState": "manual",
       "localizations": {
@@ -1986,6 +2683,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Link this iPhone to this server?"
+          }
+        }
+      }
+    },
+    "Únete otra vez para volver a recibir avisos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Únete otra vez para volver a recibir avisos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join again to get alerts again."
           }
         }
       }

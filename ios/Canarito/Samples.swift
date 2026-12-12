@@ -4,12 +4,23 @@ import Foundation
 /// `-state <name>` on launch shows a sample screen, for Simulator screenshots and the audit. Debug
 /// builds only: in Release every property is nil or false, so no sample can reach a person.
 enum Samples {
-    enum Setup { case intro, pair }
-
     #if DEBUG
     private static let name = UserDefaults.standard.string(forKey: "state")
     static var fakeGateway: Bool { UserDefaults.standard.bool(forKey: "fakeGateway") }
     static var fakeToken: Bool { UserDefaults.standard.bool(forKey: "fakeToken") }
+    /// A rounded position before any fix, so `/v1/register` can run on a Simulator with no location set.
+    static var fakePosition: Bool { UserDefaults.standard.bool(forKey: "fakePosition") }
+    /// `-sharedServer YES`, or any shared-server sample: a stand-in for `SharedServer.default`, which is nil
+    /// until the real server exists. With `-fakeGateway YES` the whole join runs in process.
+    static var sharedServer: SharedServer? {
+        guard UserDefaults.standard.bool(forKey: "sharedServer") || sharedNames.contains(name ?? "") else { return nil }
+        return SharedServer(server: URL(string: "https://shared.example.org")!, relay: URL(string: "https://relay.example.org")!,
+                            serverID: String(repeating: "b2", count: 16), operatorName: "Nombre Apellido",
+                            operatorPlace: "Medellín, Colombia", email: "privacidad@example.org", phone: "+57 300 000 0000",
+                            policyDate: Date(timeIntervalSince1970: 1_796_774_400))
+    }
+    private static let sharedNames: Set<String> = ["consent", "consent-changed", "full", "shared", "shared-not-listening"]
+    static var isShared: Bool { name == "shared" || name == "shared-not-listening" }
 
     private static let sentAt = Date()
     /// The receptor writes the alert in its own language, so the sample follows the phone's.
@@ -24,7 +35,8 @@ enum Samples {
     static var state: HomeState? {
         switch name {
         case "covered", "travel-warning", "location-off": .covered
-        case "not-covered": .notCovered
+        case "not-covered", "shared-not-listening": .notCovered
+        case "shared": .covered
         case "checking": .checking
         case "alert", "after": .alert(sampleAlert)
         case "alert-late":
@@ -46,10 +58,13 @@ enum Samples {
         }
     }
 
-    static var showsSetup: Setup? {
+    static var showsSetup: SetupScreen? {
         switch name {
         case "intro": .intro
         case "pair": .pair
+        case "consent": .consent(policyChanged: false)
+        case "consent-changed": .consent(policyChanged: true)
+        case "full": .full
         default: nil
         }
     }
@@ -65,14 +80,18 @@ enum Samples {
     static var showsNotificationsOff: Bool { name == "notifications-off" }
     static var opensSettings: Bool { UserDefaults.standard.string(forKey: "sheet") == "settings" }
     static var pairing: Pairing? {
-        name == nil ? nil : Pairing(server: URL(string: "https://canarito.example.org")!, relay: URL(string: "https://relay.example.org")!,
-                                    serverID: "a1", deviceID: "d_1", receptor: "casa", language: "es")
+        if isShared, let sharedServer { return sharedServer.pairing(DeviceCredentials(deviceID: "d_1", deviceKey: "k")) }
+        return name == nil ? nil : Pairing(server: URL(string: "https://canarito.example.org")!, relay: URL(string: "https://relay.example.org")!,
+                                           serverID: "a1", deviceID: "d_1", receptor: "casa", language: "es")
     }
     #else
     static let fakeGateway = false
     static let fakeToken = false
+    static let fakePosition = false
+    static let sharedServer: SharedServer? = nil
+    static let isShared = false
     static let state: HomeState? = nil
-    static let showsSetup: Setup? = nil
+    static let showsSetup: SetupScreen? = nil
     static let startsOnAfterScreen = false
     static let locationNotice: LocationNotice? = nil
     static let showsNotificationsOff = false

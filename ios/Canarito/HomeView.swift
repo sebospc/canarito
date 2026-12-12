@@ -17,7 +17,8 @@ struct HomeView: View {
     @ScaledMetric(relativeTo: .headline) private var birdWidth = 26
 
     var body: some View {
-        let look = Look(state, receptor: Samples.state != nil ? "casa" : model.pairing?.receptor)
+        let isShared = model.isOnShared || Samples.isShared
+        let look = Look(state, receptor: isShared ? nil : Samples.state != nil ? "casa" : model.pairing?.receptor)
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
@@ -38,7 +39,7 @@ struct HomeView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("state")
                         if let action = look.action, dynamicTypeSize.isAccessibilitySize { actionButton(action).padding(.top, 8) }
-                        if let pairing = model.pairing ?? Samples.pairing { serverCard(pairing) }
+                        if let pairing = model.pairing ?? Samples.pairing { serverCard(pairing, isShared: isShared) }
                         if showsNotificationsOff { notificationsOffCard }
                         if let locationNotice { locationCard(locationNotice) }
                     }
@@ -77,12 +78,16 @@ struct HomeView: View {
         .padding(.top, 8)
     }
 
-    private func serverCard(_ pairing: Pairing) -> some View {
+    private func serverCard(_ pairing: Pairing, isShared: Bool) -> some View {
         Button(action: onShowSettings) {
             Card {
                 Text("Servidor").font(.footnote).foregroundStyle(Brand.textSecondary)
-                Text(verbatim: pairing.serverHost).font(.headline)
-                Text("Receptor: \(pairing.receptor)").font(.subheadline).foregroundStyle(Brand.textSecondary)
+                if isShared {
+                    Text("Servidor de Canarito").font(.headline)
+                } else {
+                    Text(verbatim: pairing.serverHost).font(.headline)
+                    Text("Receptor: \(pairing.receptor)").font(.subheadline).foregroundStyle(Brand.textSecondary)
+                }
             }
             .multilineTextAlignment(.leading)
         }
@@ -165,14 +170,20 @@ private struct Look {
     var action: Action?
     var pulses = false
 
+    /// `receptor` nil: the shared server, which has no receptor name to show.
     init(_ state: HomeState, receptor: String?) {
         switch state {
         case .notSetUp, .checking:
             self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Comprobando",
                       detail: "Hablando con tu servidor.")
         case .covered:
-            self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos",
-                      detail: "Te cubre el receptor «\(receptor ?? "")».", pulses: true)
+            let detail: LocalizedStringKey = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
+            self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)
+        case .notCovered where receptor == nil:
+            // Shared server: `listening` or `channel_ok` false (app-contract 4a).
+            self.init(symbol: "shield.slash", tint: Brand.canary, title: "Los avisos pueden no llegar",
+                      detail: "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos.",
+                      action: .init(kind: .retry, title: "Reintentar"))
         case .notCovered:
             self.init(symbol: "shield.slash", tint: Brand.canary, title: "Tu zona no tiene cobertura",
                       detail: "Ningún receptor de tu servidor te cubre ahora. No te llegarán avisos.")
@@ -180,8 +191,12 @@ private struct Look {
             // Shown by AlertView; kept for completeness.
             self.init(symbol: "exclamationmark.triangle.fill", tint: Brand.coral, title: "Aviso de sismo")
         case .error(.notificationsOff):
-            self.init(symbol: "checkmark.shield", tint: Brand.canary, title: "Avisos con la app abierta",
-                      detail: "Te cubre el receptor «\(receptor ?? "")». Mientras Canarito esté abierto, aquí verás y oirás los avisos.")
+            let detail: LocalizedStringKey = if let receptor {
+                "Te cubre el receptor «\(receptor)». Mientras Canarito esté abierto, aquí verás y oirás los avisos."
+            } else {
+                "Te cubre el servidor de Canarito. Mientras Canarito esté abierto, aquí verás y oirás los avisos."
+            }
+            self.init(symbol: "checkmark.shield", tint: Brand.canary, title: "Avisos con la app abierta", detail: detail)
         case .error(.timeSensitiveOff):
             self.init(symbol: "exclamationmark.triangle.fill", tint: Brand.canary, title: "Los avisos pueden no sonar",
                       detail: "Con un modo de Concentración activo, el aviso puede llegar en silencio.",
@@ -201,6 +216,10 @@ private struct Look {
             self.init(symbol: "bell.slash.fill", tint: Brand.coral, title: "Los avisos pueden no llegar",
                       detail: "Tu servidor no logra enviar avisos a tu iPhone. Avisa a quien lo administra.",
                       action: .init(kind: .retry, title: "Reintentar"))
+        case .error(.removedByServer) where receptor == nil:
+            // Unpairing here leads back to the consent screen, which joins again.
+            self.init(symbol: "link.badge.plus", tint: Brand.coral, title: "El servidor de Canarito ya no te conoce",
+                      detail: "Únete otra vez para volver a recibir avisos.", action: .init(kind: .pairAgain, title: "Unirme otra vez"))
         case .error(.removedByServer):
             self.init(symbol: "link.badge.plus", tint: Brand.coral, title: "Tu servidor ya no te conoce",
                       detail: "Vincula tu iPhone otra vez con un código nuevo.", action: .init(kind: .pairAgain, title: "Vincular de nuevo"))

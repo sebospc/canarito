@@ -59,6 +59,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// `willPresent` sees the same alert id and stays quiet.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        if SilenceWarning.isWake(userInfo: userInfo) {
+            // The shared server's daily wake (app-contract 4c): read the status, move the silence warning.
+            nonisolated(unsafe) let done = completionHandler
+            Task { @MainActor in
+                await model.backgroundRefresh()
+                done(.newData)
+            }
+            return
+        }
         MainActor.assumeIsolated {
             guard let alert = EarthquakeAlert(userInfo: userInfo) else { return completionHandler(.noData) }
             _ = model.received(alert)

@@ -14,6 +14,7 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
     static func answer(method: String, path: String) -> (status: Int, body: String) {
         switch (method, path) {
         case ("POST", "/v1/handles"): (200, #"{"handle":"fake-handle"}"#)
+        case ("POST", "/v1/register"): (200, #"{"device_id":"d_shared","device_key":"fake-shared-key"}"#)
         case ("POST", "/v1/pair"): (200, #"{"device_id":"d_fake","device_key":"fake-key","receptor":"casa","language":"es"}"#)
         case ("PUT", "/v1/device"), ("DELETE", "/v1/device"), ("POST", "/v1/position"), ("POST", "/v1/test"): (204, "")
         case ("GET", "/v1/status"): (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true}"#)

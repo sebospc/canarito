@@ -6,6 +6,7 @@ struct SettingsView: View {
     let model: AppModel
     @State private var confirmingUnpair = false
     @State private var unpairFailed = false
+    @State private var confirmingLeave = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -14,8 +15,12 @@ struct SettingsView: View {
             List {
                 if let pairing = model.pairing ?? Samples.pairing {
                     Section {
-                        LabeledContent("Servidor") { Text(verbatim: pairing.serverHost) }
-                        LabeledContent("Receptor") { Text(verbatim: pairing.receptor) }
+                        if isShared {
+                            LabeledContent("Servidor") { Text("Servidor de Canarito") }
+                        } else {
+                            LabeledContent("Servidor") { Text(verbatim: pairing.serverHost) }
+                            LabeledContent("Receptor") { Text(verbatim: pairing.receptor) }
+                        }
                         if case .ok(let status, _) = model.status {
                             LabeledContent("Estado") { Text(status.covered ? "Te cubre" : "Sin cobertura") }
                         }
@@ -23,11 +28,36 @@ struct SettingsView: View {
                     .listRowBackground(Brand.surface)
                 }
                 Section {
-                    Text("A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
-                    Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
-                    Text("El responsable de lo que guarda el servidor es quien lo administra.")
+                    if isShared, let shared = model.sharedServer {
+                        Text("Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
+                        Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("Responde por el servidor de Canarito \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
+                        if let proof = model.consentLog.acceptance(of: shared) {
+                            Text("Aceptaste la política del \(proof.policyDate.formatted(date: .long, time: .omitted)) el \(proof.at.formatted(date: .long, time: .shortened)).")
+                                .accessibilityIdentifier("consentProof")
+                        }
+                    } else {
+                        Text("A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
+                        Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("El responsable de lo que guarda el servidor es quien lo administra.")
+                    }
                 } header: { Text("Qué se envía") }
                 .listRowBackground(Brand.surface)
+                if model.sharedServer != nil, model.pairing != nil || Samples.pairing != nil {
+                    Section {
+                        if isShared {
+                            Button("Usar mi propio servidor") { model.chooseOwnServer(); dismiss() }
+                                .accessibilityIdentifier("useOwnServer")
+                        } else {
+                            Button("Usar el servidor por defecto") { model.chooseShared(); dismiss() }
+                                .accessibilityIdentifier("useSharedServer")
+                        }
+                    } footer: {
+                        Text(isShared ? "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta."
+                                      : "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta.")
+                    }
+                    .listRowBackground(Brand.surface)
+                }
                 Section {
                     Button { Task { await model.sendTestAlert() } } label: { Label("Enviar aviso de prueba", systemImage: "speaker.wave.2.fill") }
                         .disabled(model.testAlertStatus == .sending)
@@ -37,20 +67,32 @@ struct SettingsView: View {
                 .listRowBackground(Brand.surface)
                 Section {
                     Button("Cómo se usan tus datos") { if let url = URL(string: IntroView.privacyLink) { openURL(url) } }
-                    Button("Desvincular este iPhone", role: .destructive) { confirmingUnpair = true }
-                        .accessibilityIdentifier("unpair")
-                        .confirmationDialog("¿Desvincular este iPhone?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
-                            Button("Desvincular", role: .destructive) {
-                                Task {
-                                    if await model.unpair(force: false) { dismiss() } else { unpairFailed = true }
+                    if isShared {
+                        Button("Salir de este servidor", role: .destructive) { confirmingLeave = true }
+                            .accessibilityIdentifier("leaveShared")
+                            .confirmationDialog("¿Salir del servidor de Canarito?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+                                Button("Salir de este servidor", role: .destructive) {
+                                    Task { await model.leaveShared(); dismiss() }
                                 }
+                            } message: {
+                                Text("El servidor borra este iPhone y dejarás de recibir sus avisos. Si no responde ahora, Canarito lo intenta de nuevo cada vez que abras la app.")
                             }
-                        } message: { Text("Dejarás de recibir avisos de este servidor.") }
-                        .confirmationDialog("No pudimos avisar al servidor", isPresented: $unpairFailed, titleVisibility: .visible) {
-                            Button("Desvincular de todos modos", role: .destructive) {
-                                Task { _ = await model.unpair(force: true); dismiss() }
-                            }
-                        } message: { Text("Si desvinculas ahora, el servidor seguirá creyendo que este iPhone existe hasta que su administrador lo quite.") }
+                    } else {
+                        Button("Desvincular este iPhone", role: .destructive) { confirmingUnpair = true }
+                            .accessibilityIdentifier("unpair")
+                            .confirmationDialog("¿Desvincular este iPhone?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
+                                Button("Desvincular", role: .destructive) {
+                                    Task {
+                                        if await model.unpair(force: false) { dismiss() } else { unpairFailed = true }
+                                    }
+                                }
+                            } message: { Text("Dejarás de recibir avisos de este servidor.") }
+                            .confirmationDialog("No pudimos avisar al servidor", isPresented: $unpairFailed, titleVisibility: .visible) {
+                                Button("Desvincular de todos modos", role: .destructive) {
+                                    Task { _ = await model.unpair(force: true); dismiss() }
+                                }
+                            } message: { Text("Si desvinculas ahora, el servidor seguirá creyendo que este iPhone existe hasta que su administrador lo quite.") }
+                    }
                 } footer: {
                     Text("Esta app no es un sistema oficial. Puede fallar o llegar tarde, y no reemplaza las indicaciones de las autoridades.")
                 }
@@ -67,6 +109,8 @@ struct SettingsView: View {
         }
         .preferredColorScheme(.dark)
     }
+
+    private var isShared: Bool { model.isOnShared || Samples.isShared }
 
     private var testLine: LocalizedStringKey? {
         switch model.testAlertStatus {

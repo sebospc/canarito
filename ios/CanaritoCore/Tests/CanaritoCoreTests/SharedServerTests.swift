@@ -28,16 +28,18 @@ final class SharedServerTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_791_650_000)
     private let own = Pairing(server: URL(string: "https://casa.example.org")!, relay: URL(string: "https://relay.example.org")!,
                               serverID: "s", deviceID: "d_old", receptor: "casa", language: "es")
-    private let shared = SharedServer(server: URL(string: "https://shared.example.org")!, relay: URL(string: "https://relay.example.org")!,
-                                      serverID: "s2")
+    private let shared = SharedServer.example
 
     // (b)
     func testWithNoDefaultServerTheAppBehavesAsNow() {
         XCTAssertNil(SharedServer.default, "the address waits on the owner (panel be0ead)")
-        XCTAssertFalse(SharedServer.joinsOnLaunch(SharedServer.default, pairing: nil, leftOnPurpose: false))
-        XCTAssertTrue(SharedServer.joinsOnLaunch(shared, pairing: nil, leftOnPurpose: false))
-        XCTAssertFalse(SharedServer.joinsOnLaunch(shared, pairing: own, leftOnPurpose: false), "already has a server")
-        XCTAssertFalse(SharedServer.joinsOnLaunch(shared, pairing: nil, leftOnPurpose: true), "left it on purpose")
+        func screen(_ shared: SharedServer?, pairing: Pairing?, leftShared: Bool = false) -> SetupScreen? {
+            SetupScreen.derive(SetupInputs(hasSeenIntro: true, pairing: pairing, shared: shared, consent: .first, leftShared: leftShared))
+        }
+        XCTAssertEqual(screen(SharedServer.default, pairing: nil), .pair, "no default server: the QR, as before")
+        XCTAssertEqual(screen(shared, pairing: nil), .consent(policyChanged: false))
+        XCTAssertNil(screen(shared, pairing: own), "already has a server")
+        XCTAssertEqual(screen(shared, pairing: nil, leftShared: true), .pair, "left it on purpose")
         let pairing = shared.pairing(DeviceCredentials(deviceID: "d_1", deviceKey: "k"))
         XCTAssertEqual(pairing.server, shared.server)
         XCTAssertEqual(pairing.serverID, "s2")

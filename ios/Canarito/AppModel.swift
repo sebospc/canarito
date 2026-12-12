@@ -20,6 +20,18 @@ enum PairingProblem: Equatable {
     case other(String)
 }
 
+/// Why joining the shared server did not finish. `503 full` is not here: it has its own screen.
+enum JoinProblem: Equatable {
+    case noPushToken
+    case pushRegistrationFailed(String)
+    /// `/v1/register` needs a position, and none came: location is off or the phone cannot find itself.
+    case noPosition
+    /// 429: more than 10 new phones in an hour from this network.
+    case tooMany
+    case unreachable
+    case other(String)
+}
+
 enum TestAlertStatus: Equatable {
     case idle, sending, sent, tooSoon, failed
 }
@@ -32,12 +44,17 @@ final class AppModel {
     private enum Key {
         static let pairing = "pairing", deviceKey = "device-key", registeredToken = "registered-token"
         static let lastPosition = "last-sent-position", introDone = "intro-done", notifiedProblem = "notified-problem"
+        static let leftShared = "left-shared-server"
     }
 
     private let service: any CanaritoService
     private let store: any KeyValueStore
     private let secrets: any SecretStore
     private let seenAlerts: SeenAlerts
+    private let pendingLeaves: PendingLeaves
+    let consentLog: ConsentLog
+    /// The project's server, nil until it exists (debug builds can fake one for screenshots).
+    let sharedServer = SharedServer.default ?? Samples.sharedServer
     private let location = LocationService()
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Canarito", category: "app")
 
@@ -57,10 +74,18 @@ final class AppModel {
     private(set) var testAlertStatus: TestAlertStatus = .idle
     /// A canarito://pair link that arrived by URL: the person confirms before the secret is spent.
     var pendingInvite: PairingInvite?
+    private(set) var leftShared: Bool
+    private(set) var wantsOwnServer = false
+    private(set) var wantsShared = false
+    private(set) var sharedFull = false
+    /// Bumped when the consent log changes, so the screens that read it redraw.
+    private(set) var consentVersion = 0
 
     private var registeredToken: String?
     private var lastSentPosition: RoundedPosition?
     private var pendingPosition: RoundedPosition?
+    /// The last fix, rounded, even with no server yet: `/v1/register` needs one.
+    private var latestPosition: RoundedPosition?
     private var pollTask: Task<Void, Never>?
     private var isSyncingToken = false
 
@@ -69,6 +94,9 @@ final class AppModel {
         self.store = store
         self.secrets = secrets
         seenAlerts = SeenAlerts(store: store)
+        pendingLeaves = PendingLeaves(store: store, secrets: secrets, service: service)
+        consentLog = ConsentLog(store: store)
+        leftShared = store.string(forKey: Key.leftShared) != nil
         pairing = store.data(forKey: Key.pairing).flatMap { try? JSONDecoder().decode(Pairing.self, from: $0) }
         registeredToken = store.string(forKey: Key.registeredToken)
         hasSeenIntro = store.string(forKey: Key.introDone) != nil
@@ -90,12 +118,30 @@ final class AppModel {
         return .registered
     }
 
+    var setupScreen: SetupScreen? {
+        _ = consentVersion
+        guard let sharedServer else {
+            return SetupScreen.derive(SetupInputs(hasSeenIntro: hasSeenIntro, pairing: pairing, shared: nil, consent: .none,
+                                                  leftShared: leftShared, wantsOwnServer: wantsOwnServer))
+        }
+        return SetupScreen.derive(SetupInputs(hasSeenIntro: hasSeenIntro, pairing: pairing, shared: sharedServer,
+                                              consent: consentLog.need(for: sharedServer), leftShared: leftShared,
+                                              wantsOwnServer: wantsOwnServer, wantsShared: wantsShared, sharedFull: sharedFull))
+    }
+
+    var isOnShared: Bool { sharedServer?.isServer(of: pairing) == true }
+
     var locationNotice: LocationNotice? { HomeState.locationNotice(location: locationAccess, status: status) }
     var deviceKey: String? { secrets.secret(forKey: Key.deviceKey) }
 
     // MARK: lifecycle
 
     func launched() {
+        // A leave that failed before (switch or «Salir de este servidor») is tried again at every launch.
+        Task { await pendingLeaves.retry() }
+        #if DEBUG
+        if Samples.fakePosition { latestPosition = PositionPolicy.rounded(Fix(lat: 4.71, lon: -74.07, timestamp: Date())) }
+        #endif
         location.start()
         refreshPermissions()
         if notifications == .granted { UIApplication.shared.registerForRemoteNotifications() }
@@ -215,15 +261,10 @@ final class AppModel {
             let result = try await service.pair(invite: invite, handle: handle, deviceName: UIDevice.current.name)
             let paired = Pairing(server: invite.server, relay: invite.relay, serverID: invite.serverID, deviceID: result.deviceID,
                                  receptor: result.receptor, language: result.language)
-            secrets.set(secret: result.deviceKey, forKey: Key.deviceKey)
-            store.set(data: try? JSONEncoder().encode(paired), forKey: Key.pairing)
-            store.set(string: token, forKey: Key.registeredToken)
-            store.set(data: nil, forKey: Key.lastPosition)
-            pairing = paired
-            registeredToken = token
-            lastSentPosition = nil
-            status = .unknown
+            await leaveOldServer(for: paired)
+            save(paired, deviceKey: result.deviceKey, token: token, sentPosition: nil)
             pendingInvite = nil
+            wantsOwnServer = false
         } catch .rejected(let code) {
             return code == "bad_secret" ? .badSecret : .other(code)
         } catch {
@@ -268,6 +309,117 @@ final class AppModel {
         return await Polling.wait(attempts: 120, interval: .milliseconds(250), giveUp: { apnsFailed }) { apnsToken }
     }
 
+    private func save(_ paired: Pairing, deviceKey: String, token: String, sentPosition: RoundedPosition?) {
+        secrets.set(secret: deviceKey, forKey: Key.deviceKey)
+        store.set(data: try? JSONEncoder().encode(paired), forKey: Key.pairing)
+        store.set(string: token, forKey: Key.registeredToken)
+        store.set(data: sentPosition.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.lastPosition)
+        pairing = paired
+        registeredToken = token
+        lastSentPosition = sentPosition
+        status = .unknown
+    }
+
+    /// Make-before-break: called only once the new server took the phone. A leave that fails is retried at launch.
+    private func leaveOldServer(for joined: Pairing) async {
+        guard let old = pairing, old.server != joined.server, let key = deviceKey else { return }
+        await pendingLeaves.leave(old, deviceKey: key)
+        // Leaving the shared server for an own one withdraws the yes too: the proof must not say "accepted" for
+        // a server the phone left.
+        if let shared = sharedServer, shared.isServer(of: old) {
+            consentLog.record(.withdrawn, to: shared, at: Date())
+            consentVersion += 1
+        }
+    }
+
+    // MARK: the shared server
+
+    func chooseOwnServer() {
+        wantsOwnServer = true
+        wantsShared = false
+        sharedFull = false
+    }
+
+    func chooseShared() {
+        wantsShared = true
+        wantsOwnServer = false
+        sharedFull = false
+    }
+
+    /// Back to where the person was: their current server, or the first screen that applies.
+    func cancelChoice() {
+        wantsOwnServer = false
+        wantsShared = false
+        sharedFull = false
+    }
+
+    /// «Aceptar» on the consent screen: the yes is kept first, then the phone joins (contract 2a, 2e).
+    func acceptAndJoin() async -> JoinProblem? {
+        guard let shared = sharedServer else { return .unreachable }
+        consentLog.record(.accepted, to: shared, at: Date())
+        consentVersion += 1
+        return await join(shared)
+    }
+
+    /// «Reintentar» on the full screen: the yes was already given and kept.
+    func retryJoin() async -> JoinProblem? {
+        guard let shared = sharedServer else { return .unreachable }
+        return await join(shared)
+    }
+
+    private func join(_ shared: SharedServer) async -> JoinProblem? {
+        guard let token = await waitForToken() else {
+            return apnsFailed ? .pushRegistrationFailed(apnsError ?? "") : .noPushToken
+        }
+        location.requestFreshFix()
+        guard let position = await Polling.wait(attempts: 60, interval: .milliseconds(250), giveUp: { locationAccess == .denied },
+                                                value: { latestPosition })
+        else { return .noPosition }
+        do throws(ServerFailure) {
+            let handle = try await service.handle(relay: shared.relay, serverID: shared.serverID, apnsToken: token, environment: pushEnvironment)
+            let credentials = try await service.register(server: shared.server, handle: handle, position: position)
+            let joined = shared.pairing(credentials)
+            await leaveOldServer(for: joined)
+            // The server keeps the position sent with /v1/register: it counts as sent.
+            save(joined, deviceKey: credentials.deviceKey, token: token, sentPosition: position)
+        } catch .full {
+            sharedFull = true
+            return nil
+        } catch .tooMany {
+            return .tooMany
+        } catch .rejected(let code) {
+            return .other(code)
+        } catch {
+            return .unreachable
+        }
+        leftShared = false
+        store.set(string: nil, forKey: Key.leftShared)
+        cancelChoice()
+        location.start()
+        await refreshStatus()
+        return nil
+    }
+
+    /// «Aceptar» on a newer policy while already on the shared server: nothing to send, only the yes to keep.
+    func acceptNewPolicy() {
+        guard let shared = sharedServer else { return }
+        consentLog.record(.accepted, to: shared, at: Date())
+        consentVersion += 1
+    }
+
+    /// «Salir de este servidor»: deletes the phone there now or at a later launch, and withdraws the yes
+    /// (privacy page, "Cómo ejercerlos"). Never fails for the person: the retry is the app's job.
+    func leaveShared() async {
+        guard let shared = sharedServer, let pairing, isOnShared else { return }
+        if let key = deviceKey { await pendingLeaves.leave(pairing, deviceKey: key) }
+        consentLog.record(.withdrawn, to: shared, at: Date())
+        consentVersion += 1
+        leftShared = true
+        store.set(string: "1", forKey: Key.leftShared)
+        cancelChoice()
+        forgetPairing()
+    }
+
     /// Returns false when the server could not be told; the caller may then forget the pairing anyway.
     func unpair(force: Bool) async -> Bool {
         if let pairing, let key = deviceKey, !force {
@@ -299,8 +451,9 @@ final class AppModel {
     // MARK: position
 
     private func gotFix(_ fix: Fix) {
+        latestPosition = PositionPolicy.rounded(fix)
         guard pairing != nil else { return }
-        pendingPosition = PositionPolicy.rounded(fix)
+        pendingPosition = latestPosition
         Task { await sendPendingPosition() }
     }
 
@@ -330,12 +483,12 @@ final class AppModel {
             let answer = try await service.status(pairing: pairing, deviceKey: key)
             now = Date()
             status = .ok(answer, at: now)
-            scheduleDeadManReminder()
         } catch .unauthorized {
             status = .notPaired
         } catch {
             status = .failed
         }
+        await applySilenceWarning()
     }
 
     private func noteFailure(_ failure: ServerFailure) {
@@ -380,16 +533,32 @@ final class AppModel {
 
     private static let deadManIdentifier = "dead-man"
 
-    /// If the app has not heard from the server for 8 days (it was never opened, or iOS stopped waking it),
-    /// say so. Rescheduled after every answer, so it only fires when the answers stopped.
-    private func scheduleDeadManReminder() {
+    /// After each status read (SilenceWarning, design §6). Any answer moves the "server went quiet" warning ahead,
+    /// 30 h on the shared server and 8 days on an own one: its text says the server stopped answering, which is
+    /// false while it answers, even with bad news. An answer that is not healthy says the problem now, once.
+    private func applySilenceWarning() async {
+        let shared = isOnShared
+        if case .ok(_, let at) = status {
+            scheduleDeadManReminder(at: at + (shared ? SilenceWarning.sharedDelay : SilenceWarning.ownDelay))
+        }
+        // Open, home already shows it; in the background (a wake push, a refresh) only a notification can.
+        if SilenceWarning.after(status, shared: shared) == .warnNow, UIApplication.shared.applicationState != .active {
+            await notifyProblemOnce()
+        }
+    }
+
+    /// If the app has not heard from the server by `date` (it was never opened, or iOS stopped waking it), say so.
+    /// Rescheduled after every healthy answer, so it only fires when the answers stopped.
+    private func scheduleDeadManReminder(at date: Date) {
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Comprueba tus avisos de sismo")
-        content.body = String(localized: "Hace 8 días que Canarito no habla con tu servidor. Abre la app para comprobar que sigues cubierto.")
+        content.body = isOnShared
+            ? String(localized: "Hace más de un día que Canarito no sabe nada del servidor. Abre la app para comprobar que sigues cubierto.")
+            : String(localized: "Hace 8 días que Canarito no habla con tu servidor. Abre la app para comprobar que sigues cubierto.")
         content.interruptionLevel = .timeSensitive
         content.sound = .default
         let request = UNNotificationRequest(identifier: Self.deadManIdentifier, content: content,
-                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 8 * 24 * 3600, repeats: false))
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(date.timeIntervalSinceNow, 60), repeats: false))
         UNUserNotificationCenter.current().add(request)
     }
 
@@ -401,12 +570,21 @@ final class AppModel {
 
     /// iOS wakes the app now and then. When the server or the push path is broken, say it once with a
     /// local notification: silence must not look like safety.
+    /// Also the daily wake push of a shared server (app-contract 4c): one status read.
     func backgroundRefresh() async {
         await refresh()
-        let problem: HomeState.Problem? = if case .error(let problem) = state { problem } else { nil }
+        await notifyProblemOnce()
+    }
+
+    private func notifyProblemOnce() async {
         let serverProblems: [HomeState.Problem] = [.serverUnreachable, .receptorDown, .relayDown, .removedByServer, .notRegistered]
-        guard let problem, serverProblems.contains(problem) else { store.set(string: nil, forKey: Key.notifiedProblem); return }
-        let marker = String(describing: problem)
+        let marker: String? = switch state {
+        case .error(let problem) where serverProblems.contains(problem): String(describing: problem)
+        // A shared server not listening on this cell, or its channel in doubt, reads as not covered (4a).
+        case .notCovered: "notCovered"
+        default: nil
+        }
+        guard let marker else { store.set(string: nil, forKey: Key.notifiedProblem); return }
         guard store.string(forKey: Key.notifiedProblem) != marker else { return }
         store.set(string: marker, forKey: Key.notifiedProblem)
         let content = UNMutableNotificationContent()

@@ -2,7 +2,8 @@
 """Builds Canarito/Localizable.xcstrings (es source, en translation) and InfoPlist.xcstrings.
 
 Keys come from the compiler: build once, then run `python3 tools/strings.py <derived-data>`. With no
-argument it keeps the keys the catalog already has (the last build's), for a change to the text only.
+argument the keys are those of translations_en.py: a PC with no Xcode can add strings, and the next run
+with derived data checks them against the code (a key the code no longer uses shows as UNUSED there).
 English lives in tools/translations_en.py, with the alert keys of a shared server (PUSH_KEYS). A key without English fails the run: a screen in
 Spanish on an English phone is a bug, and the alert text is the one place it must never happen.
 """
@@ -46,13 +47,9 @@ def info_catalog():
     return {"sourceLanguage": "es", "strings": strings, "version": "1.0"}
 
 
-def catalog_keys(app):
-    return set(json.loads((app / "Localizable.xcstrings").read_text())["strings"]) - PUSH_KEYS.keys()
-
-
 def main():
     app = HERE.parent / "Canarito"
-    keys = extracted_keys(sys.argv[1]) if len(sys.argv) > 1 else catalog_keys(app)
+    keys = extracted_keys(sys.argv[1]) if len(sys.argv) > 1 else set(EN)
     missing = sorted(keys - EN.keys())
     unused = sorted(EN.keys() - keys)
     if missing:

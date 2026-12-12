@@ -130,6 +130,67 @@ EN = {
     "¿Desvincular este iPhone?": "Unlink this iPhone?",
     "¿No puedes escanear? Pega el enlace que muestra el servidor.": "Cannot scan? Paste the link the server shows.",
     "¿Vincular este iPhone con este servidor?": "Link this iPhone to this server?",
+    # The shared server (cn-31v.9 slice 2): consent, full server, settings, home, intro and pairing.
+    "Aceptar": "Accept",
+    "Conectando…": "Connecting…",
+    "Antes de usar el servidor de Canarito": "Before you use the Canarito server",
+    "Cambió la política del servidor de Canarito": "The Canarito server's policy changed",
+    "Léela antes de seguir. Mientras tanto, los avisos siguen llegando.": "Read it before you go on. In the meantime, alerts keep arriving.",
+    "Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP.":
+        "To warn you of earthquakes where you are, the Canarito server keeps your position rounded to 1 km, an identifier to send you notifications and a fingerprint of this iPhone. It does not keep your name, your email or your IP.",
+    "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo.":
+        "They are used only to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you.",
+    "Lo administra %@, %@. Correo %@, teléfono %@.": "It is run by %@, %@. Email %@, phone %@.",
+    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@.":
+        "You can see, correct or delete your data and withdraw this permission at any time, with \u201cLeave this server\u201d in Settings or by writing to %@.",
+    "Política vigente desde el %@.": "Policy in force since %@.",
+    "Leer la política completa": "Read the full policy",
+    "Salir de este servidor": "Leave this server",
+    "Usar mi propio servidor": "Use my own server",
+    "Usar el servidor por defecto": "Use the default server",
+    "Usar el servidor de Canarito": "Use the Canarito server",
+    "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio.":
+        "The Canarito server needs your location, rounded to 1 km, to know where to warn you. Turn it on in Settings or use a server of your own.",
+    "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde.":
+        "Many iPhones joined from your network in the last hour. Try again later.",
+    "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo.":
+        "We could not reach the Canarito server. Check your connection and try again.",
+    "El servidor de Canarito rechazó la solicitud (%@).": "The Canarito server refused the request (%@).",
+    "El servidor de Canarito está lleno": "The Canarito server is full",
+    "Ahora no tiene espacio para otro iPhone, así que no te llegarán avisos por él. Puedes usar un servidor propio o volver a intentarlo más tarde.":
+        "It has no room for another iPhone right now, so no alerts will reach you through it. You can use a server of your own or try again later.",
+    "No pudimos unirte. Vuelve a intentarlo más tarde.": "We could not add you. Try again later.",
+    "Servidor de Canarito": "Canarito server",
+    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
+        "To the Canarito server: your position rounded to 1 km, at the start and when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
+    "Responde por el servidor de Canarito %@, %@. Correo %@, teléfono %@.": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@.",
+    "Aceptaste la política del %@ el %@.": "You accepted the policy of %@ on %@.",
+    "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.":
+        "If you have your own Canarito server, link it with its QR. This iPhone leaves the Canarito server only once yours accepts it.",
+    "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta.":
+        "The Canarito server works with no QR. This iPhone leaves your server only once the Canarito one accepts it.",
+    "¿Salir del servidor de Canarito?": "Leave the Canarito server?",
+    "El servidor borra este iPhone y dejarás de recibir sus avisos. Si no responde ahora, Canarito lo intenta de nuevo cada vez que abras la app.":
+        "The server deletes this iPhone and you will stop getting its alerts. If it does not answer now, Canarito tries again each time you open the app.",
+    "Te cubre el servidor de Canarito.": "The Canarito server covers you.",
+    "Te cubre el servidor de Canarito. Mientras Canarito esté abierto, aquí verás y oirás los avisos.":
+        "The Canarito server covers you. While Canarito is open, you will see and hear alerts here.",
+    "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos.":
+        "The Canarito server is not listening to your area yet, or its alert channel has a problem. Check again in a few minutes.",
+    "El servidor de Canarito ya no te conoce": "The Canarito server no longer knows you",
+    "Únete otra vez para volver a recibir avisos.": "Join again to get alerts again.",
+    "Unirme otra vez": "Join again",
+    "Hace más de un día que Canarito no sabe nada del servidor. Abre la app para comprobar que sigues cubierto.":
+        "Canarito has not heard from the server for more than a day. Open the app to check you are still covered.",
+    "Avisos de sismo en tu iPhone.": "Earthquake alerts on your iPhone.",
+    "Cuando el servidor de Canarito recibe una alerta temprana de sismo para tu zona, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.":
+        "When the Canarito server gets an earthquake early warning for your area, your iPhone sounds. For that it asks to send you notifications: you can say no and turn them on later.",
+    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.":
+        "To know where to warn you, Canarito sends the server your position rounded to 1 km, only when you move. Your exact position never leaves the iPhone.",
+    "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional.":
+        "It works as soon as you install it. No sign-up, no email, no ads. Linking a server of your own is optional.",
+    "Solo si tienes tu propio servidor de Canarito. Si no, usa el servidor de Canarito: funciona sin QR.":
+        "Only if you have your own Canarito server. If not, use the Canarito server: it works with no QR.",
 }
 
 # Permission prompts (project.yml INFOPLIST_KEY_*), English; Spanish is the base value.
