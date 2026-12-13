@@ -3,25 +3,58 @@
 </p>
 
 Android phones get earthquake early warnings from Google. Canarito brings them to everything
-else. It runs an Android emulator on your computer, tells it that it is at your home, and
-sends its warnings to your iPhone through the free
-[Canarito app](https://apps.apple.com/app/canarito/id6821447675), and to anything else you
-subscribe: your mother's phone, a laptop, or a light in Home Assistant.
+else. On an iPhone, install the free
+[Canarito app](https://apps.apple.com/app/canarito/id6821447675), accept, and it works: the
+warnings come from the Canarito server, with no account and nothing to set up. If you want them
+on another device, such as your mother's phone, a laptop or a light in Home Assistant, you can
+run Canarito on your own computer.
 
 ## How it works
 
-<p align="center"><img src="docs/mesh.svg" alt="Quake, Google, receptors on your computer, ntfy, and any device that subscribes" width="100%"></p>
+<p align="center"><img src="docs/mesh.svg" alt="Quake, Google, the Canarito server and the iPhone app; or receptors on your computer, ntfy, and any device that subscribes" width="100%"></p>
 
-Google decides who gets an alert by the location the device reports, and an emulator with a
-fake location is enough. In September 2026 real quakes in Colombia reached our emulators.
+Google decides who gets an alert by the location the device reports. There are two ways to use
+that, and the iPhone app works with either.
+
+**The Canarito server** is the default. It has no Android in it: it connects to Google's push
+service the way a phone does and listens to the areas where its phones are. When an alert
+comes, it picks the phones inside the area that will shake and sends them a push through Apple.
+It only sends to the iPhone app.
+
+**Your own server** is optional. An Android emulator on your computer reports that it is at your
+home, gets the alert, and Canarito sends it to your iPhone and to anything that reads an
+[ntfy](https://ntfy.sh) link. In September 2026 real quakes in Colombia reached our emulators.
 The ones inside the alert radius got the warning; the ones 478 km away got nothing.
 
-The emulator runs on your computer. The Canarito app gets the alert as a push from your
-computer. Other devices get it through [ntfy](https://ntfy.sh), a free push service. If you
-want everything under your control, [run your own ntfy](https://docs.ntfy.sh/install/) and pass
-`--notify-url`.
+## Start: the iPhone app
 
-## Start
+You need an iPhone with iOS 26 or later.
+
+1. Install [Canarito from the App Store](https://apps.apple.com/app/canarito/id6821447675). It is
+   free.
+2. Open it, tap Continue, and allow notifications and location. Choose "Always" for location, so
+   the server still knows your area when you travel with the app closed.
+3. Read what the Canarito server keeps and tap Accept.
+
+In Settings, "Send a test alert" lets you hear it. For the first few minutes the app can say
+"Alerts may not arrive", until the server starts listening to your area.
+
+The Canarito server cannot work without your location. It gets it rounded to about 1 km, when you
+join and when you move more than 1 km. It keeps that position, a sealed identifier that only
+Canarito's push relay can open, and a fingerprint of the app's key. It does not keep your name,
+email or IP address. "Leave this server", in Settings, deletes your phone from it. The
+[privacy page](https://canarito.app/en/privacy/) has the details and who answers for the data.
+
+The server and the relay run on AWS, and their code is in this repository: [`shared.py`](shared.py),
+[`lambda_app.py`](lambda_app.py), [`client/`](client) and [`relay/`](relay).
+
+## Run your own server
+
+This is for you if you want alerts on something that is not an iPhone, or if you would rather not
+depend on the Canarito server. Your own server needs the Android emulator: the listener with no
+Android works only as part of the Canarito server for now.
+
+### Set up a receptor
 
 You need macOS or Linux, Python 3.9 or newer, and the
 [Android SDK command line tools](https://developer.android.com/studio#command-line-tools-only)
@@ -34,7 +67,7 @@ python3 canarito.py setup --name home --lat 4.711 --lon -74.072    # your place,
 python3 canarito.py run --name home                                # leave it running
 ```
 
-If you did not build the app, `run` downloads it from the
+If you did not build the receptor app, `run` downloads it from the
 [v0.1.0 release](https://github.com/sebospc/canarito/releases/tag/v0.1.0) and installs it
 only if its SHA-256 matches the one written in `canarito.py`. To build it yourself instead
 (JDK 17): `echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew :android:assembleDebug`.
@@ -44,15 +77,21 @@ The first `setup` downloads Android, a few GB. `run` boots the emulator in about
 but Google's earthquake code inside it takes 15 to 60 minutes more the first time. Wait for
 the line `AEA registered` in the log. Before it, the receptor cannot get anything.
 
-## Connect your devices
+### Your iPhone
 
-### iPhone: the Canarito app
+Your computer runs `canarito.py serve` behind an HTTPS address. Then show a QR for the phone:
 
-Install [Canarito from the App Store](https://apps.apple.com/app/canarito/id6821447675), free,
-no account. Your computer runs `canarito.py serve` behind an HTTPS address, and
-`canarito.py pair --name home --server-url https://…` shows a QR. Scan it with the iPhone. The
-app shows if a receptor covers you, moves a receptor that follows you when you travel, and
-opens the alert on screen with sound.
+```bash
+python3 canarito.py pair --name home --server-url https://… --relay-url {CANARITO_RELAY_URL}
+```
+
+Both addresses are kept, so the next time `pair --name home` is enough. The relay is the piece that
+holds Apple's push key. It passes the alert to Apple and stores nothing.
+
+In the app, tap "Use my own server" when it asks you to accept the Canarito server, or later in
+Settings, and scan the QR. The phone leaves the Canarito server only once yours accepts it, and it
+uses one server at a time. The app shows if a receptor covers you, moves a receptor that follows
+you when you travel, and opens the alert on screen with sound.
 
 ### Everything else: ntfy
 
@@ -69,9 +108,10 @@ If messages show inside ntfy on an iPhone but no notification appears, delete nt
 it again, tap Allow when it asks about notifications, and only then add your topics. Adding
 topics before allowing notifications can leave the phone without push.
 
-On iPhone, ntfy cannot ring through silent mode or Focus: Apple keeps that for official alert
-apps. If you want something louder, a siren, a speaker or a light, subscribe it to the same
-link. Anything that can read ntfy can act on the alert.
+On iPhone, ntfy cannot ring through silent mode or Focus, and the Canarito app cannot ring
+through silent mode: Apple keeps that for apps with a special permission. If you want something
+louder, a siren, a speaker or a light, subscribe it to the same link. Anything that can read ntfy
+can act on the alert.
 
 `setup` also prints an admin link, for whoever runs the computer. Canarito uses it on its own:
 when the emulator stops answering, when Google's earthquake service does not start, when the
@@ -106,9 +146,10 @@ iPhones get the message late.
 
 </details>
 
-## Follow a person
+### Follow a person
 
-A receptor can follow one person's phone instead of staying at a place:
+The Canarito server already follows every phone on it. On your own server, a receptor can follow
+one person's phone instead of staying at a place:
 
 ```bash
 python3 canarito.py setup --name ana --follow --lat 4.711 --lon -74.072   # where it starts
@@ -184,8 +225,8 @@ home only. `setup` warns when the receptors would need more than 75% of the RAM.
 ### On a cloud server
 
 A computer at home sleeps, loses power and reboots for updates. A small cloud server does not,
-and it keeps your positions off your own network. We run one on AWS for two people (home plus
-two following receptors):
+and it keeps your positions off your own network. In October 2026 we ran one on AWS for two people (home
+plus two following receptors):
 
 - **Instance**: `r8i.large` (2 vCPU, 16 GB) as spot, persistent, stopped (not terminated) on
   interruption so the emulators keep their Google registration. It must be launched with
@@ -218,15 +259,30 @@ two following receptors):
 
 <p align="center"><img src="docs/warning.svg" alt="Warning time by distance: none at 20 and 50 km, about 10 s at 100 km, 38 s at 200 km, 67 s at 300 km" width="100%"></p>
 
-Google's alert took 18.1 s and Canarito added 0.8 s. Google says that only 36% of its own
-users get the alert before the shaking.
+Measured with a receptor: Google's alert took 18.1 s and Canarito added 0.8 s. Google says that
+only 36% of its own users get the alert before the shaking.
 
 ## What can go wrong
 
-| risk | what happens |
+| Risk | What to know |
 |---|---|
-| Google's terms | The emulator license covers app development only, and Google's data may not be redistributed without permission. Running this is your decision. |
-| Google can stop it | Google's anti-abuse system reads the emulator's sensors. It did not block alerts in our tests, and you will get no notice if that changes. |
+| Google's terms | Google's terms forbid passing its data on without permission, and Canarito has none. Running your own server also goes beyond the emulator's license, which covers app development only. That part is your decision. |
+| Google can stop it | Neither way is an official feed. Google does not document the push service the Canarito server connects to, and its anti-abuse system reads the emulator's sensors. It did not block alerts in our tests, and you will get no notice from Google if that changes. |
+
+### With the Canarito server
+
+| Risk | What to know |
+|---|---|
+| A silent channel | If Google stopped sending, it would look the same as no quakes. Every 30 minutes the server checks the public catalogs for a quake that should have reached one of its phones, and every 3 hours it tests the connection when there is a running alert to test it with. If that shows a problem, the app says "Alerts may not arrive". Until then you would not know. |
+| One server for everyone | If it stops, every phone on it stops getting alerts. The app says so when you open it, and warns you by itself after about 30 hours with no news from the server. |
+| Location | With location on "While Using", the server stays with the area where you last opened the app. |
+| Silent mode | With the iPhone in silent mode the alert does not sound. Apple allows that only with a special permission, which Canarito does not have. |
+| No room | The server takes a limited number of phones, 5,000 today. If it is full the app tells you, and you can use your own server. |
+
+### With your own server
+
+| Risk | What to know |
+|---|---|
 | Old location | On 24-Sep-2026 an emulator with a location about 25 hours old missed an alert. `run` reboots it every 18 hours, which leaves about 10 minutes without coverage each time. |
 | AEA never starts | One in eight of our new emulators never registered. After 90 minutes the admin link tells you; delete that emulator and run `setup` again. |
 | A following receptor trails | It moves at most every 5 minutes and Google takes a few minutes more, so the first minutes after a long trip can be uncovered. If OwnTracks stops sending, it stays at the last known place; after 6 hours without a position the admin link tells you. |
@@ -245,10 +301,12 @@ users get the alert before the shaking.
 - Play Services takes a GPS fix some minutes into each boot and then keeps it. It updates the
   location at most every 5 minutes, and only after a move of more than 1 km. The app holds
   GPS open, and `run` feeds the position during every boot.
-- Only the early warning goes out. The later notice (`eew_update`, which came 5 min 21 s after
-  the quake on 24-Sep) would turn "take cover" into wrong advice. If Google renames its alert
+- On the Canarito server the text depends on how much Google expects your area to shake: "Take cover
+  now" from intensity 5 (MMI), "You may feel shaking" for 3 and 4, and nothing below that.
+- From a receptor, only the early warning goes out. The later notice (`eew_update`, which came
+  5 min 21 s after the quake on 24-Sep) would turn "take cover" into wrong advice. If Google renames its alert
   channel, Canarito stops sending rather than guess.
-- The text has no distance, because Google's distance is from the emulator, not from you.
+- The text has no distance. With a receptor, Google's distance is from the emulator, not from you.
 - Google's magnitude is its own estimate. A quake the Colombian Geological Service measured
   at M3.6 arrived from Google as M4.46.
 - Google's alert radius is about 31 km for M4.5, 78 km for M5 and 346 km for M6, so an
@@ -257,7 +315,9 @@ users get the alert before the shaking.
 </details>
 
 <details>
-<summary>What we measured, 22-Sep to 7-Oct-2026</summary>
+<summary>What we measured</summary>
+
+Emulators, 22-Sep to 7-Oct-2026:
 
 - 23-Sep, M4.5 near Chaparral, Colombia: the emulator 19.5 km away got the alert; three
   others 478 km or more away did not.
@@ -271,6 +331,14 @@ users get the alert before the shaking.
   is why Bucaramanga, above a deep nest of quakes, gets the most alerts in Colombia.
 - None of 65 Colombian alerts in three years was the full-screen kind.
 
+The listener with no Android, 8 to 13-Dec-2026, on a computer, with 229 areas around the world:
+
+- It got six live earthquake alerts, 5.4 to 29.4 s after the quake began by Google's clock and at
+  most 0.2 s after Google issued each one. At least five of the six are in the USGS or EMSC catalogs.
+- In the same days the catalogs list 34 quakes inside, or near the edge of, Google's alert radius
+  of those areas that gave no alert. We do not know how many of them Google never sent.
+- Those alerts were recorded, not sent to a phone.
+
 </details>
 
 ## History
@@ -278,11 +346,13 @@ users get the alert before the shaking.
 Canarito started in September 2026 as a paid iPhone app for Colombia and Chile, with a fleet
 of emulators on AWS, a gateway to Apple's push service and a native iOS app. It stopped before
 launch. A paid product had no answer to the terms problem, and the servers cost money every
-month. This repository keeps the part one family can run alone.
+month. What was left was the part one family can run alone, which is now "your own server". In
+December 2026 we found a way to get the alerts with no Android. That made a small shared server
+possible, and the app now uses it by default. It is still free, with no company behind it.
 
-Ideas nobody has built yet: read the emulator's real location age instead of rebooting every
-18 hours, and run one receptor for a whole neighborhood. Official access to the alert feed,
-from Google or a national seismological service, would make all of this unnecessary.
+One idea nobody has built yet: read the emulator's real location age instead of rebooting every
+18 hours. Official access to the alert feed, from Google or a national seismological service,
+would make all of this unnecessary.
 
 > [!WARNING]
 > Canarito is a hack around a system we don't own. It is not official, it breaks Google's

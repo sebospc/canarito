@@ -88,12 +88,14 @@ def banner():
 STRINGS = {
     "en": {
         "quake": "Quake", "detects": "detects it with", "phones": "real Android phones",
-        "computer": "Your computer", "receptors": (("home", "Bogotá"), ("parents", "Cali")),
+        "server": "Canarito server", "server_1": "listens where you are,", "server_2": "with no Android",
+        "app": "Canarito app", "app_1": "on your iPhone",
+        "computer": "Your computer, optional", "receptors": (("home", "Bogotá"), ("parents", "Cali")),
         "receptor": "Receptor “{}”", "thinks": "thinks it is in {}", "private": "your private", "link": "link",
-        "devices": ("iPhone", "Android", "Laptop browser", "Desktop app", "Home Assistant", "Your script"),
-        "mesh_1": "One receptor per place you care about. Everyone who subscribes to the link gets the alert.",
-        "mesh_2": "Nothing in the middle is ours: your computer, a free ntfy server, your devices.",
-        "mesh_alt": "Quake, Google, receptors on your computer, ntfy, and any device that subscribes",
+        "devices": ("Android", "Laptop browser", "Desktop app", "Home Assistant", "Your script"),
+        "mesh_1": "On an iPhone, install the app and accept: the Canarito server does the rest.",
+        "mesh_2": "For any other device, run a receptor on your computer and subscribe the device to your ntfy link.",
+        "mesh_alt": "Quake, Google, the Canarito server and the iPhone app; or receptors on your computer, ntfy, and any device that subscribes",
         "panels": (("Install ntfy", "Free on iPhone, Android and the web."),
                    ("Subscribe to your link", "canarito.py setup prints it."),
                    ("Leave it be", "The next alert rings it.")),
@@ -106,12 +108,14 @@ STRINGS = {
     },
     "es": {
         "quake": "Sismo", "detects": "lo detecta con", "phones": "celulares Android reales",
-        "computer": "Tu computador", "receptors": (("casa", "Bogotá"), ("papás", "Cali")),
+        "server": "Servidor de Canarito", "server_1": "escucha donde estás,", "server_2": "sin ningún Android",
+        "app": "App de Canarito", "app_1": "en tu iPhone",
+        "computer": "Tu computador, opcional", "receptors": (("casa", "Bogotá"), ("papás", "Cali")),
         "receptor": "Receptor “{}”", "thinks": "cree que está en {}", "private": "tu enlace", "link": "privado",
-        "devices": ("iPhone", "Android", "Navegador", "App de escritorio", "Home Assistant", "Tu script"),
-        "mesh_1": "Un receptor por cada lugar que te importa. Quien se suscriba al enlace recibe el aviso.",
-        "mesh_2": "En el medio no hay nada nuestro: tu computador, un servidor gratis de ntfy y tus aparatos.",
-        "mesh_alt": "Sismo, Google, receptores en tu computador, ntfy y cualquier aparato suscrito",
+        "devices": ("Android", "Navegador", "App de escritorio", "Home Assistant", "Tu script"),
+        "mesh_1": "En un iPhone, instala la app y acepta: del resto se encarga el servidor de Canarito.",
+        "mesh_2": "Para cualquier otro aparato, pon un receptor en tu computador y suscribe el aparato a tu enlace de ntfy.",
+        "mesh_alt": "Sismo, Google, el servidor de Canarito y la app del iPhone; o receptores en tu computador, ntfy y cualquier aparato suscrito",
         "panels": (("Instala ntfy", "Gratis en iPhone, Android y la web."),
                    ("Suscríbete a tu enlace", "canarito.py setup te lo da."),
                    ("Y listo", "El próximo aviso suena ahí.")),
@@ -138,35 +142,48 @@ def link_preview(line_text):
 def mesh(t):
     out = []
     # Google side
-    out.append(quake(84, 230))
-    out.append(text(84, 300, t["quake"], 20, SUB, anchor="middle"))
-    out.append(box(150, 180, 196, 100))
-    out.append(text(248, 222, "Google", 24, TEXT, 700, anchor="middle"))
-    out.append(text(248, 252, t["detects"], 17, SUB, anchor="middle"))
-    out.append(text(248, 272, t["phones"], 17, SUB, anchor="middle"))
-    out.append(line([(132, 230), (144, 230)], CORAL) + arrow_head(146, 230, CORAL))
-    # Your computer with two receptors
-    out.append(box(396, 110, 330, 360, fill="none", stroke=TEAL, radius=22))
-    out.append(icon("laptop", 414, 124, TEAL))
-    out.append(text(462, 152, t["computer"], 22, TEAL, 700))
-    for (name, city), top in zip(t["receptors"], (196, 326)):
-        out.append(box(420, top, 282, 108, fill=TILE, stroke=TILE))
-        out.append(bird(434, top + 16, 44, stroke=12))
-        out.append(text(490, top + 44, t["receptor"].format(name), 19, TEXT, 700))
-        out.append(icon("pin", 488, top + 62, SUB, scale=.6))
-        out.append(text(514, top + 82, t["thinks"].format(city), 17, SUB))
-        out.append(line([(346, 230), (372, 230), (372, top + 54), (412, top + 54)]) + arrow_head(414, top + 54))
-        out.append(line([(702, top + 54), (748, top + 54), (748, 290), (770, 290)]) + arrow_head(772, 290))
+    out.append(quake(84, 250))
+    out.append(text(84, 320, t["quake"], 20, SUB, anchor="middle"))
+    out.append(box(150, 200, 196, 100))
+    out.append(text(248, 242, "Google", 24, TEXT, 700, anchor="middle"))
+    out.append(text(248, 272, t["detects"], 17, SUB, anchor="middle"))
+    out.append(text(248, 292, t["phones"], 17, SUB, anchor="middle"))
+    out.append(line([(132, 250), (144, 250)], CORAL) + arrow_head(146, 250, CORAL))
+    # The default: the Canarito server to the iPhone app
+    out.append(box(396, 96, 330, 112, fill=TILE, stroke=TEAL, radius=22))
+    out.append(bird(414, 122, 56, stroke=12))
+    out.append(text(486, 138, t["server"], 21, TEXT, 700))
+    out.append(text(486, 164, t["server_1"], 17, SUB))
+    out.append(text(486, 186, t["server_2"], 17, SUB))
+    out.append(line([(346, 250), (372, 250), (372, 152), (388, 152)]) + arrow_head(390, 152))
+    out.append(box(778, 96, 374, 112, fill=SURFACE, stroke=CANARY, radius=22))
+    out.append(icon("phone", 800, 124, TEXT, scale=1.4))
+    out.append(text(872, 146, t["app"], 22, TEXT, 700))
+    out.append(text(872, 174, t["app_1"], 17, SUB))
+    out.append(line([(726, 140), (770, 140)]) + arrow_head(772, 140))
+    # The optional way: your computer with two receptors
+    out.append(box(396, 240, 330, 264, fill="none", stroke=LINE, radius=22))
+    out.append(icon("laptop", 414, 250, TEAL))
+    out.append(text(462, 278, t["computer"], 20, TEAL, 700))
+    for (name, city), top in zip(t["receptors"], (302, 400)):
+        out.append(box(420, top, 282, 88, fill=TILE, stroke=TILE))
+        out.append(bird(434, top + 20, 44, stroke=12))
+        out.append(text(490, top + 36, t["receptor"].format(name), 19, TEXT, 700))
+        out.append(icon("pin", 488, top + 48, SUB, scale=.6))
+        out.append(text(514, top + 68, t["thinks"].format(city), 17, SUB))
+        out.append(line([(372, 250), (372, top + 44), (412, top + 44)]) + arrow_head(414, top + 44))
+        out.append(line([(702, top + 44), (740, top + 44), (740, 395), (770, 395)]) + arrow_head(772, 395))
+    out.append(line([(726, 264), (754, 264), (754, 176), (770, 176)]) + arrow_head(772, 176))
     # ntfy
-    out.append(box(778, 232, 140, 116, fill=SURFACE, stroke=CANARY))
-    out.append(text(848, 278, "ntfy", 26, TEXT, 700, anchor="middle"))
-    out.append(text(848, 306, t["private"], 16, SUB, anchor="middle"))
-    out.append(text(848, 326, t["link"], 16, SUB, anchor="middle"))
+    out.append(box(778, 337, 140, 116, fill=SURFACE, stroke=CANARY))
+    out.append(text(848, 383, "ntfy", 26, TEXT, 700, anchor="middle"))
+    out.append(text(848, 411, t["private"], 16, SUB, anchor="middle"))
+    out.append(text(848, 431, t["link"], 16, SUB, anchor="middle"))
     # Anything that listens
-    kinds = ("phone", "phone", "laptop", "desktop", "home", "script")
+    kinds = ("phone", "laptop", "desktop", "home", "script")
     for index, (kind, label) in enumerate(zip(kinds, t["devices"])):
-        y = 108 + index * 62
-        out.append(line([(918, 290), (956, 290), (956, y + 20), (980, y + 20)], CANARY, 2.5) + arrow_head(982, y + 20))
+        y = 247 + index * 56
+        out.append(line([(918, 395), (956, 395), (956, y + 20), (980, y + 20)], CANARY, 2.5) + arrow_head(982, y + 20))
         out.append(icon(kind, 992, y, TEXT))
         out.append(text(1042, y + 27, label, 18, TEXT))
     out.append(text(48, 560, t["mesh_1"], 19, SUB))

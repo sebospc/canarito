@@ -1,5 +1,9 @@
 # Screenshots
 
+**Retake before the first build with the Canarito server.** These are from the app that only paired with an own
+server: intro says "Avisos de sismo de tu servidor" and settings shows a receptor. The store text now
+says the app works with the Canarito server as soon as it is installed.
+
 Taken on the team simulator (iPhone 18 Pro Max, 1320x2868, status bar 9:41) from `-state` samples with
 the fake data of `Canarito/Samples.swift` (server canarito.example.org, receptor casa). Debug build.
 Order: intro, covered, alert, unreachable, settings. `es-MX/` and `en-US/`.

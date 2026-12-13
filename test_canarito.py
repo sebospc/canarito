@@ -2249,7 +2249,7 @@ class SiteBuildTest(unittest.TestCase):
     def test_todays_tree_needs_the_draft_flag(self):
         """Holds until launch fills the placeholders; then delete it."""
         self.assertEqual({name for _, name in self.build.unfilled(self.build.rendered())},
-                         {"{OWNER_NAME}", "{CANARITO_EMAIL}", "{EFFECTIVE_DATE}"})
+                         {"{EFFECTIVE_DATE}"})
         self.assertEqual(self.run_build()[0], 1)
         self.assertEqual(self.run_build("--draft")[0], 0)
 

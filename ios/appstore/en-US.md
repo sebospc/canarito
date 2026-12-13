@@ -4,43 +4,45 @@
 Canarito
 
 ## Subtitle [30]
-Earthquake alerts, your server
+Earthquake alerts on iPhone
 
 ## Promotional text [170]
-Your iPhone sounds when your server's receptor gets an earthquake early warning. Free, open source, no accounts.
+Install, accept, done: your iPhone sounds when an earthquake early warning comes for your area. Free, open source, no accounts.
 
 ## Keywords [100]
 earthquake,quake,alert,warning,emergency,safety,seismic,server,open source,sismo,temblor
 
 ## Description [4000]
-Canarito brings earthquake early warnings to your iPhone.
-
-It is part of an open source project. Someone runs a Canarito server (it can be you, or a friend or relative). The server has one or more receptors: devices at a fixed place that receive earthquake early warnings. When an alert arrives, the server sends it to your iPhone and it sounds.
+Canarito brings earthquake early warnings to your iPhone. It works as soon as you install it, with the Canarito server. It is free, open source, and has no accounts.
 
 How to use it
-1. On the server's computer run canarito.py pair. A QR code appears.
-2. Open Canarito, scan the QR and confirm the server's name.
-3. Allow notifications and location "Always".
+1. Open Canarito and allow notifications and location "Always".
+2. Read what the Canarito server keeps and tap Accept.
+3. In Settings, send a test alert to hear how it sounds.
 
 What the app does
-- Shows whether you are covered, whether your area has no coverage, or whether your server cannot be reached.
-- Sounds and shows an alert screen when there is an earthquake, with the safety position from Colombia's UNGRD guide.
-- Sends your server your position rounded to 1 km when you move, so the receptor is where you are.
+- Sounds and shows an alert screen when an earthquake alert comes for your area, with the safety position from Colombia's UNGRD guide.
+- Shows whether your alerts are on, whether they may not arrive, or whether the server cannot be reached.
+- Follows you when you travel: it sends your position rounded to 1 km at the start and when you move.
 - Tells you when something fails, so silence is not mistaken for safety.
+
+Your own server, if you want one
+Canarito is an open source project. You can run a server of your own, or use one that a friend or relative runs. You link it with a QR code. You do not need it to use the app.
 
 Privacy
 - No accounts, no email, no ads, no analytics.
-- Your exact position never leaves the iPhone. Only a position rounded to 1 km is sent, and only to the server you linked.
-- Whoever runs the server is responsible for what that server stores.
+- Your exact position never leaves the iPhone. Only a position rounded to 1 km is sent, and only to the server you use.
+- The Canarito server keeps that position, an identifier to send you notifications and a fingerprint of the app's key. It does not keep your name, email or IP address. "Leave this server", in Settings, deletes them.
+- On a server of your own, whoever runs it is responsible for what that server stores.
 - Alerts go through an open relay that only passes the alert to Apple and stores nothing.
 
 Important
-Canarito is not an official system. Alerts can arrive late, not arrive, or arrive without an earthquake. If you feel an earthquake, protect yourself even if nothing sounds.
+Canarito is not an official system. Alerts can arrive late, not arrive, or arrive without an earthquake. With the iPhone in silent mode, the alert does not sound. If you feel an earthquake, protect yourself even if nothing sounds.
 
-You need a Canarito server, your own or one run by someone you trust.
+The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
 
 ## What's New [4000]
-First version.
+Canarito now works as soon as you install it. The app uses the Canarito server: accept its policy and you are done, with no QR code. If you have a server of your own, it keeps working as before, and you can switch between the two in Settings.
 
 ## Support URL
 https://canarito.app/en/support/

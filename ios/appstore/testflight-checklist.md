@@ -3,7 +3,10 @@
 Before the first upload
 - [ ] APNs key (.p8) created, key id and team id given to devops for the relay secret.
 - [ ] Relay deployed with topic `app.canarito`, sandbox and production both answer.
-- [ ] https://canarito.app/privacy live (cn-6g7), URL entered in App Store Connect. The app already links it.
+- [ ] https://canarito.app/privacy live (cn-6g7) with no placeholder left, URL entered in App Store Connect. The app already links it.
+- [ ] Canarito server deployed and answering at its final address, {CANARITO_SERVER_URL}. `SharedServer.default` filled with it, the relay, the server id, the operator and the policy date. These are fixed in every installed copy.
+- [ ] support@canarito.app receives mail: the policy, the app and the support page give it.
+- [ ] Screenshots retaken on the Canarito server (screenshots/README.md).
 - [ ] Demo server up with `pair --name review --demo`, QR and link in the App Review notes field (review-notes.md), tested from a real iPhone.
 - [ ] Critical Alerts: request submitted by the owner. Build flag `CRITICAL_ALERTS` stays off until granted.
 
@@ -12,10 +15,12 @@ Build
 - [ ] Raise `CURRENT_PROJECT_VERSION` on every upload.
 
 On a real iPhone before inviting anyone (the Simulator cannot do these)
-- [ ] Pair by scanning the real QR from the live host.
+- [ ] First launch: Continue, allow both prompts, Accept. Home reads "Avisos activos" within a few minutes, with no QR.
+- [ ] Pair with an own server: "Usar mi propio servidor", scan the real QR from the live host. The Canarito server drops the phone.
+- [ ] Back to the Canarito server from Settings, then "Salir de este servidor": the server drops the phone.
 - [ ] Test alert arrives with the app killed, with the phone locked, and in a Focus mode.
 - [ ] Location "Always" prompt appears once; after granting, moving about 1.5 km sends one position (check server log).
-- [ ] Turn off the server: home screen goes to "No llegamos a tu servidor" within 2 minutes of opening.
+- [ ] Turn off the own server: home screen goes to "No llegamos a tu servidor" within 2 minutes of opening.
 - [ ] Unlink in Settings: the server drops the device.
 - [ ] Dynamic Type at the largest size on intro, home and alert.
 - [ ] VoiceOver reads home state and the alert screen.

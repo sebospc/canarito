@@ -6,43 +6,45 @@ Limits in brackets. Counts checked by `python3 check.py`.
 Canarito
 
 ## Subtitle [30]
-Avisos de sismo de tu servidor
+Avisos de sismo en tu iPhone
 
 ## Promotional text [170]
-Tu iPhone suena cuando el receptor de tu servidor recibe una alerta temprana de sismo. Gratis, de código abierto y sin cuentas.
+Instala, acepta y listo: tu iPhone suena cuando llega una alerta temprana de sismo para tu zona. Gratis, de código abierto y sin cuentas.
 
 ## Keywords [100]
 sismo,temblor,terremoto,alerta,aviso,emergencia,earthquake,servidor,código abierto,seguridad
 
 ## Description [4000]
-Canarito lleva a tu iPhone las alertas tempranas de sismo.
-
-Es parte de un proyecto de código abierto. Alguien instala un servidor de Canarito (puedes ser tú, o un amigo o familiar). El servidor tiene uno o más receptores: equipos en un lugar fijo que reciben las alertas tempranas de sismo. Cuando llega un aviso, el servidor se lo manda a tu iPhone y suena.
+Canarito lleva a tu iPhone las alertas tempranas de sismo. Funciona apenas la instalas, con el servidor de Canarito. Es gratis, de código abierto y sin cuentas.
 
 Cómo se usa
-1. En el computador del servidor ejecuta canarito.py pair. Aparece un código QR.
-2. Abre Canarito, escanea el QR y confirma el nombre del servidor.
-3. Permite las notificaciones y tu ubicación «Siempre».
+1. Abre Canarito y permite las notificaciones y tu ubicación «Siempre».
+2. Lee qué guarda el servidor de Canarito y toca Aceptar.
+3. En Ajustes, envía un aviso de prueba para oír cómo suena.
 
 Qué hace la app
-- Muestra si estás cubierto, si tu zona no tiene cobertura o si no se puede hablar con tu servidor.
-- Suena y muestra una pantalla de aviso cuando hay un sismo, con la posición de seguridad de la guía de la UNGRD de Colombia.
-- Envía a tu servidor tu posición redondeada a 1 km cuando te mueves, para que el receptor esté donde estás.
+- Suena y muestra una pantalla de aviso cuando llega una alerta de sismo para tu zona, con la posición de seguridad de la guía de la UNGRD de Colombia.
+- Muestra si tus avisos están activos, si pueden no llegar o si no se puede hablar con el servidor.
+- Te sigue cuando viajas: envía tu posición redondeada a 1 km al empezar y cuando te mueves.
 - Te avisa cuando algo falla, para que el silencio no se confunda con seguridad.
+
+Tu propio servidor, si quieres
+Canarito es un proyecto de código abierto y puedes instalar tu propio servidor, o usar el de un amigo o familiar. Se vincula con un código QR. No lo necesitas para usar la app.
 
 Privacidad
 - Sin cuentas, sin correo, sin anuncios, sin análisis.
-- Tu posición exacta no sale del iPhone. Solo se envía una posición redondeada a 1 km, y solo al servidor que vinculaste.
-- Quien administra el servidor es responsable de lo que ese servidor guarda.
+- Tu posición exacta no sale del iPhone. Solo se envía una posición redondeada a 1 km, y solo al servidor que usas.
+- El servidor de Canarito guarda esa posición, un identificador para enviarte notificaciones y una huella de la clave de la app. No guarda tu nombre, tu correo ni tu IP. «Salir de este servidor», en Ajustes, los borra.
+- En un servidor propio, quien lo administra es responsable de lo que ese servidor guarda.
 - Los avisos pasan por un relé abierto que solo reenvía el aviso a Apple y no guarda nada.
 
 Importante
-Canarito no es un sistema oficial. Los avisos pueden llegar tarde, no llegar, o llegar sin que haya sismo. Si sientes un sismo, protégete aunque no suene nada.
+Canarito no es un sistema oficial. Los avisos pueden llegar tarde, no llegar, o llegar sin que haya sismo. Con el iPhone en modo silencio, el aviso no suena. Si sientes un sismo, protégete aunque no suene nada.
 
-Necesitas un servidor de Canarito, tuyo o de alguien de confianza.
+El servidor de Canarito necesita tu ubicación y recibe un número limitado de teléfonos. Si está lleno, la app te lo dice.
 
 ## What's New [4000]
-Primera versión.
+Canarito ahora funciona apenas la instalas. La app usa el servidor de Canarito: aceptas su política y listo, sin QR. Si tienes un servidor propio, sigue funcionando igual, y puedes cambiar de uno a otro en Ajustes.
 
 ## Support URL
 https://canarito.app/support/
