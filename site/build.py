@@ -223,7 +223,7 @@ PRIVACY = {
     "es": {
         "path": "privacy/index.html", "home": "/", "other": "/en/privacy/", "other_label": "English", "other_lang": "en", "locale": "es_CO",
         "title": "Privacidad de Canarito", "description": "Qué envía la app de Canarito, a quién, qué se guarda y quién responde por ello.",
-        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 9 de diciembre de 2026.",
+        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 12 de diciembre de 2026.",
         "intro": "Canarito es gratis y de código abierto, sin cuentas ni correo. La app usa el servidor de Canarito, que funciona apenas la instalas, o un servidor propio que vinculas con un QR. Esta página dice qué envía la app, a quién, qué se guarda y quién responde por ello. Para el servidor de Canarito es también su política de tratamiento de datos personales (Ley 1581 de 2012).",
         "sections": (
             ("Quién es responsable", (
@@ -241,7 +241,7 @@ PRIVACY = {
                 "Se guardan hasta que sales del servidor o hasta que Apple dice que el token de tu iPhone ya no sirve. La base de datos existe mientras el servidor de Canarito funcione.",
             )),
             ("Quién más trata tus datos", (
-                "El servidor de Canarito corre en un proveedor de alojamiento, y el relé en Amazon Web Services. Los dos tratan los datos solo por cuenta del responsable, como encargados.",
+                "El servidor de Canarito y el relé corren en Amazon Web Services, en Estados Unidos (us-east-1). Amazon trata los datos solo por cuenta del responsable, como encargado.",
                 "El aviso va del servidor al relé, del relé a Apple y de Apple a tu iPhone. El relé es de código abierto (carpeta relay del repositorio). No guarda tokens, vinculaciones ni avisos, y sus registros solo tienen códigos de estado e identificadores de servidor. Apple procesa los avisos según sus propias políticas.",
             )),
             ("Tus derechos", (
@@ -256,6 +256,7 @@ PRIVACY = {
             )),
             ("Lo que se queda en tu iPhone", (
                 "El servidor que usas y, si lo vinculaste con un QR, el nombre de tu receptor; la clave del dispositivo (en el llavero de iOS), la última posición enviada y los identificadores de los últimos 50 avisos, para que un mismo aviso no suene dos veces.",
+                "Tus respuestas a la política del servidor de Canarito: cuándo la aceptaste o retiraste el permiso, y la fecha de la política en cada caso. Son la prueba de tu autorización. Canarito no las envía a ningún servidor, y siguen en el iPhone aunque salgas del servidor.",
             )),
             ("Vigencia y cambios", (
                 "Esta política rige desde el {EFFECTIVE_DATE}. Un cambio importante se avisa en la app antes de aplicarlo. Los cambios a esta página quedan en el historial del repositorio. Las preguntas sobre la app van a los issues de github.com/sebospc/canarito.",
@@ -266,7 +267,7 @@ PRIVACY = {
     "en": {
         "path": "en/privacy/index.html", "home": "/en/", "other": "/privacy/", "other_label": "Español", "other_lang": "es", "locale": "en_US",
         "title": "Canarito privacy", "description": "What the Canarito app sends, to whom, what is kept, and who answers for it.",
-        "h1": "Canarito app privacy", "updated": "Last updated: 9 December 2026.",
+        "h1": "Canarito app privacy", "updated": "Last updated: 12 December 2026.",
         "intro": "Canarito is free and open source, with no accounts and no email. The app uses the Canarito server, which works as soon as you install it, or a server of your own that you link with a QR. This page says what the app sends, to whom, what is kept, and who answers for it. For the Canarito server it is also its personal data policy under Colombian law (Ley 1581 de 2012).",
         "sections": (
             ("Who is responsible", (
@@ -284,7 +285,7 @@ PRIVACY = {
                 "They are kept until you leave the server or until Apple says your iPhone's token no longer works. The database exists as long as the Canarito server runs.",
             )),
             ("Who else handles your data", (
-                "The Canarito server runs at a hosting provider, and the relay on Amazon Web Services. Both handle the data only on behalf of the responsible person, as processors (encargados).",
+                "The Canarito server and the relay both run on Amazon Web Services, in the United States (us-east-1). Amazon handles the data only on behalf of the responsible person, as a processor (encargado).",
                 "The alert goes from the server to the relay, from the relay to Apple, and from Apple to your iPhone. The relay is open source (the relay folder of the repository). It stores no tokens, pairings or alerts, and its logs hold only status codes and server ids. Apple handles alerts under its own policies.",
             )),
             ("Your rights", (
@@ -299,6 +300,7 @@ PRIVACY = {
             )),
             ("What stays on your iPhone", (
                 "The server you use and, if you linked it with a QR, your receptor's name; the device key (in the iOS Keychain), the last position sent, and the ids of the last 50 alerts, so the same alert does not ring twice.",
+                "Your answers to the Canarito server's policy: when you accepted it or withdrew your permission, and the date of the policy each time. They are the proof of your permission. Canarito sends them to no server, and they stay on the iPhone even after you leave the server.",
             )),
             ("Effective date and changes", (
                 "This policy applies from {EFFECTIVE_DATE}. An important change is told in the app before it applies. Changes to this page stay in the repository history. Questions about the app go to the issues of github.com/sebospc/canarito.",

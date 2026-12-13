@@ -7,13 +7,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canarito usa tu ubicación para que tu servidor ponga el receptor de sismos donde estás. Solo envía una posición redondeada a 1 km."
+            "value": "Canarito usa tu ubicación para avisarte de los sismos donde estás. Solo envía al servidor una posición redondeada a 1 km."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canarito uses your location so your server puts the earthquake receptor where you are. It only sends a position rounded to 1 km."
+            "value": "Canarito uses your location to warn you of earthquakes where you are. It only sends the server a position rounded to 1 km."
           }
         }
       }
@@ -24,13 +24,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para mover tu receptor cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves."
+            "value": "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To move your receptor when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."
+            "value": "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."
           }
         }
       }
@@ -41,13 +41,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La cámara lee el código QR que muestra tu servidor para vincular este iPhone."
+            "value": "La cámara lee el código QR del servidor que quieras vincular con este iPhone."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The camera reads the QR code your server shows to link this iPhone."
+            "value": "The camera reads the QR code of the server you want to link this iPhone to."
           }
         }
       }

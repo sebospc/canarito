@@ -24,16 +24,17 @@ struct SettingsView: View {
                         if case .ok(let status, _) = model.status {
                             LabeledContent("Estado") { Text(status.covered ? "Te cubre" : "Sin cobertura") }
                         }
-                    } header: { Text("Tu servidor") }
+                    } header: { Text(isShared ? "Conexión" : "Tu servidor") }
                     .listRowBackground(Brand.surface)
                 }
                 Section {
                     if isShared, let shared = model.sharedServer {
                         Text("Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
                         Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
-                        Text("Responde por el servidor de Canarito \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
+                        Text("El responsable del servidor de Canarito es \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
                         if let proof = model.consentLog.acceptance(of: shared) {
-                            Text("Aceptaste la política del \(proof.policyDate.formatted(date: .long, time: .omitted)) el \(proof.at.formatted(date: .long, time: .shortened)).")
+                            // The time goes first: "9:50 a.m." at the end would put two periods together.
+                            Text("El \(proof.at.formatted(date: .long, time: .shortened)) aceptaste la política del \(proof.policyDate.formatted(date: .long, time: .omitted)).")
                                 .accessibilityIdentifier("consentProof")
                         }
                     } else {
@@ -53,7 +54,7 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("useSharedServer")
                         }
                     } footer: {
-                        Text(isShared ? "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta."
+                        Text(isShared ? "Si tienes un servidor propio, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta."
                                       : "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta.")
                     }
                     .listRowBackground(Brand.surface)

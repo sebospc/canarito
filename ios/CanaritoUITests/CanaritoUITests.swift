@@ -198,7 +198,7 @@ final class SharedServerScreensUITests: XCTestCase {
     func testConsent() { capture("03-consent", ["-state", "consent"], wait: "useOwnServer", isLong: true) }
     func testConsentChanged() { capture("04-consent-changed", ["-state", "consent-changed"], wait: "leaveShared", isLong: true) }
     func testFull() { capture("05-full", ["-state", "full"], wait: "retryJoin") }
-    func testPair() { capture("06-pair-optional", ["-sharedServer", "YES", "-state", "pair"], wait: "useSharedServer", asksForCamera: true) }
+    func testPair() { capture("06-pair-optional", ["-sharedServer", "YES", "-state", "pair"], wait: "useSharedServer", isLong: true, asksForCamera: true) }
     func testHomeCovered() { capture("07-home-covered", ["-state", "shared"], wait: "serverCard") }
     func testHomeNotListening() { capture("08-home-not-listening", ["-state", "shared-not-listening"], wait: "action") }
 

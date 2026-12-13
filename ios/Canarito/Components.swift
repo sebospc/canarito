@@ -82,14 +82,22 @@ struct ScreenWithFooter<Content: View, Footer: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .clearOfStatusBar()
         } else {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .clearOfStatusBar()
                 VStack(spacing: 10) { footer }.fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             }
         }
     }
+}
+
+extension View {
+    /// For a ScrollView: scrolled text ends below the clock. One that touches the safe area draws its content
+    /// under the status bar; one point away from it, it does not. No color here: the alert screens have their own.
+    func clearOfStatusBar() -> some View { padding(.top, 1) }
 }

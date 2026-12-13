@@ -49,6 +49,7 @@ struct HomeView: View {
                 .padding(.horizontal, 28)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .clearOfStatusBar()
             // At accessibility sizes the text is taller than the screen: a pinned button would cut a
             // line of it, so the button scrolls with the text there.
             if let action = look.action, !dynamicTypeSize.isAccessibilitySize {
@@ -102,15 +103,15 @@ struct HomeView: View {
             switch notice {
             case .travel:
                 Text("Si viajas, Canarito no lo sabe").font(.headline)
-                Text("Sin ubicación «Siempre», tu servidor sigue la zona donde abriste la app por última vez. Si cambias de ciudad, podrías no recibir los avisos de tu zona.")
+                Text("Sin ubicación «Siempre», el servidor sigue la zona donde abriste la app por última vez. Si cambias de ciudad, podrías no recibir los avisos de tu zona.")
                     .font(.subheadline)
                 Button("Permitir ubicación «Siempre»") { openSettings() }
                     .buttonStyle(.canaritoOutlined(Brand.accent))
                     .padding(.top, 4)
                     .accessibilityIdentifier("travelWarningButton")
             case .off:
-                Text("Tu servidor no sabe dónde estás").font(.headline)
-                Text("Sin tu ubicación, el receptor se queda donde está. Si estás en otro lugar, podrías no recibir los avisos de tu zona.")
+                Text("El servidor no sabe dónde estás").font(.headline)
+                Text("Sin tu ubicación, el servidor se queda con la última zona que tiene. Si estás en otro lugar, podrías no recibir los avisos de tu zona.")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Permitir ubicación") { openSettings() }

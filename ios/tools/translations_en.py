@@ -96,8 +96,8 @@ EN = {
     "Sin cobertura": "Not covered",
     "Sin cuentas": "No accounts",
     "Sin registro no te llegan avisos. Revisa tu conexión.": "Without registration no alerts reach you. Check your connection.",
-    "Sin ubicación «Siempre», tu servidor sigue la zona donde abriste la app por última vez. Si cambias de ciudad, podrías no recibir los avisos de tu zona.":
-        "Without location “Always”, your server follows the area where you last opened the app. If you change city, you may miss the alerts for your area.",
+    "Sin ubicación «Siempre», el servidor sigue la zona donde abriste la app por última vez. Si cambias de ciudad, podrías no recibir los avisos de tu zona.":
+        "Without location “Always”, the server follows the area where you last opened the app. If you change city, you may miss the alerts for your area.",
     "Solo hablas con el servidor al que te vincules. Sin registro, sin correo, sin anuncios.":
         "You only talk to the server you link to. No sign-up, no email, no ads.",
     "Suena cuando hay un sismo": "Sounds when there is an earthquake",
@@ -106,9 +106,9 @@ EN = {
     "Te cubre el receptor «%@». Mientras Canarito esté abierto, aquí verás y oirás los avisos.":
         "Receptor “%@” covers you. While Canarito is open, you will see and hear alerts here.",
     "Avisos con la app abierta": "Alerts while the app is open",
-    "Tu servidor no sabe dónde estás": "Your server does not know where you are",
-    "Sin tu ubicación, el receptor se queda donde está. Si estás en otro lugar, podrías no recibir los avisos de tu zona.":
-        "Without your location, the receptor stays where it is. If you are somewhere else, you might not get the alerts for your area.",
+    "El servidor no sabe dónde estás": "The server does not know where you are",
+    "Sin tu ubicación, el servidor se queda con la última zona que tiene. Si estás en otro lugar, podrías no recibir los avisos de tu zona.":
+        "Without your location, the server stays with the last area it has. If you are somewhere else, you might not get the alerts for your area.",
     "Permitir ubicación": "Allow location",
     "Con la app cerrada no sonará": "It will not sound with the app closed",
     "Para que tu iPhone suene aunque no tengas Canarito abierto, activa las notificaciones.":
@@ -133,6 +133,7 @@ EN = {
     # The shared server (cn-31v.9 slice 2): consent, full server, settings, home, intro and pairing.
     "Aceptar": "Accept",
     "Conectando…": "Connecting…",
+    "Conexión": "Connection",
     "Antes de usar el servidor de Canarito": "Before you use the Canarito server",
     "Cambió la política del servidor de Canarito": "The Canarito server's policy changed",
     "Léela antes de seguir. Mientras tanto, los avisos siguen llegando.": "Read it before you go on. In the meantime, alerts keep arriving.",
@@ -163,10 +164,10 @@ EN = {
     "Servidor de Canarito": "Canarito server",
     "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
         "To the Canarito server: your position rounded to 1 km, at the start and when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
-    "Responde por el servidor de Canarito %@, %@. Correo %@, teléfono %@.": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@.",
-    "Aceptaste la política del %@ el %@.": "You accepted the policy of %@ on %@.",
-    "Si tienes tu propio servidor de Canarito, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.":
-        "If you have your own Canarito server, link it with its QR. This iPhone leaves the Canarito server only once yours accepts it.",
+    "El responsable del servidor de Canarito es %@, %@. Correo %@, teléfono %@.": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@.",
+    "El %@ aceptaste la política del %@.": "On %@ you accepted the policy of %@.",
+    "Si tienes un servidor propio, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.":
+        "If you have a server of your own, link it with its QR. This iPhone leaves the Canarito server only once yours accepts it.",
     "El servidor de Canarito funciona sin QR. Este iPhone deja tu servidor solo cuando el de Canarito lo acepta.":
         "The Canarito server works with no QR. This iPhone leaves your server only once the Canarito one accepts it.",
     "¿Salir del servidor de Canarito?": "Leave the Canarito server?",
@@ -189,21 +190,21 @@ EN = {
         "To know where to warn you, Canarito sends the server your position rounded to 1 km, only when you move. Your exact position never leaves the iPhone.",
     "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional.":
         "It works as soon as you install it. No sign-up, no email, no ads. Linking a server of your own is optional.",
-    "Solo si tienes tu propio servidor de Canarito. Si no, usa el servidor de Canarito: funciona sin QR.":
-        "Only if you have your own Canarito server. If not, use the Canarito server: it works with no QR.",
+    "Este paso es para vincular un servidor propio, con su QR. Si no tienes uno, usa el servidor de Canarito: funciona sin QR.":
+        "This step links a server of your own, with its QR. If you do not have one, use the Canarito server: it works with no QR.",
 }
 
 # Permission prompts (project.yml INFOPLIST_KEY_*), English; Spanish is the base value.
 INFO_PLIST = {
     "NSLocationWhenInUseUsageDescription": (
-        "Canarito usa tu ubicación para que tu servidor ponga el receptor de sismos donde estás. Solo envía una posición redondeada a 1 km.",
-        "Canarito uses your location so your server puts the earthquake receptor where you are. It only sends a position rounded to 1 km."),
+        "Canarito usa tu ubicación para avisarte de los sismos donde estás. Solo envía al servidor una posición redondeada a 1 km.",
+        "Canarito uses your location to warn you of earthquakes where you are. It only sends the server a position rounded to 1 km."),
     "NSLocationAlwaysAndWhenInUseUsageDescription": (
-        "Para mover tu receptor cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves.",
-        "To move your receptor when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."),
+        "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves.",
+        "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."),
     "NSCameraUsageDescription": (
-        "La cámara lee el código QR que muestra tu servidor para vincular este iPhone.",
-        "The camera reads the QR code your server shows to link this iPhone."),
+        "La cámara lee el código QR del servidor que quieras vincular con este iPhone.",
+        "The camera reads the QR code of the server you want to link this iPhone to."),
 }
 
 # Alert keys a shared server sends instead of text (docs/app-contract.md 4b): key -> (es, en). iOS fills
