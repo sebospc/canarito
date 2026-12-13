@@ -172,7 +172,7 @@ The link is shown once so the owner can subscribe to it in the ntfy app:
 ## 4. Deploy-day checks
 
 1. **Logs (brain).** `aws logs tail /aws/lambda/canarito-jobs --since 15m`: a `START`/`REPORT` pair every
-   minute is the tick. Its jobs print nothing; their failures go to the admin link as "Servidor compartido: …
+   minute is the tick, and every 10 minutes it writes a `wake` and a `pulse` line (section 7). Its jobs' failures go to the admin link as "Servidor compartido: …
    falla". Until the first listener run logs in, the admin link says the alert channel is down, then that it
    is back.
 2. **The server's routes (brain).** `curl -s -X POST
@@ -228,3 +228,67 @@ key (none with the default `aws/ssm` and `aws/secretsmanager` keys). Table `cana
 | canarito-relay, canarito-push | `secretsmanager:GetSecretValue` on `canarito/apns` | relay/handler.js |
 
 canarito-server reads no index: the fan-out and the wakes, which read `by_pos`, run only in canarito-jobs.
+
+## 7. The daily file: does Canarito work for people?
+
+`deploy/daily.py` writes one file per UTC day, `~/.canarito/daily/<day>.json`: numbers and fixed codes only, each
+number beside the previous file's. It reads the `metric` lines the functions log and the Lambda metrics of the
+Canarito functions. It needs the `aws` CLI and the read-only profile `canarito-watch`, never `canarito-deploy`.
+
+    python3 deploy/daily.py          # every day, after 00:05 UTC: writes yesterday's file
+    python3 deploy/daily.py check    # is yesterday's file there, and what does it say?
+
+| Who | When | What |
+|---|---|---|
+| the watching agent | every day after 00:05 UTC | writes the file, reads it, reports what is in `look_at` |
+| the brain | at the start of each session | `check`. It does not depend on the agent, so an agent that stopped is seen |
+
+- **Nothing new is said, never assumed.** A quiet day's file has `"nothing_new": true` and the program prints
+  `nothing_new <day>`. `no_file <day>` means nobody looked that day; the next file names the missing days too.
+- **A day not read is not a quiet day.** A source that fails has `null` numbers and `not_read:<source>:<code>` in
+  `look_at`.
+- **The logs last 7 days.** A missing day can be written with `--day YYYY-MM-DD` until then, oldest first.
+
+| Question | Numbers | `look_at` codes |
+|---|---|---|
+| Did every alert go out, and how fast? | listener `alerts_heard`; jobs `alerts_judged`, `alert_phones_due`, `_sent`, `_dead`, `_not_reached`, `alert_slowest_push_s` (from our receipt), `alert_slowest_from_origin_s` | `alert_not_judged`, `alert_phones_not_reached`, `alert_push_slow` |
+| Does the channel answer, and do the phones? | jobs `canary.*`, `phones`, `wakes_sent`; server `wakes_answered`; people `wake_answer_pct` | `canary_failed`, `canary_proved_nothing`, `fewer_phones_answer`, `fewer_phones` |
+| Does Apple refuse us? | jobs `push_refused.<code>`, one per try. `_dead` is a phone whose token ended: normal | `push_refused.<code>`. `apns_403_*` stops every phone |
+| Is there room to run? | lambda `<function>.Throttles`, `.concurrency_left`, `.Errors` | `throttles:<function>`, `errors:<function>`, `never_ran:<function>` |
+| Do the listener's runs live their whole life? | listener `youngest_end_s` (about 1,755 to 1,785 is whole), `runs_short`, `runs_lost`, `runs_failed` | `listener_runs_*` |
+| Who should have arrived and did not? | relay `shared_handles`; server `join.<code>.build_<n>`; people `handles_without_a_join_try`, `days_without_a_join` | `join.<code>.build_<n>`, `handle.apns_unavailable.*`, `handles_without_a_join_try`, `no_new_phone_for_days` |
+| Is a known problem still open? | jobs `problem.<code>`: how many of the day's 10-minute pulses it was open | `problem.<code>`, `no_pulse` |
+
+What it cannot see: a phone that never reaches the relay or the server leaves no line anywhere. The only trace is
+`days_without_a_join` going up. `wakes_answered` is a status read in the 20 minutes after a phone's wake, so it is
+good for comparing one day with the next and is not an exact count. The build number comes from the User-Agent iOS
+writes by itself; `join.ok.build_none` in `look_at` means that reading it stopped working.
+
+### The profile's rights
+
+Role `canarito-watch`, in Mimbre's stack. The same AWS user may assume it and `canarito-deploy`, so it is the profile
+that keeps the watching agent from uploading code, not its identity; a user of its own would be the stronger wall.
+All the role can do:
+
+| Action | On |
+|---|---|
+| `logs:FilterLogEvents` | the log groups of canarito-listener, canarito-server, canarito-jobs and canarito-relay |
+| `cloudwatch:GetMetricStatistics` | `*`, us-east-1 only. AWS has [no resource or condition key](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudwatch.html) to narrow it to one function, so it could read other functions' numbers; the program asks for Canarito's six only |
+
+### Alarms
+
+No new alarm. What someone must act on the same day already reaches the admin link or the owner's email: the canary,
+the channel, a relay that does not deliver and a closed URL by notice; a silent tick or listener, a failed fan-out
+and a flood by alarm. Everything else waits for the daily file.
+
+### Cost
+
+- **Alarms and custom metrics: 0 new.** An alarm is $0.10 a month per metric it reads, a custom metric $0.30
+  ([pricing](https://aws.amazon.com/cloudwatch/pricing/)).
+- **Metrics:** 24 `GetMetricStatistics` calls a day, about 720 a month. They count in the free million
+  ([billing](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_billing.html)); past it, $0.01
+  per 1,000, so under one cent.
+- **Logs Insights: 0 queries a day.** It is charged by the data it scans. `FilterLogEvents` is not in AWS's list of
+  charged log operations (same billing page), though no page says in words that it is free.
+- **Log lines:** at 5,000 phones about 5,000 short lines a day, near 10 MB a month, of the 5 GB free ones that are
+  shared with Mimbre. Past those it is $0.50 per GB, under one cent.

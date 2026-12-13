@@ -17,6 +17,7 @@ const TOKEN = "cd".repeat(32);
 
 async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStreams, allowDirect = false } = {}) {
   const received = [];
+  const metrics = [];
   const secrets = { ...SECRETS };
   const server = http2.createServer(maxConcurrentStreams ? { settings: { maxConcurrentStreams } } : {});
   server.on("stream", (stream, headers) => {
@@ -34,6 +35,7 @@ async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStream
   let clock = NOW;
   const relay = createRelay({
     readSecret: async () => secrets, origins: { production: origin, sandbox: origin }, now: () => clock, allowDirect,
+    metric: (fields) => metrics.push(fields),
   });
   const call = (path, body, headers = {}) => relay({
     rawPath: path, requestContext: { http: { method: "POST" } }, headers,
@@ -52,7 +54,7 @@ async function setup(apnsAnswer = () => ({ status: 200 }), { maxConcurrentStream
   };
   // A direct invoke (canarito-push): the event is the push body plus server_id, with no HTTP envelope.
   const direct = (event) => relay(event).then((res) => ({ ...res, json: JSON.parse(res.body) }));
-  return { call, direct, register, handleFor, signedPush, received, secrets, setClock: (ms) => { clock = ms; }, close: () => server.close() };
+  return { call, direct, register, handleFor, signedPush, received, metrics, secrets, setClock: (ms) => { clock = ms; }, close: () => server.close() };
 }
 
 const ALERT = { id: "evt1", receptor: "sebastian", lang: "es", title: "Alerta de sismo",
@@ -409,4 +411,41 @@ test("the direct event is refused unless DIRECT_INVOKE=1 (the public relay never
   delete process.env.DIRECT_INVOKE;
   assert.strictEqual((await handler({ server_id: server.server_id, handles: [handle], alert: LOCALIZED })).statusCode, 400,
     "the exported handler, with no env, refuses before reading any secret");
+});
+
+test("a handle asked for is one metric line: its code and whose server, nothing of the phone", async () => {
+  const relay = await setup();
+  const shared = await relay.register();
+  const other = await relay.register();
+  relay.secrets.bulk = [shared.server_id];
+  await relay.handleFor(shared.server_id);
+  await relay.handleFor(other.server_id);
+  assert.equal((await relay.call("/v1/handles", { server_id: shared.server_id, apns_token: "x", environment: "production" })).statusCode, 400);
+  assert.equal((await relay.call("/v1/handles", "not json")).statusCode, 400);
+  relay.close();
+  assert.deepEqual(relay.metrics, [
+    { kind: "handle", code: "ok", server: "shared" }, { kind: "handle", code: "ok", server: "other" },
+    { kind: "handle", code: "bad_request", server: "shared" }, { kind: "handle", code: "bad_request", server: "other" },
+  ]);
+});
+
+test("a handle refused because the secret cannot be read is counted too", async () => {
+  const metrics = [];
+  const relay = createRelay({ readSecret: async () => ({}), metric: (fields) => metrics.push(fields) });
+  const answer = await relay({ rawPath: "/v1/handles", requestContext: { http: { method: "POST" } }, headers: {}, body: "{}" });
+  assert.equal(answer.statusCode, 502);
+  assert.deepEqual(metrics, [{ kind: "handle", code: "apns_unavailable", server: "unknown" }]);
+});
+
+test("the metric line on stdout is one whole JSON line", async () => {
+  const written = [];
+  const relay = createRelay({ readSecret: async () => ({ ...SECRETS }) });
+  const write = process.stdout.write;
+  process.stdout.write = (text) => written.push(text);
+  try {
+    await relay({ rawPath: "/v1/handles", requestContext: { http: { method: "POST" } }, headers: {}, body: "{}" });
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.deepEqual(written, ['{"canarito":"metric","kind":"handle","code":"bad_request","server":"other"}\n']);
 });

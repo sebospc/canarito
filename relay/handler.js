@@ -98,7 +98,12 @@ function rateLimiter(now) {
 
 const limitsFor = (secrets, serverId) => (Array.isArray(secrets.bulk) && secrets.bulk.includes(serverId) ? LIMITS.bulk : LIMITS.normal);
 
-function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now, allowDirect = false }) {
+// One line for deploy/daily.py per handle asked for: the answer's fixed code, and whether it was for a server on the
+// bulk list (the shared server) or another one. Never the token, the handle, the id or a header. Written straight to
+// stdout: console.log would put a time and a request id before the JSON, and the log filter reads whole JSON lines.
+const writeMetric = (fields) => process.stdout.write(`${JSON.stringify({ canarito: "metric", ...fields })}\n`);
+
+function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now, allowDirect = false, metric = writeMetric }) {
   const jwt = apns.jwtCache();
   const overLimit = rateLimiter(now);
   let secret = null;
@@ -206,14 +211,18 @@ function createRelay({ readSecret, origins = apns.ORIGINS, now = Date.now, allow
       } catch (error) {
         // Never the message: JSON.parse quotes part of the text it could not read, here the secret itself.
         console.error("secret not usable:", error.message === "no master" ? "no master" : error.name);
+        if (path === "/v1/handles") metric({ kind: "handle", code: "apns_unavailable", server: "unknown" });
         return fail(502, "apns_unavailable");
       }
       const request = { headers, requestContext: event.requestContext };
       if (path === "/v1/servers") return registerServer(secrets.master);
       if (path === "/v1/handles") {
-        let body;
-        try { body = JSON.parse(rawBody); } catch { return fail(400, "bad_request"); }
-        return makeHandle(secrets.master, body);
+        let body = null;
+        try { body = JSON.parse(rawBody); } catch { /* makeHandle refuses it */ }
+        const answer = makeHandle(secrets.master, body);
+        metric({ kind: "handle", code: answer.statusCode === 200 ? "ok" : "bad_request",
+          server: limitsFor(secrets, body && body.server_id) === LIMITS.bulk ? "shared" : "other" });
+        return answer;
       }
       if (path === "/v1/push") return await push(secrets, request, rawBody);
       return fail(400, "bad_request");

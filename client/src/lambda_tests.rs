@@ -2,7 +2,7 @@
 //! conditions, the sink's rules, the Runtime API, and a whole run on a table in memory.
 
 use crate::dynamo::{from_attributes, to_attributes, Condition, Item, Table};
-use crate::lambda::{invoke, live, next_invocation, utc_date, Invocation, LineReader, Sink, Write};
+use crate::lambda::{invoke, is_live_earthquake, live, metric_line, next_invocation, utc_date, Invocation, LineReader, Sink, Write};
 use crate::mcs::{now, Result};
 use crate::sigv4::{amz_date, sign, Credentials};
 use serde_json::{json, Value};
@@ -170,6 +170,25 @@ fn a_push_is_an_alert_row_written_only_if_new() {
     assert_eq!(alert["received"], json!(100.3));
     let decoded: Value = serde_json::from_str(alert["alert"].as_str().unwrap()).unwrap();
     assert_eq!(decoded["title"], "Central Manabí Province floods");
+}
+
+/// deploy/daily.py compares these with the alerts lambda_app.py's stream() judged: the same two fields decide.
+#[test]
+fn only_a_live_earthquake_row_counts_as_an_alert_heard() {
+    let row = |alert: Value| item(json!({"pk": "ALERT", "sk": "x#y", "alert": alert.to_string()}));
+    assert!(is_live_earthquake(&row(json!({"kind": "earthquake", "mode": "live"}))));
+    assert!(!is_live_earthquake(&row(json!({"kind": "earthquake", "mode": "test"}))));
+    assert!(!is_live_earthquake(&row(json!({"kind": "sos_alert", "mode": "live"}))));
+    assert!(!is_live_earthquake(&item(json!({"pk": "ALERT", "alert": "not json"}))));
+}
+
+/// The log filter takes whole JSON lines whose `canarito` is "metric".
+#[test]
+fn a_metric_line_is_json_with_its_kind() {
+    let line = metric_line("run_end", json!({"set": "A", "code": "ended", "age_s": 1757.0, "planned_s": 1800})).to_string();
+    assert_eq!(serde_json::from_str::<Value>(&line).unwrap(),
+               json!({"canarito": "metric", "kind": "run_end", "set": "A", "code": "ended", "age_s": 1757.0, "planned_s": 1800}));
+    assert!(!line.contains('\n'));
 }
 
 /// shared.py CrisisReference.see: a crisis push within 60 s of the login goes on that login's log row.

@@ -1985,6 +1985,93 @@ class LambdaAppTest(unittest.TestCase):
         self.app.handle({"Records": [record]})
         self.assertIn("Servidor compartido: el relé no entrega (push function answered 429 rate_limited).", self.notices)
 
+    def metrics(self, work):
+        """The metric lines `work` wrote, as deploy/daily.py reads them."""
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output):
+            try:
+                work()
+            except Exception:  # noqa: BLE001 - what it wrote before it failed is the point
+                pass
+        lines = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith("{")]
+        self.assertTrue(all(line.pop("canarito") == "metric" for line in lines))
+        return lines
+
+    def test_a_fan_out_counts_who_was_due_who_got_it_and_how_late(self):
+        self.join("h-rio")
+        record, alert = self.alert_record()
+        self.now = alert["origin"] + 4
+        self.assertEqual(self.metrics(lambda: self.app.handle({"Records": [record]})),
+                         [{"kind": "fanout", "due": 1, "unreached": 0, "pushes": {"sent": 1}, "slowest_s": 3.0, "from_origin_s": 4.0}])
+        self.assertEqual(self.metrics(lambda: self.app.handle({"Records": [record]})),
+                         [{"kind": "fanout", "due": 0, "unreached": 0, "pushes": {}}], "judged again, nobody due")
+
+    def test_a_refused_push_is_counted_by_its_code_and_the_phone_as_not_reached(self):
+        self.with_push_function()
+        self.join("h-rio")
+        refused = json.dumps({"results": [{"status": "failed", "reason": "apns_403_InvalidProviderToken"}]})
+        self.aws.push_answers = [(None, {"statusCode": 200, "body": refused})] * 100
+        record, alert = self.alert_record()
+        self.now = alert["origin"] + 1
+        (line,) = self.metrics(lambda: self.app.handle({"Records": [record]}))
+        self.assertEqual((line["due"], line["unreached"], list(line["pushes"])), (1, 1, ["apns_403_InvalidProviderToken"]))
+        self.assertNotIn("slowest_s", line)
+
+    def test_the_wake_and_the_pulse_are_counted_and_an_open_problem_stays_in_every_pulse(self):
+        self.join("h-rio")
+        self.table.put({"pk": "WAKE", "sk": "-", "woken_until": int(self.now) - 2 * 86400})
+        lines = self.metrics(lambda: self.app.handle({"job": "tick"}))
+        self.assertEqual(lines, [{"kind": "wake", "due": 1, "pushes": {"sent": 1}}, {"kind": "pulse", "phones": 1, "open": ["channel"]}])
+        self.now += 60
+        self.assertEqual(self.metrics(lambda: self.app.handle({"job": "tick"})), [], "one every 10 minutes")
+        self.now += 600
+        self.assertEqual(self.metrics(lambda: self.app.handle({"job": "tick"}))[-1], {"kind": "pulse", "phones": 1, "open": ["channel"]})
+
+    def test_a_wake_answer_is_a_status_read_soon_after_the_phones_second_and_counts_once(self):
+        key = self.join("h-rio")[1]["device_key"]
+        slot = self.app.server.wake_slot(aws_store.device_id_for(key))
+        status = lambda: self.url("GET", "/v1/status", key=key)  # noqa: E731
+        self.now = self.now // 86400 * 86400 + slot - 5
+        self.assertEqual(self.metrics(status), [], "before its wake: the person opened the app")
+        self.now += 400
+        self.assertEqual(self.metrics(status), [{"kind": "wake_answered"}])
+        self.assertEqual(self.metrics(status), [], "the same answer is not two phones")
+        self.now += 1200
+        self.assertEqual(self.metrics(status), [])
+        self.now += 86400 - 1000
+        self.assertEqual(self.metrics(status), [{"kind": "wake_answered"}], "the next day's")
+
+    def test_a_join_is_counted_by_its_answer_and_the_apps_build(self):
+        def join(body, agent="Canarito/7 CFNetwork/3860.100.1 Darwin/25.0.0"):
+            return self.metrics(lambda: self.app.handle({
+                "rawPath": "/v1/register", "headers": {"User-Agent": agent}, "body": json.dumps(body),
+                "requestContext": {"http": {"method": "POST", "sourceIp": "203.0.113.7"}}}))
+        good = {"handle": "h1", "lat": 7.78, "lon": -81.42}
+        self.assertEqual(join(good), [{"kind": "join", "code": "ok", "build": "7"}])
+        self.assertEqual(join({"handle": "h1"}), [{"kind": "join", "code": "bad_request", "build": "7"}])
+        self.assertEqual(join(good, agent="curl/8.5 203.0.113.7"), [{"kind": "join", "code": "ok", "build": "none"}])
+        self.assertEqual(join(good, agent='Canarito/7"x" CFNetwork'), [{"kind": "join", "code": "ok", "build": "none"}])
+        with mock.patch.object(self.table, "add", side_effect=OSError("table unreachable")):
+            self.assertEqual(join(good), [{"kind": "join", "code": "crashed", "build": "7"}])
+
+    def test_the_canary_line_says_what_the_canary_proved(self):
+        run = lambda: self.metrics(lambda: self.app.handle({"job": "canary"}))  # noqa: E731
+        self.assertEqual(run(), [{"kind": "canary", "code": "nothing_to_test"}])
+        date = time.strftime("%Y-%m-%d", time.gmtime(self.now))
+        for number in (1, 2):
+            self.table.put({"pk": f"LOGINLOG#{date}", "sk": f"{int(self.now) - 600 + number}#A#wide{number}",
+                            "topics": [f"ea.8fae{number}"], "crisis": [f"crisis-{number}"], "expires": int(self.now) + 86400})
+        self.assertEqual(run(), [{"kind": "canary", "code": "answered"}])
+        self.app.server.canary = mock.Mock(return_value=set())
+        self.assertEqual(run(), [{"kind": "canary", "code": "silent"}])
+        self.app.server.canary = mock.Mock(side_effect=OSError("no route"))
+        self.assertIsNotNone(self.table.get("NOTICE", "canary"), "still open from the silent run")
+        self.assertEqual(run(), [{"kind": "canary", "code": "error"}])
+        for number in (1, 2):
+            self.table.delete(f"LOGINLOG#{date}", f"{int(self.now) - 600 + number}#A#wide{number}")
+        self.assertIsNotNone(self.table.get("NOTICE", "canary_error"), "still open from the failed run")
+        self.assertEqual(run(), [{"kind": "canary", "code": "nothing_to_test"}])
+
     def test_an_unknown_event_is_an_error_and_is_not_printed(self):
         output = io.StringIO()
         with mock.patch("sys.stdout", output), self.assertRaises(ValueError):
@@ -2093,6 +2180,142 @@ class DeployBuildTest(unittest.TestCase):
         ok, said = self.build.smoke(self.zipped("import socket\nsocket.create_connection(('example.org', 443))\n"), smoke)
         self.assertFalse(ok)
         self.assertIn("network is off", said)
+
+
+class DailyFileTest(unittest.TestCase):
+    """deploy/daily.py on a fake aws CLI: what a day's file holds, and that a day not read never reads as quiet."""
+    DAY = 1_796_774_400  # 2026-12-09T00:00:00Z
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("deploy_daily", Path(__file__).parent / "deploy" / "daily.py")
+        self.daily = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.daily)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.lines = {
+            "listener": [{"kind": "run_start", "set": "A"}, {"kind": "alert"},
+                         {"kind": "run_end", "set": "A", "code": "ended", "age_s": 1757.0, "planned_s": 1800}],
+            "jobs": [{"kind": "fanout", "due": 30, "unreached": 0, "pushes": {"sent": 29, "gone": 1}, "slowest_s": 2.1, "from_origin_s": 19.4},
+                     {"kind": "wake", "due": 30, "pushes": {"sent": 30}}, {"kind": "canary", "code": "answered"},
+                     {"kind": "pulse", "phones": 29, "open": []}],
+            "server": [{"kind": "join", "code": "ok", "build": "7"}] + [{"kind": "wake_answered"}] * 24,
+            "relay": [{"kind": "handle", "code": "ok", "server": "shared"}]}
+        self.metrics, self.refused, self.calls = {}, {}, []
+        patched = mock.patch.object(self.daily.subprocess, "run", self.aws)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def aws(self, command, **_):
+        self.calls.append(command)
+        value = lambda flag: command[command.index(flag) + 1]  # noqa: E731
+        if command[1] == "logs":
+            name = value("--log-group-name").removeprefix("/aws/lambda/canarito-")
+            if name in self.refused:
+                return mock.Mock(returncode=254, stdout="", stderr=self.refused[name])
+            events = [{"timestamp": self.DAY * 1000 + index, "message": line if isinstance(line, str)
+                       else json.dumps({"canarito": "metric", **line}) + "\n"} for index, line in enumerate(self.lines[name])]
+            return mock.Mock(returncode=0, stdout=json.dumps({"events": events[::-1]}))
+        function, metric = value("--dimensions").split("Value=canarito-")[1], value("--metric-name")
+        number = self.metrics.get((function, metric), 1 if metric in ("Invocations", "ConcurrentExecutions") else None)
+        points = [] if number is None else [{value("--statistics"): float(number)}]
+        return mock.Mock(returncode=0, stdout=json.dumps({"Datapoints": points}))
+
+    def run_day(self, *arguments, days=0):
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output), mock.patch("sys.stderr", output):
+            exit_code = self.daily.main([*arguments, "--folder", str(self.dir)], now=self.DAY + (days + 1) * 86400 + 600)
+        self.said = output.getvalue()
+        path = self.dir / f"{time.strftime('%Y-%m-%d', time.gmtime(self.DAY + days * 86400))}.json"
+        return exit_code, json.loads(path.read_text()) if path.exists() else None
+
+    def test_a_quiet_day_says_nothing_new_and_holds_the_numbers(self):
+        exit_code, made = self.run_day()
+        self.assertEqual((exit_code, made["look_at"], made["nothing_new"]), (0, [], True))
+        self.assertIn("nothing_new 2026-12-09", self.said)
+        now = {name: {key: cell["now"] for key, cell in cells.items()} for name, cells in made["numbers"].items()}
+        self.assertEqual((now["jobs"]["alert_phones_due"], now["jobs"]["alert_phones_sent"], now["jobs"]["alert_phones_dead"],
+                          now["jobs"]["alert_slowest_push_s"], now["jobs"]["phones"]), (30, 29, 1, 2.1, 29))
+        self.assertEqual(now["people"], {"wake_answer_pct": 80, "handles_without_a_join_try": 0, "days_without_a_join": 0})
+        self.assertEqual((now["listener"]["alerts_heard"], now["listener"]["youngest_end_s"]), (1, 1757))
+        self.assertEqual((now["lambda"]["push.concurrency_left"], now["lambda"]["push.Throttles"]), (29, 0))
+        self.assertIsNone(made["numbers"]["jobs"]["phones"]["before"], "the first file has nothing to compare with")
+
+    def test_it_only_reads_and_only_with_the_watch_profile(self):
+        self.run_day()
+        self.assertEqual({tuple(call[1:3]) for call in self.calls},
+                         {("logs", "filter-log-events"), ("cloudwatch", "get-metric-statistics")})
+        self.assertTrue(all(call[call.index("--profile") + 1] == "canarito-watch" for call in self.calls))
+
+    def test_yesterdays_numbers_are_beside_todays_and_a_code_that_stopped_goes_to_zero(self):
+        self.lines["jobs"][0]["pushes"]["apns_403_InvalidProviderToken"] = 4
+        self.assertIn("push_refused.apns_403_InvalidProviderToken", self.run_day()[1]["look_at"])
+        self.lines["jobs"][0]["pushes"] = {"sent": 30}
+        self.lines["server"] = self.lines["server"][:13]  # 12 of 30 answered
+        exit_code, made = self.run_day(days=1)
+        self.assertEqual(made["numbers"]["jobs"]["push_refused.apns_403_InvalidProviderToken"], {"now": 0, "before": 4})
+        self.assertEqual(made["numbers"]["people"]["wake_answer_pct"], {"now": 40, "before": 80})
+        self.assertEqual((exit_code, made["look_at"], made["before_is"]), (1, ["fewer_phones_answer"], "2026-12-09"))
+
+    def test_a_source_that_cannot_be_read_is_null_and_named_without_the_errors_text(self):
+        self.refused["jobs"] = ("An error occurred (AccessDeniedException) when calling the FilterLogEvents operation: "
+                                "User: arn:aws:sts::123456789012:assumed-role/x is not authorized")
+        exit_code, made = self.run_day()
+        self.assertEqual((exit_code, made["look_at"]), (1, ["not_read:jobs:AccessDeniedException"]))
+        self.assertIsNone(made["numbers"]["jobs"])
+        self.assertIsNone(made["numbers"]["people"]["wake_answer_pct"]["now"])
+        self.assertNotIn("123456789012", json.dumps(made) + self.said)
+
+    def test_a_server_not_read_is_not_fewer_phones_answering(self):
+        self.run_day()
+        self.refused["server"] = "Unable to locate credentials"
+        self.assertEqual(self.run_day(days=1)[1]["look_at"], ["not_read:server:aws_exit_254"])
+
+    def test_what_a_person_would_notice_is_named(self):
+        self.lines["listener"] += [{"kind": "alert"}, {"kind": "run_start", "set": "B"}, {"kind": "run_start", "set": "B"},
+                                   {"kind": "run_end", "set": "B", "code": "ended", "age_s": 900, "planned_s": 1800}]
+        self.lines["jobs"] = [{"kind": "fanout", "due": 2, "unreached": 1, "pushes": {"sent": 1}, "slowest_s": 41},
+                              {"kind": "canary", "code": "silent"}, {"kind": "pulse", "phones": 2, "open": ["channel"]}]
+        self.lines["server"] = [{"kind": "join", "code": "full", "build": "7"}, {"kind": "join", "code": "bad_request", "build": "none"}]
+        self.lines["relay"] += [{"kind": "handle", "code": "ok", "server": "shared"}, {"kind": "handle", "code": "ok", "server": "other"}]
+        self.metrics = {("push", "Throttles"): 3, ("jobs", "Invocations"): None}
+        self.assertEqual(self.run_day()[1]["look_at"], [
+            "alert_not_judged", "alert_phones_not_reached", "alert_push_slow", "problem.channel", "canary_failed",
+            "canary_proved_nothing", "join.full.build_7", "handles_without_a_join_try", "listener_runs_short",
+            "listener_runs_lost", "never_ran:jobs", "throttles:push"])
+
+    def test_phones_that_never_arrive_are_counted_day_after_day(self):
+        self.lines["server"] = [{"kind": "wake_answered"}] * 24
+        self.lines["relay"] = []
+        self.assertEqual([self.run_day(days=days)[1]["look_at"] for days in range(3)], [[], [], ["no_new_phone_for_days"]])
+        self.refused["server"] = "Unable to locate credentials"
+        self.assertEqual(self.run_day(days=3)[1]["numbers"]["people"]["days_without_a_join"], {"now": 3, "before": 3})
+
+    def test_a_join_whose_build_is_not_read_is_named(self):
+        self.lines["server"][0]["build"] = "none"
+        self.assertIn("join.ok.build_none", self.run_day()[1]["look_at"])
+
+    def test_only_codes_and_numbers_get_into_the_file(self):
+        self.lines["jobs"][0]["pushes"] = {"a token: abc def": 2, "sent": "many"}
+        self.lines["jobs"] += [{"kind": "a person's words"}, "not json"]
+        made = self.run_day()[1]
+        self.assertNotIn("abc def", json.dumps(made))
+        self.assertNotIn("words", json.dumps(made))
+        self.assertEqual(made["numbers"]["jobs"]["push_refused.unknown"]["now"], 2)
+        self.assertEqual(made["numbers"]["jobs"]["unknown_lines"]["now"], 2)
+        self.assertIn("unknown_lines:jobs", made["look_at"])
+
+    def test_a_day_with_no_file_is_told_by_the_check_and_by_the_next_file(self):
+        self.assertEqual(self.run_day("check")[0], 1)
+        self.assertEqual(self.said, "no_file 2026-12-09\n")
+        self.run_day()
+        self.assertEqual((self.run_day("check")[0], self.said), (0, "nothing_new 2026-12-09\n"))
+        self.assertEqual(self.run_day(days=3)[1]["look_at"], ["no_file:2026-12-10", "no_file:2026-12-11"])
+
+    def test_a_day_that_is_not_over_or_past_the_logs_is_refused(self):
+        for day in ("2026-12-10", "2026-12-03"):
+            self.assertEqual(self.run_day("--day", day)[0], 2, day)
+        self.assertEqual((self.calls, list(self.dir.iterdir())), ([], []))
 
 
 class WatchdogTest(unittest.TestCase):

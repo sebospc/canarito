@@ -125,6 +125,19 @@ pub fn run() -> std::process::ExitCode {
     }
 }
 
+/// One line for deploy/daily.py: fixed codes and numbers only, as a whole JSON line, so without `log`'s time.
+fn metric(kind: &str, fields: Value) {
+    println!("{}", metric_line(kind, fields));
+}
+
+pub fn metric_line(kind: &str, fields: Value) -> Value {
+    let mut line = json!({"canarito": "metric", "kind": kind});
+    if let (Value::Object(line), Value::Object(fields)) = (&mut line, fields) {
+        line.extend(fields);
+    }
+    line
+}
+
 /// Posts to the admin link. A failure here has nowhere else to go but the log, where the Errors alarm is not;
 /// it is logged and the run goes on.
 pub fn notify(admin: Option<&str>, text: &str) {
@@ -167,7 +180,14 @@ pub fn invoke(table: &Arc<dyn Table>, base: &Path, invocation: &Invocation) -> R
         return Ok(json!({"set": set, "lease": "taken"}));
     }
     log(&format!("set {set}: lease taken by run {run_id}, {} s to the deadline", left.as_secs()));
+    metric("run_start", json!({"set": set}));
     let outcome = listen(table, admin, base, &set, &run_id, started, left, &lease);
+    let code = match &outcome {
+        Ok(result) if result["lease_lost"] == true => "lease_lost",
+        Ok(_) => "ended",
+        Err(_) => "failed",
+    };
+    metric("run_end", json!({"set": set, "code": code, "age_s": (now() - started).round(), "planned_s": left.as_secs()}));
     // The lease goes whatever happened: the tick then starts the next run without waiting for it to go stale.
     if let Err(error) = table.delete("LEASE", &set, Some(&Condition::RunIs(run_id.clone()))) {
         log(&format!("set {set}: lease not released: {error}"));
@@ -439,7 +459,11 @@ fn carry_out(table: &dyn Table, admin: Option<&str>, home: &Path, set: &str, sin
     for write in writes {
         let outcome = match &write {
             Write::Put(item) => table.put(item, None).map(|_| ()),
-            Write::PutNew(item) => table.put(item, Some(&Condition::Absent)).map(|_| ()),
+            Write::PutNew(item) => table.put(item, Some(&Condition::Absent)).map(|new| {
+                if new && is_live_earthquake(item) {
+                    metric("alert", json!({}));
+                }
+            }),
             Write::Delete { pk, sk } => table.delete(pk, sk, None).map(|_| ()),
             Write::Identity(name) => identity_row(home, set, name).and_then(|item| table.put(&item, None).map(|_| ())),
             Write::Notice(text) => {
@@ -462,6 +486,12 @@ fn carry_out(table: &dyn Table, admin: Option<&str>, home: &Path, set: &str, sin
         }
     }
     failed
+}
+
+/// The ALERT rows lambda_app.py's fan-out judges, so the two counts can be compared. `alert` is the row's JSON text.
+pub fn is_live_earthquake(row: &Item) -> bool {
+    let alert: Value = row.get("alert").and_then(Value::as_str).and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+    alert["kind"] == "earthquake" && alert["mode"] == "live"
 }
 
 fn identity_row(home: &Path, set: &str, name: &str) -> Result<Item> {

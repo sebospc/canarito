@@ -17,9 +17,10 @@ invokes anything.
   server's or the relay's URL past 3,000 calls a minute) also makes /v1/status read "alerts may not arrive" while it
   lasts, and its notice says which URL is closed.
 
-Privacy (design section 4): nothing here logs the event, a header, a body or the caller's address. The only line
-written is the method, path, status and duration of an HTTP request. The address goes to the register limit, in
-memory, for one hour.
+Privacy (design section 4): nothing here logs the event, a body, the caller's address or anything that names a
+phone. Two kinds of line are written: the method, path, status and duration of an HTTP request, and the `metric`
+lines deploy/daily.py counts, which hold fixed codes and numbers only (the app's build number, from its User-Agent,
+is the one thing read from a header). The address goes to the register limit, in memory, for one hour.
 
 Rows used here, beside aws_store.py's (all in the one table):
     NOTICE / <key>        since, url            open problems, so each is told once across invocations
@@ -38,6 +39,7 @@ import collections
 import json
 import os
 import pathlib
+import re
 import tempfile
 import time
 import urllib.request
@@ -57,6 +59,26 @@ DECIDER_TRIES = 5
 # reopens its URL after 5 quiet minutes, and its OK event clears the notice and the status.
 BREAKERS = {"mimbre-canarito-flood-server": "server", "mimbre-canarito-flood-relay": "relay"}
 URL_WORDS = {"es": {"server": "servidor", "relay": "relé"}, "en": {"server": "server", "relay": "relay"}}
+
+# URLSession names the app and its build by itself: "Canarito/7 CFNetwork/... Darwin/...".
+APP_BUILD = re.compile(r"Canarito/(\d{1,6}(?:\.\d{1,6}){0,2})(?: |$)")
+# A status read this soon after the phone's wake was due counts as its answer: the wakes go out up to WAKE_EVERY_S
+# after a phone's second of the day, and the rest is for iOS to run the app.
+WAKE_ANSWER_S = shared.WAKE_EVERY_S + 600
+
+
+def metric(kind, **fields):
+    """One line for deploy/daily.py. Only fixed codes and numbers: never an id, a place or an error's text."""
+    print(json.dumps({"canarito": "metric", "kind": kind, **fields}, separators=(",", ":")))
+
+
+def fixed_code(text):
+    return re.sub(r"[^A-Za-z0-9_:-]", "_", str(text))[:60]
+
+
+def app_build(headers):
+    found = APP_BUILD.match(headers.get("user-agent") or "")
+    return found.group(1) if found else "none"
 
 
 def post_notice(url, token, text, priority):
@@ -156,15 +178,39 @@ class TableFanout(shared.Fanout):
         super().__init__(*arguments, **options)
         self.table = table
         self.unreached = 0  # phones of this invocation's alerts that the push function never took
+        self.not_reached = 0  # phones of the current alert that never got it, whatever the reason
+        self.last_sent_at = None  # when a push was last accepted by Apple
 
     def on_alert(self, alert, received):
         relay = self.relay_loader()
         if hasattr(relay, "hard_failure"):
             relay.hard_failure = False
-        return super().on_alert(alert, received)
+        self.tally.clear()
+        self.not_reached, self.last_sent_at = 0, None
+        told = super().on_alert(alert, received)
+        timing = {}
+        if self.last_sent_at is not None:
+            timing["slowest_s"] = round(self.last_sent_at - received, 1)
+            if alert.get("origin") is not None:
+                timing["from_origin_s"] = round(self.last_sent_at - alert["origin"], 1)
+        metric("fanout", due=sum(told.values()), unreached=self.not_reached, pushes=self.take_tally(), **timing)
+        return told
+
+    def take_tally(self):
+        counts = {fixed_code(code): count for code, count in self.tally.items()}
+        self.tally.clear()
+        return counts
+
+    def send_round(self, pending, alert):
+        sent_before = self.tally["sent"]
+        left = super().send_round(pending, alert)
+        if self.tally["sent"] > sent_before:
+            self.last_sent_at = self.clock()
+        return left
 
     def retry_until_stale(self, pending, alert):
         left = super().retry_until_stale(pending, alert)
+        self.not_reached += left
         if left and getattr(self.relay_loader(), "hard_failure", False):
             self.unreached += left
         return left
@@ -213,6 +259,7 @@ class App:
                                     retry=lambda work: work())
         self.server, self.api = server, shared.Api(server, clock)
         self.notices_loaded = set()
+        self.wake_answered = {}  # device id -> when its wake answer was counted, in this container's memory only
 
     # -- state between invocations
 
@@ -282,9 +329,21 @@ class App:
             text = base64.b64decode(text).decode(errors="replace")
         if (method, path) == ("GET", "/v1/status"):
             self.load(self.clock())
-        status, body = self.api.answer(method, path, headers.get("authorization", ""),
-                                       text if len(text.encode()) <= appserver.MAX_BODY else None,
-                                       request.get("sourceIp", ""))
+        joining = (method, path) == ("POST", "/v1/register")
+        try:
+            status, body = self.api.answer(method, path, headers.get("authorization", ""),
+                                           text if len(text.encode()) <= appserver.MAX_BODY else None,
+                                           request.get("sourceIp", ""))
+        except Exception:
+            if joining:
+                metric("join", code="crashed", build=app_build(headers))
+            raise
+        if joining:
+            metric("join", code="ok" if status == 200 else body["error"], build=app_build(headers))
+        elif (method, path, status) == ("PUT", "/v1/device", 204):
+            metric("handle_renewed")
+        elif (method, path, status) == ("GET", "/v1/status", 200):
+            self.count_wake_answer(headers["authorization"][7:])
         if (method, path, status) == ("GET", "/v1/status", 200) and self.closed:
             # A closed URL: the server cannot hear the phones, or cannot reach them. Never "covered" meanwhile.
             body = {**body, "covered": False, "channel_ok": body["channel_ok"] and "server" not in self.closed,
@@ -292,6 +351,20 @@ class App:
         print(f"{method} {path} {status} {round((time.monotonic() - began) * 1000)} ms")
         return {"statusCode": status, "headers": {"content-type": "application/json"} if body is not None else {},
                 "body": json.dumps(body) if body is not None else ""}
+
+    def count_wake_answer(self, key):
+        """A status read in the minutes after this phone's daily wake: the wake reached it and the app ran. The line
+        says only that one phone answered.
+        ponytail: once per phone and container, and a person who opens the app in those minutes counts too. Good
+        enough to compare one day with the next; a `seen` date on the phone's row would be exact, and would be one
+        more thing kept about a phone."""
+        now, device_id = self.clock(), aws_store.device_id_for(key)
+        if (now - self.server.wake_slot(device_id)) % shared.DAY_S > WAKE_ANSWER_S:
+            return
+        self.wake_answered = {name: at for name, at in self.wake_answered.items() if now - at <= WAKE_ANSWER_S}
+        if device_id not in self.wake_answered:
+            self.wake_answered[device_id] = now
+            metric("wake_answered")
 
     def stream(self, records):
         """New ALERT rows. A failure is told and raised: the stream gives the batch again. What the Decider already
@@ -364,6 +437,9 @@ class App:
             self.guarded(what, step)
             ran.append(what)
         self.save_notices()
+        if "the daily wake" in ran:
+            # Every open problem, not only the new ones: one that lasts for days must not read as a quiet day.
+            metric("pulse", phones=server.devices.count(), open=sorted(fixed_code(key) for key in server.notices.open))
         return {"ran": ran}
 
     def canary(self):
@@ -376,6 +452,11 @@ class App:
         identity = self.table.get("ID#canary", "canary")
         server.canary_identity.write_text(identity["identity"] if identity else "{}")
         result = self.guarded("the canary", server.canary_once)
+        problems = server.notices.open
+        # A notice may be open from an earlier run, so the order is from what only this run can have left.
+        metric("canary", code="answered" if result else "error" if "failed:the canary" in problems
+               else "nothing_to_test" if "canary_none" in problems else "error" if "canary_error" in problems
+               else "silent" if "canary" in problems else "reference_ended")
         self.table.put({"pk": "ID#canary", "sk": "canary", "identity": server.canary_identity.read_text()})
         self.table.put({"pk": "CANARY", "sk": "-", "retired": json.dumps(server.retired)})
         self.save_notices()
@@ -402,7 +483,10 @@ class App:
             self.server.woken_until = row["woken_until"]
         else:
             vars(self.server).pop("woken_until", None)
+        fanout = self.server.fanout
+        fanout.tally.clear()
         woken = self.server.wake_once()
+        metric("wake", due=woken, pushes=fanout.take_tally())
         self.table.put({"pk": "WAKE", "sk": "-", "woken_until": int(self.server.woken_until)})
         return woken
 

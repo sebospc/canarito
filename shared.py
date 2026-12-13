@@ -414,6 +414,8 @@ class Fanout:
         self.places_version = None
         self.relay_ok = True
         self.last_failure = None
+        # What the relay answered, by fixed code: sent, gone and rejected once per phone, a failure once per try.
+        self.tally = collections.Counter()
         self.took_action_at = {}  # device id -> when it was last sent take_action
 
     def sync_places(self):
@@ -494,9 +496,12 @@ class Fanout:
             for chunk, answer in zip(batches, answers):
                 if isinstance(answer, Exception):
                     failure = str(answer)
+                    self.tally["relay_error"] += len(chunk)
                     continue
                 for device_id, result in zip(chunk, answer):
                     status = result.get("status") if isinstance(result, dict) else None
+                    if status in ("sent", "gone", "rejected"):
+                        self.tally[status] += 1
                     if status == "sent":
                         del pending[device_id]
                     elif status in ("gone", "rejected"):
@@ -505,6 +510,7 @@ class Fanout:
                         del pending[device_id]
                     else:
                         failure = result.get("reason", "unknown") if isinstance(result, dict) else "unknown"
+                        self.tally[failure] += 1
         if failure:
             self.notices.problem("relay", error=failure)
             self.relay_ok = False
