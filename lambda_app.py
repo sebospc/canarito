@@ -424,7 +424,7 @@ class App:
                 ("the daily wake", shared.WAKE_EVERY_S, self.wake),
                 ("the missed-quake check", shared.MISSED_EVERY_S, self.missed),
                 ("the canary", shared.CANARY_EVERY_S, lambda: self.aws.invoke_async(self.own_function, {"job": "canary"})),
-                ("cells", shared.DAY_S, lambda: server.cells.refresh(server.devices.positions()[1])),
+                ("cells", shared.DAY_S, server.refresh_cells),
                 ("positions", shared.DAY_S, self.recount_positions),
                 ("the free-tier meter", shared.DAY_S, self.meter))
         last = {row["sk"]: row["last"] for row in self.table.query("JOB")}

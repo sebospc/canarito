@@ -64,6 +64,12 @@ class Cells(unittest.TestCase):
         self.assertEqual(topic.cell_token(6.2442, -75.5812), "8e443")  # Medellín
         self.assertEqual(topic.cell_token(-33.4489, -70.6693), "9662d")  # Santiago
 
+    def test_tokens_on_the_equator_and_at_longitude_0(self):
+        """One coordinate of the point is exactly 0 there. The tokens are those of the s2sphere library."""
+        for place, token in (((0.0, 0.0), "10001"), ((0.0, -78.45), "91d59"), ((51.48, 0.0), "48761"), ((5.0, 0.0), "101ff"),
+                             ((0.0, 90.0), "30001"), ((0.0, -90.0), "90001"), ((90.0, 0.0), "50001"), ((-90.0, 0.0), "b0001")):
+            self.assertEqual(topic.cell_token(*place), token, place)
+
 
 class Login(unittest.TestCase):
     def test_login_carries_every_topic_in_field_29(self):

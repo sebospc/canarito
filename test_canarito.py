@@ -1042,6 +1042,58 @@ class SharedTest(unittest.TestCase):
                     point = (lat + north_km / 111.2, lon + east_km / (111.2 * math.cos(math.radians(lat))))
                     self.assertIn(self.topic.cell_token(*point), around, (lat, lon, north_km, east_km))
 
+    def test_a_phone_on_the_equator_or_at_longitude_0_joins_moves_and_is_listened_for(self):
+        call = self.serve()
+        for handle, position in (("greenwich", (51.48, 0.0)), ("equator", (0.0, -78.45)), ("both", (0.0, 0.0))):
+            status, joined = call("POST", "/v1/register", {"handle": handle, "lat": position[0], "lon": position[1]})
+            self.assertEqual(status, 200, position)
+            self.assertLessEqual(set(self.shared.cells_around(*position)), self.stored_cells())
+            self.server.state.see(self.login("a", position))
+            self.assertTrue(call("GET", "/v1/status", key=joined["device_key"])[1]["listening"], position)
+        key = joined["device_key"]
+        self.assertEqual(call("POST", "/v1/position", {"lat": 0.004, "lon": 109.33}, key=key)[0], 204)  # rounds to 0
+        self.server.refresh_cells()
+        self.assertLessEqual(set(self.shared.cells_around(0.0, 109.33)), self.stored_cells())
+        self.assertEqual(self.notices, [])
+
+    def broken_at(self, position):
+        """cells_around failing for one position, whatever the reason."""
+        real = self.shared.cells_around
+
+        def cells_around(lat, lon):
+            if (lat, lon) == position:
+                raise ArithmeticError("no cell")
+            return real(lat, lon)
+        return mock.patch.object(self.shared, "cells_around", cells_around)
+
+    def test_a_position_that_fails_is_skipped_and_told_and_the_other_phones_keep_their_cells(self):
+        rio, tokyo = self.shared.round_position(*self.RIO_GRANDE), self.TOKYO
+        self.server.devices.register("h1", tokyo)
+        self.server.devices.register("h2", rio)
+        with self.broken_at(tokyo):
+            for _ in range(9):  # longer than a cell is kept
+                self.server.refresh_cells()
+                self.assertEqual(self.stored_cells(), set(self.shared.cells_around(*rio)))
+                self.now += 86400
+            self.assertEqual(self.notices, [("Servidor compartido: 1 posiciones de teléfonos no se pudieron pasar a celdas. "
+                                             "Las alertas de esas zonas pueden no llegar; las demás siguen igual.", "high")])
+            self.server.start_tail()  # a restart with the bad position still there
+        self.server.refresh_cells()
+        self.assertLessEqual(set(self.shared.cells_around(*tokyo)), self.stored_cells())
+        self.assertEqual(self.notices[-1], ("Servidor compartido: todas las posiciones tienen otra vez sus celdas.", "default"))
+        self.assertEqual(self.shared.NOTICES["es"].keys(), self.shared.NOTICES["en"].keys())
+
+    def test_a_join_that_fails_leaves_no_phone_behind(self):
+        api = self.shared.Api(self.server, lambda: self.now)
+        body = json.dumps({"handle": "h1", "lat": self.TOKYO[0], "lon": self.TOKYO[1]})
+        with self.broken_at(self.TOKYO):
+            for _ in range(2):
+                with self.assertRaises(ArithmeticError):
+                    api.answer("POST", "/v1/register", "", body, "203.0.113.7")
+        self.assertEqual((self.server.devices.count(), self.server.devices.positions()[1], self.stored_devices()), (0, [], {}))
+        self.assertEqual(api.answer("POST", "/v1/register", "", body, "203.0.113.7")[0], 200)
+        self.assertEqual(self.server.devices.count(), 1)
+
     def test_cells_txt_holds_the_cells_of_phones_and_drops_them_a_week_after_the_last_phone_left(self):
         rio = self.server.devices.register("h1", self.shared.round_position(*self.RIO_GRANDE))
         self.server.cells.add(self.shared.round_position(*self.RIO_GRANDE))
@@ -1806,6 +1858,16 @@ class LambdaAppTest(unittest.TestCase):
         self.assertEqual(self.notices[-1], "Servidor compartido: funciona otra vez.")
         self.now += 600
         self.assertIn("the daily wake", self.app.handle({"job": "tick"})["ran"])
+
+    def test_a_phone_at_longitude_0_does_not_stop_the_daily_cells_of_the_others(self):
+        bogota = (4.71, -74.07)
+        for handle, position in (("h-bogota", bogota), ("h-greenwich", (51.48, 0.0)), ("h-equator", (0.0, -78.45))):
+            self.assertEqual(self.join(handle, position)[0], 200)
+        for day in range(9):  # longer than a cell is kept, and nobody moves
+            self.app.handle({"job": "tick"})
+            self.assertLessEqual(set(self.shared.cells_around(*bogota)), self.app.server.cells.tokens(), day)
+            self.now += 86400
+        self.assertFalse(any("celdas" in text or "cells" in text for text in self.notices), self.notices)
 
     def test_the_daily_wake_keeps_its_cursor_in_the_table(self):
         self.join("h-wake")

@@ -261,8 +261,8 @@ def cell_token(lat, lon, level=8):
     face = max(range(3), key=lambda axis: abs(point[axis]))
     if point[face] < 0:
         face += 3
-    u, v = ((y / x, z / x), (-x / y, z / y), (-x / z, -y / z),
-            (z / x, y / x), (z / y, -x / y), (-y / z, -x / z))[face]
+    # Divide by the face's own axis only, the longest one: on the equator or at longitude 0 another one is 0.
+    u, v = (side / point[face % 3] for side in ((y, z), (-x, z), (-x, -y), (z, y), (z, -x), (-y, -x))[face])
 
     def to_ij(coordinate):
         s = 0.5 * math.sqrt(1 + 3 * coordinate) if coordinate >= 0 else 1 - 0.5 * math.sqrt(1 - 3 * coordinate)

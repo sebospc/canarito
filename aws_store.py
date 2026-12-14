@@ -152,9 +152,12 @@ class Cells:
         self._need(shared.cells_around(*position))
 
     def refresh(self, positions):
-        """Every position with a phone: their cells are needed now; the rest age out."""
+        """Every position with a phone: their cells are needed now; the rest age out. Returns how many positions
+        were skipped."""
         self.expires = {row["sk"]: row["expires"] for row in self.table.query("CELL")}
-        self._need(set().union(*(shared.cells_around(*position) for position in positions)))
+        tokens, skipped = shared.cells_for(positions)
+        self._need(tokens)
+        return skipped
 
     def tokens(self):
         now = self.clock()

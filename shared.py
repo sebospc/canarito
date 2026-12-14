@@ -76,6 +76,8 @@ NOTICES = {
            "possibly_missed_ok": "Servidor compartido: ya no hay sismos dudosos sin alerta en las últimas 6 horas.",
            "catalogs": "Servidor compartido: no se pudo revisar si faltan sismos ({error}).",
            "catalogs_ok": "Servidor compartido: la revisión de sismos perdidos funciona otra vez.",
+           "cells_skipped": "Servidor compartido: {count} posiciones de teléfonos no se pudieron pasar a celdas. Las alertas de esas zonas pueden no llegar; las demás siguen igual.",
+           "cells_skipped_ok": "Servidor compartido: todas las posiciones tienen otra vez sus celdas.",
            "alarm": "Servidor compartido: alarma de AWS {name} ({reason}).",
            "alarm_ok": "Servidor compartido: la alarma de AWS {name} volvió a estar bien.",
            "breaker": "Servidor compartido: AWS cerró la URL del {url} por exceso de llamadas (alarma {name}). Mientras siga cerrada, los teléfonos ven que las alertas pueden no llegar.",
@@ -103,6 +105,8 @@ NOTICES = {
            "possibly_missed_ok": "Shared server: no doubtful quakes without an alert in the last 6 hours any more.",
            "catalogs": "Shared server: could not check for missed quakes ({error}).",
            "catalogs_ok": "Shared server: the missed-quake check works again.",
+           "cells_skipped": "Shared server: {count} phone positions could not be turned into cells. Alerts for those areas may not arrive; the rest work as before.",
+           "cells_skipped_ok": "Shared server: every position has its cells again.",
            "alarm": "Shared server: AWS alarm {name} ({reason}).",
            "alarm_ok": "Shared server: AWS alarm {name} is fine again.",
            "breaker": "Shared server: AWS closed the {url} URL for too many calls (alarm {name}). While it stays closed, the phones show that alerts may not arrive.",
@@ -268,6 +272,18 @@ def cells_around(lat, lon):
     return frozenset(tokens)
 
 
+def cells_for(positions):
+    """(the cells around every position, how many positions were skipped). The cells of all the phones depend on
+    this, so one position that fails must not take the others with it."""
+    tokens, skipped = set(), 0
+    for position in positions:
+        try:
+            tokens |= cells_around(*position)
+        except Exception:  # noqa: BLE001 - whatever is wrong with one position, the rest still need their cells
+            skipped += 1
+    return tokens, skipped
+
+
 class Cells:
     """cells.txt: what the listener must listen to. A cell stays 7 days after the last phone in or next to
     it left, so a commuter's cells are not added and dropped every day."""
@@ -297,14 +313,15 @@ class Cells:
             self._write()
 
     def refresh(self, positions):
-        """Every position with a phone: their cells are needed now, the rest age out after CELL_KEEP_S."""
+        """Every position with a phone: their cells are needed now, the rest age out after CELL_KEEP_S. Returns how
+        many positions were skipped."""
+        tokens, skipped = cells_for(positions)
         with self.lock:
             now = self.clock()
-            for position in positions:
-                for token in cells_around(*position):
-                    self.last_needed[token] = now
+            self.last_needed.update(dict.fromkeys(tokens, now))
             self.last_needed = {token: at for token, at in self.last_needed.items() if now - at < CELL_KEEP_S}
             self._write()
+        return skipped
 
 
 class ListenerState:
@@ -722,7 +739,14 @@ class Server:
         for entry in lines:
             self.state.see(entry)
             self.reference.see(entry)
-        self.cells.refresh(self.devices.positions()[1])
+        self.refresh_cells()
+
+    def refresh_cells(self):
+        skipped = self.cells.refresh(self.devices.positions()[1])
+        if skipped:
+            self.notices.problem("cells_skipped", count=skipped)
+        else:
+            self.notices.clear("cells_skipped")
 
     def tail_once(self):
         lines, self.position = read_new_lines(self.evidence_path, self.position)
@@ -862,7 +886,7 @@ class Server:
                                   ("the daily wake", self.wake_once, WAKE_EVERY_S),
                                   ("the canary", self.canary_once, CANARY_EVERY_S),
                                   ("the missed-quake check", self.missed_once, MISSED_EVERY_S),
-                                  ("cells.txt", lambda: self.cells.refresh(self.devices.positions()[1]), CELLS_REFRESH_S)):
+                                  ("cells.txt", self.refresh_cells, CELLS_REFRESH_S)):
             threading.Thread(target=loop, args=(what, step, every), daemon=True).start()
         make_server(bind, port, self).serve_forever()
 
@@ -956,7 +980,12 @@ class Api:
         registered = self.server.devices.register(handle, position)
         if registered is None:
             return 503, {"error": "full"}
-        self.server.cells.add(position)
+        try:
+            self.server.cells.add(position)
+        except Exception:
+            # The phone gets an error and no key: without this its row would stay, and each new try would add one.
+            self.server.devices.remove(registered["device_id"])
+            raise
         return 200, registered
 
 
