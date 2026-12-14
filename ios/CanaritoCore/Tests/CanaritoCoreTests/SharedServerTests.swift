@@ -61,8 +61,9 @@ final class SharedServerTests: XCTestCase {
         XCTAssertNil(SharedServer.canarito(serverID: id, policyStart: nil))
         XCTAssertNil(SharedServer.canarito(serverID: "{SERVER_ID}", policyStart: "2026-12-20"))
         XCTAssertNil(SharedServer.canarito(serverID: id, policyStart: "20 de diciembre"))
-        XCTAssertEqual(SharedServer.default == nil, SharedServer.relayServerID == nil || SharedServer.policyStart == nil,
-                       "a launch value is filled in and not valid")
+        XCTAssertNotNil(SharedServer.canarito(serverID: SharedServer.relayServerID, policyStart: "2026-12-20"), "the relay id is not valid")
+        let policyStart: String? = SharedServer.policyStart
+        XCTAssertEqual(SharedServer.default == nil, policyStart == nil, "policyStart is filled in and not a YYYY-MM-DD day")
     }
 
     // (c)

@@ -5,7 +5,8 @@ public struct SharedServer: Equatable, Sendable {
     public let server: URL
     public let relay: URL
     public let serverID: String
-    /// Who answers for it (Ley 1581 art. 12(d)), shown on the consent screen: the same as the privacy page.
+    /// Who answers for it (Ley 1581 art. 12(d)), shown on the consent screen and in Settings: the same as the privacy
+    /// page. The phone number is a person's own: nowhere else (test_canarito.py checks).
     public let operatorName: String
     public let operatorPlace: String
     public let email: String
@@ -13,8 +14,9 @@ public struct SharedServer: Equatable, Sendable {
     /// The date of the privacy policy this build shows. A new date asks everyone again (`ConsentLog`).
     public let policyDate: Date
 
-    public init(server: URL, relay: URL, serverID: String, operatorName: String, operatorPlace: String, email: String, phone: String,
-                policyDate: Date) {
+    public init(server: URL, relay: URL, serverID: String, operatorName: String = "Sebastian Ospina",
+                operatorPlace: String = "Medellín, Colombia", email: String = "support@canarito.app",
+                phone: String = "+57 3225862723", policyDate: Date) {
         self.server = server
         self.relay = relay
         self.serverID = serverID
@@ -25,13 +27,19 @@ public struct SharedServer: Equatable, Sendable {
         self.policyDate = policyDate
     }
 
-    /// nil until both launch values below are in. With nil the app pairs only by QR, as before.
+    /// nil until the policy's day below is in. With nil the app pairs only by QR, as before.
     public static let `default`: SharedServer? = canarito(serverID: relayServerID, policyStart: policyStart)
 
     /// The server's id at the relay, 32 lowercase hex characters (deploy/RUNBOOK.md 3b). Not a secret.
-    static let relayServerID: String? = nil
-    /// The day the policy applies from, "YYYY-MM-DD": the same day as EFFECTIVE_DATE in site/build.py.
-    static let policyStart: String? = nil
+    static let relayServerID = "fbbfb43b7910721091b0a288b93c982f"
+
+    /// The day the policy applies from: the day the store build is made. Fill it in here and nowhere else, as
+    /// `static let policyStart = "YYYY-MM-DD"`; site/build.py reads this line for the privacy page.
+    static let policyStart = nil as String?
+    #if !DEBUG
+    /// A release build does not compile while the day above is empty: nil does not fit in a String.
+    private static let releaseNeedsPolicyStart: String = policyStart
+    #endif
 
     /// The project's server, or nil while a value is missing or malformed: half an address would reach every phone.
     /// The two names are compiled into every installed copy, so they never change. They are Canarito's own and
@@ -42,8 +50,7 @@ public struct SharedServer: Equatable, Sendable {
               let policyStart, let policyDate = try? Date("\(policyStart)T12:00:00Z", strategy: .iso8601)
         else { return nil }
         return SharedServer(server: URL(string: "https://api.canarito.app")!, relay: URL(string: "https://relay.canarito.app")!,
-                            serverID: serverID, operatorName: "Sebastian Ospina", operatorPlace: "Medellín, Colombia",
-                            email: "support@canarito.app", phone: "+57 3225862723", policyDate: policyDate)
+                            serverID: serverID, policyDate: policyDate)
     }
 
     /// The shared server has no receptor name and no alert language: its alerts come as keys and are shown

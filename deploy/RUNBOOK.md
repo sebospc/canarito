@@ -357,7 +357,10 @@ The site's Worker, `canarito-landing`, is not touched.
    An HTML page instead of JSON is Cloudflare answering, not us: look at the two dashboard settings above. Then, once
    the stack has the hash, 11 joins as in section 4 check 2 (through `https://api.canarito.app`) give ten 200 and one
    429 from one computer, and a twelfth from another network gives 200. Remove each with its `DELETE`.
-4. In `SharedServer.swift`, fill in `relayServerID` (3b) and `policyStart` (the site's EFFECTIVE_DATE), and build the app.
+4. On the day of the store build, fill in `policyStart` in
+   `ios/CanaritoCore/Sources/CanaritoCore/SharedServer.swift` as that comment says. It is the only place: the privacy
+   page takes its day from there. Then `python3 site/build.py`, with no `--draft`, must end with 0, and the site goes
+   live the same day. While it is empty, that command writes nothing and a Release build of the app does not compile.
 
 ### Moving to a new server
 

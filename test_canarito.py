@@ -2560,12 +2560,34 @@ class SiteBuildTest(unittest.TestCase):
         self.assertEqual((code, errors), (0, ""))
         self.assertTrue((self.public / "privacy/index.html").exists())
 
-    def test_todays_tree_needs_the_draft_flag(self):
-        """Holds until launch fills the placeholders; then delete it."""
-        self.assertEqual({name for _, name in self.build.unfilled(self.build.rendered())},
-                         {"{EFFECTIVE_DATE}"})
+    def with_policy_start(self, value):
+        swift = re.sub(r"(static let policyStart = ).*", lambda line: line[1] + value, self.build.SHARED_SERVER.read_text())
+        self.assertIn(f"static let policyStart = {value}\n", swift, "the line site/build.py reads has changed")
+        self.build.SHARED_SERVER = self.public / "SharedServer.swift"
+        self.build.SHARED_SERVER.write_text(swift)
+
+    def test_the_policys_day_comes_from_the_app_and_the_site_is_not_written_without_it(self):
+        self.with_policy_start("nil as String?")
+        self.assertEqual({name for _, name in self.build.unfilled(self.build.rendered())}, {"{EFFECTIVE_DATE}"})
         self.assertEqual(self.run_build()[0], 1)
         self.assertEqual(self.run_build("--draft")[0], 0)
+
+    def test_the_policys_day_is_written_in_words_in_both_languages(self):
+        self.with_policy_start('"2026-12-20"')
+        self.assertEqual(self.run_build(), (0, ""))
+        self.assertIn("Esta política rige desde el 20 de diciembre de 2026.", (self.public / "privacy/index.html").read_text())
+        self.assertIn("This policy applies from 20 December 2026.", (self.public / "en/privacy/index.html").read_text())
+
+    def test_a_day_the_app_cannot_read_is_refused(self):
+        self.with_policy_start('"20 de diciembre"')
+        self.assertEqual(self.run_build()[0], 1)
+        self.build.SHARED_SERVER.write_text('    static let policyStart = "2026-13-40"\n')
+        with self.assertRaises(ValueError):
+            self.run_build()
+
+    def test_the_committed_site_is_what_the_build_writes(self):
+        for path, html in self.build.rendered().items():
+            self.assertEqual((self.build.PUBLIC / path).read_text(), html, f"{path}: run python3 site/build.py")
 
 
 
@@ -2582,13 +2604,23 @@ class SharedServerConstantsTest(unittest.TestCase):
         spec.loader.exec_module(self.site)
 
     def constant(self, name):
-        return re.search(rf'{name}: "([^"]+)"', self.swift).group(1)
+        return re.search(rf'{name}: String = "([^"]+)"', self.swift).group(1)
 
     def test_the_consent_screen_names_the_same_person_as_the_policy(self):
         for language, policy in self.site.PRIVACY.items():
             who = policy["sections"][0][1][0]
             for name in ("operatorName", "operatorPlace", "email", "phone"):
                 self.assertIn(self.constant(name), who, f"{language}: {name}")
+
+    def test_the_operators_phone_number_is_only_where_the_law_asks_for_it(self):
+        """It is a person's own number. The app (consent and Settings) and the privacy page, in one place each."""
+        here, number = Path(__file__).parent, self.constant("phone").split()[-1]
+        files = [path for folder in ("ios", "site", "docs", "deploy", "relay", "forwarder") for path in (here / folder).rglob("*")
+                 if path.suffix in (".swift", ".py", ".md", ".html", ".xcstrings", ".yml", ".js", ".mjs", ".jsonc")
+                 and not {".build", "node_modules", ".wrangler"} & set(path.parts)]
+        self.assertEqual({str(path.relative_to(here)) for path in [*files, here / "README.md"] if number in path.read_text()},
+                         {"ios/CanaritoCore/Sources/CanaritoCore/SharedServer.swift", "site/build.py",
+                          "site/public/privacy/index.html", "site/public/en/privacy/index.html"})
 
     def test_the_apps_two_addresses_are_the_forwarders(self):
         hosts = re.findall(r'URL\(string: "https://([^"]+)"\)', self.swift)

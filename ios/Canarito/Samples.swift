@@ -12,14 +12,14 @@ enum Samples {
     static var isUsed: Bool { name != nil || fakeGateway }
     /// A rounded position before any fix, so `/v1/register` can run on a Simulator with no location set.
     static var fakePosition: Bool { UserDefaults.standard.bool(forKey: "fakePosition") }
-    /// `-sharedServer YES`, or any shared-server sample: a stand-in for `SharedServer.default`, which is nil
-    /// until the real server exists. With `-fakeGateway YES` the whole join runs in process.
+    /// `-sharedServer YES`, or any shared-server sample: the Canarito server at addresses that do not exist, so
+    /// no sample or UI test can reach the real one. With `-fakeGateway YES` the whole join runs in process.
     static var sharedServer: SharedServer? {
         guard UserDefaults.standard.bool(forKey: "sharedServer") || isShared || sharedNames.contains(name ?? "") else { return nil }
         return SharedServer(server: URL(string: "https://shared.example.org")!, relay: URL(string: "https://relay.example.org")!,
-                            serverID: String(repeating: "b2", count: 16), operatorName: "Nombre Apellido",
-                            operatorPlace: "Medellín, Colombia", email: "privacidad@example.org", phone: "+57 300 000 0000",
-                            policyDate: Date(timeIntervalSince1970: 1_796_774_400))
+                            serverID: String(repeating: "b2", count: 16),
+                            // The same day at every launch, or a joined phone would be asked again.
+                            policyDate: SharedServer.default?.policyDate ?? Date(timeIntervalSince1970: 1_796_774_400))
     }
     private static let sharedNames: Set<String> = ["consent", "consent-changed", "full"]
     /// `shared`, or `shared-` and a home state: that state on the shared server.

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Writes canarito.app in Spanish (/) and English (/en/): python3 site/build.py [--draft]
 
-It refuses to write while a page still holds a {PLACEHOLDER} to fill at launch. --draft writes anyway."""
+It refuses to write while a page still holds a {PLACEHOLDER} to fill at launch. --draft writes anyway.
+{EFFECTIVE_DATE} is `policyStart` in the app's SharedServer.swift: filled in there, it is filled in here."""
 import re
 import sys
+from datetime import date
 from html import escape
 from pathlib import Path
 
 PUBLIC = Path(__file__).resolve().parent / "public"
+SHARED_SERVER = Path(__file__).resolve().parent.parent / "ios/CanaritoCore/Sources/CanaritoCore/SharedServer.swift"
 REPO = "https://github.com/sebospc/canarito"
 APP_STORE = "https://apps.apple.com/app/canarito/id6821447675"
 
@@ -467,10 +470,27 @@ def privacy_page(lang, t):
 PLACEHOLDER = re.compile(r"\{[A-Z][A-Z0-9_]*\}")
 
 
+MONTHS = {"es": ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                 "noviembre", "diciembre"),
+          "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                 "November", "December")}
+
+
+def effective_date(lang):
+    """The day the consent screen shows, in words; the placeholder itself while the app has none."""
+    found = re.search(r'^ *static let policyStart = "(\d{4}-\d{2}-\d{2})"$', SHARED_SERVER.read_text(), re.MULTILINE)
+    if not found:
+        return "{EFFECTIVE_DATE}"
+    day = date.fromisoformat(found.group(1))
+    month = MONTHS[lang][day.month - 1]
+    return f"{day.day} de {month} de {day.year}" if lang == "es" else f"{day.day} {month} {day.year}"
+
+
 def rendered():
     """Every page of the site, as {path under public/: html}."""
     return ({strings["path"]: page(lang, strings) for lang, strings in PAGES.items()}
-            | {strings["path"]: privacy_page(lang, strings) for lang, strings in [*PRIVACY.items(), *SUPPORT.items()]})
+            | {strings["path"]: privacy_page(lang, strings).replace("{EFFECTIVE_DATE}", effective_date(lang))
+               for lang, strings in [*PRIVACY.items(), *SUPPORT.items()]})
 
 
 def unfilled(pages):

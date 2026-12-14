@@ -4,9 +4,7 @@ import XCTest
 
 extension SharedServer {
     static let example = SharedServer(server: URL(string: "https://shared.example.org")!, relay: URL(string: "https://relay.example.org")!,
-                                      serverID: "s2", operatorName: "Nombre", operatorPlace: "Medellín, Colombia",
-                                      email: "privacidad@example.org", phone: "+57 300 0000000",
-                                      policyDate: Date(timeIntervalSince1970: 1_796_774_400))
+                                      serverID: "s2", policyDate: Date(timeIntervalSince1970: 1_796_774_400))
 }
 
 final class SetupTests: XCTestCase {
@@ -59,8 +57,7 @@ final class SetupTests: XCTestCase {
         let proof = try XCTUnwrap(log.acceptance(of: shared))
         XCTAssertEqual(proof, ConsentRecord(answer: .accepted, server: shared.server, policyDate: shared.policyDate, at: now))
 
-        let newer = SharedServer(server: shared.server, relay: shared.relay, serverID: shared.serverID, operatorName: shared.operatorName,
-                                 operatorPlace: shared.operatorPlace, email: shared.email, phone: shared.phone,
+        let newer = SharedServer(server: shared.server, relay: shared.relay, serverID: shared.serverID,
                                  policyDate: shared.policyDate + 86_400)
         XCTAssertEqual(log.need(for: newer), .policyChanged)
 
