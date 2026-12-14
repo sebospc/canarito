@@ -1819,6 +1819,15 @@ class LambdaAppTest(unittest.TestCase):
         self.assertEqual((self.notices[-1], self.table.get("NOTICE", "failed:the fan-out")),
                          ("Servidor compartido: funciona otra vez.", None))
 
+    def test_the_schedule_input_in_the_runbook_reaches_the_tick_and_awss_default_event_does_not(self):
+        runbook = (Path(__file__).parent / "deploy/RUNBOOK.md").read_text()
+        (documented,) = re.findall(r"^    Input: '(.+)'$", runbook, re.MULTILINE)
+        with mock.patch.object(self.lambda_app, "APP", self.app):
+            self.assertIn("the watch", self.lambda_app.handler(json.loads(documented), None)["ran"])
+            default = {"version": "0", "detail-type": "Scheduled Event", "source": "aws.scheduler", "resources": [], "detail": "{}"}
+            with self.assertRaisesRegex(ValueError, "unknown event"):
+                self.lambda_app.handler(default, None)
+
     def test_the_tick_starts_listener_runs_by_the_lease_rule(self):
         self.assertEqual(self.app.start_listener(), "A")  # no lease at all
         lease = {"pk": "LEASE", "sk": "A", "run_id": "r1", "started": self.now, "heard": self.now, "expires": self.now + 1800}

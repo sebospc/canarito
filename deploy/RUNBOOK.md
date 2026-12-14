@@ -18,6 +18,19 @@ Nothing here runs without the owner's yes for that deploy.
 | `canarito-push` (no URL; only canarito-jobs may invoke it) | nodejs22.x, arm64 | `handler.handler` | `relay.zip` |
 | `canarito-listener` | provided.al2023, x86_64 | `bootstrap` | `listener.zip`, from `client/lambda-zip.sh` with the commit checked out (it prints the shas) |
 
+The stack has one schedule, every minute, and its only target is `canarito-jobs`. The target must send exactly this
+event:
+
+    Input: '{"job":"tick"}'
+
+- **Without `Input`** AWS sends an event of its own, and `canarito-jobs` ends every minute with
+  `ValueError: unknown event` and its Errors alarm. On 2026-12-13 that stopped the tick for 6 minutes.
+- **The canary has no schedule.** Every 3 hours the tick invokes `canarito-jobs` itself with `{"job":"canary"}`.
+- **A tick that AWS sends twice is almost always harmless.** A second listener run for the same set finds the lease
+  taken and ends, and a later tick sees which jobs already ran. Only two ticks at the same moment can run a job twice:
+  some phones get one more silent wake, or two canaries log in with one identity and Google drops one. That one can
+  fail or find nothing, and then the phones may show that alerts may not arrive until the next canary, 3 hours later.
+
 `canarito-push` is the relay's code with no URL. `canarito-jobs` has `PUSH_FUNCTION=canarito-push` and sends every
 earthquake alert and daily wake to it by a direct invoke. That event skips the server key, so the relay code only
 takes it on a function whose env has `DIRECT_INVOKE=1`: canarito-push and nothing else. canarito-relay must not
@@ -172,9 +185,10 @@ The link is shown once so the owner can subscribe to it in the ntfy app:
 ## 4. Deploy-day checks
 
 1. **Logs (brain).** `aws logs tail /aws/lambda/canarito-jobs --since 15m`: a `START`/`REPORT` pair every
-   minute is the tick, and every 10 minutes it writes a `wake` and a `pulse` line (section 7). Its jobs' failures go to the admin link as "Servidor compartido: …
-   falla". Until the first listener run logs in, the admin link says the alert channel is down, then that it
-   is back.
+   minute is the tick, and every 10 minutes it writes a `wake` and a `pulse` line (section 7). `unknown event`
+   means the schedule's `Input` is wrong or missing (see the top of this page). Its jobs' failures go to the
+   admin link as "Servidor compartido: … falla". Until the first listener run logs in, the admin link says the
+   alert channel is down, then that it is back.
 2. **The server's routes (brain).** `curl -s -X POST
    "$SERVER_URL/v1/register" -d '{"handle":"deploy-check","lat":4.71,"lon":-74.07}'` gives a `device_key`;
    `curl -s "$SERVER_URL/v1/status" -H "Authorization: Bearer <key>"` gives the status; `curl -s -X DELETE
@@ -292,3 +306,37 @@ and a flood by alarm. Everything else waits for the daily file.
   charged log operations (same billing page), though no page says in words that it is free.
 - **Log lines:** at 5,000 phones about 5,000 short lines a day, near 10 MB a month, of the 5 GB free ones that are
   shared with Mimbre. Past those it is $0.50 per GB, under one cent.
+
+## 8. When canarito-jobs needs more memory
+
+It has 128 MB (`MemorySize`, in Mimbre's stack). On 2026-12-13, with no phones, its REPORT lines said 100 to 104 MB.
+A Lambda that goes over is killed: its Errors alarm rings, and an alert it was sending waits for the stream's retry.
+
+**Raise it to 256 MB before the app is public, or as soon as a day's highest value reaches 115 MB.** Read it once a
+day while phones are joining:
+
+    aws logs tail /aws/lambda/canarito-jobs --since 1d --filter-pattern REPORT \
+      | grep -o 'Max Memory Used: [0-9]* MB' | sort -k4 -n | tail -1
+
+What holds it, measured on 2026-12-14 on a PC: the zip of 93a2726, Python 3.13, boto3 1.44.23 and a local stand-in
+for AWS. These are differences, to add to the 100 to 104 MB:
+
+| What | Memory |
+|---|---|
+| boto3 and its clients (Lambda, SSM, DynamoDB) | about 31 to 35 MB, already in the 100 to 104 |
+| Python, our code and what it imports | about 23 to 27 MB, already in the 100 to 104 |
+| 5,000 phones, few cells | +15 to 21 MB |
+| 500 cells listened to, no phones | +23 MB |
+| 1,000 cells, no phones | +47 MB |
+| 2,500 cells, no phones | +97 MB |
+| 5,000 phones and 2,500 cells | +109 MB |
+
+The same code took 60 MB on the PC. The other 40 MB or so are probably Lambda's own runtime; that was not measured.
+
+- **Cells weigh more than phones.** The canary reads every listener login of the last 48 hours, each with its cells.
+  Phones in one city share their cells. 50 phones spread over all of Colombia need about 490: up to 127 MB of the 128.
+- **It grows late.** New cells take 48 hours to fill those logins, so the value keeps rising for two days after a
+  busy day. The 115 MB leave room for that, but not for a launch.
+- **256 MB hold the full 5,000 phones with 2,500 cells** (about 213 MB).
+- **Cost:** 128 MB more are 5,400 GB-seconds a month for each second a tick lasts, and up to 1,800 for the canary. The
+  free 400,000 are shared with the listener (about 357,700) and the rest of the account: check with Mimbre.
