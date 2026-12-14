@@ -49,7 +49,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: true
         INFOPLIST_KEY_UIBackgroundModes: location fetch remote-notification
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Canarito usa tu ubicación para avisarte de los sismos donde estás. Solo envía al servidor una posición redondeada a 1 km."
-        INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves."
+        INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, al empezar y cuando te mueves."
         INFOPLIST_KEY_NSCameraUsageDescription: "La cámara lee el código QR del servidor que quieras vincular con este iPhone."
         GENERATE_INFOPLIST_FILE: true
       configs:

@@ -12,21 +12,27 @@ SwiftUI, iOS 26 and later, iPhone only. Swift package `CanaritoCore` for logic (
 
 ## Users
 
-People who already run, or live with someone who runs, a Canarito server: an emulator-based receiver at a fixed place that gets Google's Android Earthquake Alerts. They carry an iPhone. They are not technical beyond scanning a QR the server shows. The first two users are the owner and his girlfriend; the app is free and open source for anyone who runs a server.
+Anyone with an iPhone who wants Google's Android Earthquake Alerts. Two kinds:
+
+- **On the Canarito server, the default.** They install the app, accept its policy, and it works. They run nothing, scan nothing, and may not know there is a server. No text asks them to check a server or a receptor, or to scan a QR.
+- **On a server of their own**, or one run by someone they live with or trust: an emulator-based receptor that gets the alerts, at a fixed place or following a person. They are not technical beyond scanning the QR the server shows.
+
+The first two users are the owner and the owner's partner. The app is free and open source for both kinds.
 
 Situation that matters: the phone is on a table at night, locked, and a sound has to wake the person. The second situation: a person leaves home and wants to know, in one glance, whether they are still covered.
 
 ## Product Purpose
 
-Pair the phone with a Canarito server, send the phone's rounded position so the server can place a receiver where the person is, and show the earthquake alert when it arrives as a push. Success is an alert that arrives, is seen in seconds, and an honest screen the rest of the time: covered, not covered, or server unreachable. Silence must never look like safety.
+Connect the phone to a server (join the Canarito server after a consent screen, or pair with an own one by QR), send the phone's rounded position so the server knows which area to cover, and show the earthquake alert when it arrives as a push. Success is an alert that arrives, is seen in seconds, and an honest screen the rest of the time: covered, not covered, or server unreachable. Silence must never look like safety.
 
 ## Positioning
 
-Not an alert system and not official. It carries Google's alerts to an iPhone, from a server the person or a friend runs. No account, no price, no company behind it.
+Not an alert system and not official. It carries Google's alerts to an iPhone and works right after install, from the Canarito server, which one person runs. Running a server of your own is optional. No account, no price, no company behind it.
 
 ## Operating Context
 
-- Pairing: scan the QR that `canarito.py pair` shows on the server. One server per pairing.
+- Joining the Canarito server: intro, the two permission prompts, the consent screen, «Aceptar». It needs a location. Its address is compiled into the app (`SharedServer.default`, nil until it is final; until then the app only pairs by QR). When it is full, the app says so.
+- Pairing with an own server: scan the QR that `canarito.py pair` shows on it. One server at a time; the phone leaves the old one only once the new one takes it.
 - Pushes go through a small open-source relay (AWS Lambda) that holds the APNs key. It passes device token and alert text and stores neither.
 - Background position: significant-change and region monitoring only, rounded before it leaves the phone.
 - Critical Alerts are requested in code behind a flag (`CRITICAL_ALERTS`). The entitlement is not granted yet, so the app uses time-sensitive pushes.
@@ -52,7 +58,7 @@ Not an alert system and not official. It carries Google's alerts to an iPhone, f
 ## Product Principles
 
 1. Silence is not safety. Every unknown state ends in a visible warning, never in green.
-2. Say only what is true for a self-hosted server. No "we", no promises of a fix.
+2. Say only what is true for the server the phone is on. On the Canarito server, never "your server", a receptor or a QR, except where the app offers a server of your own; on an own one, never that someone else will fix it. No promises of a fix on either.
 3. One screen answers one question: am I covered right now.
 4. The alert screen shows the fact and the protective action. Nothing else competes with it.
 5. Free and open: nothing in the app asks for money, an account or an email.

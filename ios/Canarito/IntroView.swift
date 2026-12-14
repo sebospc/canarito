@@ -19,7 +19,7 @@ struct IntroView: View {
                     row("bell.badge.fill", "Suena cuando hay un sismo",
                         "Cuando el servidor de Canarito recibe una alerta temprana de sismo para tu zona, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.")
                     row("location.fill", "Pide tu ubicación «Siempre»",
-                        "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.")
+                        "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, al empezar y cuando te mueves. Tu posición exacta no sale del iPhone.")
                     row("person.crop.circle.badge.xmark", "Sin cuentas",
                         "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional.")
                 } else {
@@ -28,7 +28,7 @@ struct IntroView: View {
                     row("bell.badge.fill", "Suena cuando hay un sismo",
                         "Cuando el receptor de tu servidor recibe una alerta temprana de sismo, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.")
                     row("location.fill", "Pide tu ubicación «Siempre»",
-                        "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.")
+                        "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, al vincularlo y cuando te mueves. Tu posición exacta no sale del iPhone.")
                     row("person.crop.circle.badge.xmark", "Sin cuentas",
                         "Solo hablas con el servidor al que te vincules. Sin registro, sin correo, sin anuncios.")
                 }
@@ -88,7 +88,7 @@ struct ConsentView: View {
                         Text("Léela antes de seguir. Mientras tanto, los avisos siguen llegando.").font(.body.weight(.semibold))
                     }
                     Text("Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP.")
-                    Text("Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo.")
+                    Text("Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más.")
                     Text("Lo administra \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
                     Text("Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a \(shared.email).")
                     Text("Política vigente desde el \(shared.policyDate.formatted(date: .long, time: .omitted)).")

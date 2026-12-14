@@ -42,8 +42,10 @@ In Settings, "Send a test alert" lets you hear it. For the first few minutes the
 The Canarito server cannot work without your location. It gets it rounded to about 1 km, when you
 join and when you move more than 1 km. It keeps that position, a sealed identifier that only
 Canarito's push relay can open, and a fingerprint of the app's key. It does not keep your name,
-email or IP address. "Leave this server", in Settings, deletes your phone from it. The
-[privacy page](https://canarito.app/en/privacy/) has the details and who answers for the data.
+email or IP address. To know if it works, it counts how many phones join with each app version and how
+many answer its silent daily push, without recording which ones. "Leave this server", in Settings,
+deletes your phone from it. The [privacy page](https://canarito.app/en/privacy/) has the details and who
+answers for the data.
 
 The server and the relay run on AWS, and their code is in this repository: [`shared.py`](shared.py),
 [`lambda_app.py`](lambda_app.py), [`client/`](client) and [`relay/`](relay).
@@ -82,7 +84,7 @@ the line `AEA registered` in the log. Before it, the receptor cannot get anythin
 Your computer runs `canarito.py serve` behind an HTTPS address. Then show a QR for the phone:
 
 ```bash
-python3 canarito.py pair --name home --server-url https://… --relay-url {CANARITO_RELAY_URL}
+python3 canarito.py pair --name home --server-url https://… --relay-url https://relay.canarito.app
 ```
 
 Both addresses are kept, so the next time `pair --name home` is enough. The relay is the piece that

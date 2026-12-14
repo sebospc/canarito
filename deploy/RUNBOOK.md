@@ -82,8 +82,8 @@ secrets.
 3. **3a, 3b, 3c (owner).** The `server_id` from 3b goes to Mimbre.
 4. **server.zip to canarito-server and canarito-jobs, listener.zip to canarito-listener (brain).** Before the
    tick is on, so its first run already has this code and nothing fails on placeholder code.
-5. **Stack deploy 2 (Mimbre).** `RelayServerId` set to that id (the functions' `RELAY_SERVER_ID`) and
-   `ScheduleEnabled=true`. The new environment starts fresh containers. If this deploy also changes a
+5. **Stack deploy 2 (Mimbre).** `RelayServerId` set to that id (the functions' `RELAY_SERVER_ID`),
+   `ForwarderKeyHash` set to the hash from section 8, and `ScheduleEnabled=true`. The new environment starts fresh containers. If this deploy also changes a
    function's code in the template, upload step 4 again right after it and check that it took.
 6. **Section 4, the checks.**
 
@@ -307,7 +307,83 @@ and a flood by alarm. Everything else waits for the daily file.
 - **Log lines:** at 5,000 phones about 5,000 short lines a day, near 10 MB a month, of the 5 GB free ones that are
   shared with Mimbre. Past those it is $0.50 per GB, under one cent.
 
-## 8. When canarito-jobs needs more memory
+## 8. The app's two addresses: api.canarito.app and relay.canarito.app
+
+Every installed copy of the app carries these two names (`SharedServer.swift`), so they never change. A Cloudflare
+Worker, `forwarder/`, passes each call on to the function URLs `ServerUrl` and `RelayUrl`. The names say what they
+are and not who hosts them, and they are apart from the site's, so a site deploy cannot break the app.
+
+The Worker sends the phone's IP to the server next to a key (`FORWARDER_KEY`). The server needs it: it allows 10 joins
+an hour per address, and without it every phone in the world would share Cloudflare's. The stack holds only the key's
+sha256, `ForwarderKeyHash`, the server's `FORWARDER_KEY_HASH`. Earthquake alerts and wakes do not pass here: they go
+from AWS to Apple.
+
+### Check without deploying
+
+    node forwarder/test.mjs
+    cd forwarder && npx wrangler deploy --dry-run
+
+### Going live (each time only with the owner's yes)
+
+What changes at Cloudflare, all of it:
+
+| Change | How |
+|---|---|
+| A new Worker `canarito-forwarder`, with no `workers.dev` address and its logs off | `wrangler deploy` |
+| Its three secrets: `SERVER_ORIGIN`, `RELAY_ORIGIN`, `FORWARDER_KEY` | the same command |
+| DNS records and certificates for `api.canarito.app` and `relay.canarito.app` | [made by Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) from the `routes` in `wrangler.jsonc`. It fails if one of the names already has a CNAME |
+| Bot Fight Mode off for the zone, if it is on | dashboard, Security. It [may challenge an app's calls and takes no exceptions](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) |
+| Browser Integrity Check off for the two names | dashboard, Rules, a Configuration Rule for both hostnames |
+
+The site's Worker, `canarito-landing`, is not touched.
+
+1. From the folder `forwarder/`, in one terminal, with the two stack outputs in `$SERVER_URL` and `$RELAY_URL`
+   (`https://`, no path):
+
+       key=$(openssl rand -hex 32)
+       jq -n --arg server "$SERVER_URL" --arg relay "$RELAY_URL" --arg key "$key" \
+          '{SERVER_ORIGIN: $server, RELAY_ORIGIN: $relay, FORWARDER_KEY: $key}' \
+        | npx wrangler deploy --secrets-file /dev/stdin
+       printf %s "$key" | sha256sum | cut -c1-64     # ForwarderKeyHash. Not secret
+       unset key
+
+2. The hash goes to Mimbre for the stack parameter `ForwarderKeyHash`. Until that deploy the names work, but all
+   phones together get 10 joins an hour per Cloudflare address: do it before anybody installs the app.
+3. Check:
+
+       curl -s -w ' %{http_code}\n' https://api.canarito.app/v1/status                           # {"error":"bad_key"} 401
+       curl -s -w ' %{http_code}\n' -X POST https://relay.canarito.app/v1/push -d '{}'           # {"error":"bad_signature"} 401
+
+   An HTML page instead of JSON is Cloudflare answering, not us: look at the two dashboard settings above. Then, once
+   the stack has the hash, 11 joins as in section 4 check 2 (through `https://api.canarito.app`) give ten 200 and one
+   429 from one computer, and a twelfth from another network gives 200. Remove each with its `DELETE`.
+4. In `SharedServer.swift`, fill in `relayServerID` (3b) and `policyStart` (the site's EFFECTIVE_DATE), and build the app.
+
+### Moving to a new server
+
+The phones' keys live in the old server's table: the new one needs the same rows, or every phone has to join again.
+Then, from `forwarder/`, with no app release and no code change:
+
+    printf %s "$NEW_SERVER_URL" | npx wrangler secret put SERVER_ORIGIN     # live at once
+    printf %s "$NEW_RELAY_URL" | npx wrangler secret put RELAY_ORIGIN
+
+The relay also needs the same `master` (3a), or every handle stops opening. A secret cannot be read back, so write down
+in the landing note which address was set. To go back, put the old one again. A new server needs the key's hash too. A
+new key: `wrangler secret put FORWARDER_KEY`, then its hash to the stack; between the two, the join limit is the
+shared one.
+
+### Limits
+
+- **100,000 calls a day** on Cloudflare's free plan, for the [whole account](https://developers.cloudflare.com/workers/platform/limits/),
+  until midnight UTC. 5,000 phones use about 25,000 (150 calls a month each, estimated). Past it, Cloudflare answers with its
+  own error page: nobody joins, positions stay where they were and the app says it cannot reach the server. Alerts
+  still go out, to the last position. A flood can use the day up from outside, and the stack's breaker does not help
+  there. Workers Paid is [$5 a month with 10 million calls](https://developers.cloudflare.com/workers/platform/pricing/).
+- The relay name carries the pushes of people's own servers too. They count in the same 100,000.
+- The function URLs still answer directly. Nothing depends on them being unknown, but they are not written down in
+  this repo.
+
+## 9. When canarito-jobs needs more memory
 
 It has 128 MB (`MemorySize`, in Mimbre's stack). On 2026-12-13, with no phones, its REPORT lines said 100 to 104 MB.
 A Lambda that goes over is killed: its Errors alarm rings, and an alert it was sending waits for the stream's retry.

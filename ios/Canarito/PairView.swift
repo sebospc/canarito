@@ -57,7 +57,7 @@ struct PairView: View {
             Card {
                 Text("¿Vincular este iPhone con este servidor?").font(.headline)
                 Text(verbatim: invite.server.host() ?? invite.server.absoluteString).font(.title3.weight(.semibold))
-                Text("Le enviará tu posición redondeada a 1 km cada vez que te muevas. Si no lo reconoces, cancela.")
+                Text("Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela.")
                     .font(.subheadline).foregroundStyle(Brand.textSecondary)
             }
             Button {

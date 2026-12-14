@@ -8,19 +8,22 @@ enum Samples {
     private static let name = UserDefaults.standard.string(forKey: "state")
     static var fakeGateway: Bool { UserDefaults.standard.bool(forKey: "fakeGateway") }
     static var fakeToken: Bool { UserDefaults.standard.bool(forKey: "fakeToken") }
+    /// A sample screen or a fake gateway: the real server must not show up in it, or a UI test would join it.
+    static var isUsed: Bool { name != nil || fakeGateway }
     /// A rounded position before any fix, so `/v1/register` can run on a Simulator with no location set.
     static var fakePosition: Bool { UserDefaults.standard.bool(forKey: "fakePosition") }
     /// `-sharedServer YES`, or any shared-server sample: a stand-in for `SharedServer.default`, which is nil
     /// until the real server exists. With `-fakeGateway YES` the whole join runs in process.
     static var sharedServer: SharedServer? {
-        guard UserDefaults.standard.bool(forKey: "sharedServer") || sharedNames.contains(name ?? "") else { return nil }
+        guard UserDefaults.standard.bool(forKey: "sharedServer") || isShared || sharedNames.contains(name ?? "") else { return nil }
         return SharedServer(server: URL(string: "https://shared.example.org")!, relay: URL(string: "https://relay.example.org")!,
                             serverID: String(repeating: "b2", count: 16), operatorName: "Nombre Apellido",
                             operatorPlace: "Medellín, Colombia", email: "privacidad@example.org", phone: "+57 300 000 0000",
                             policyDate: Date(timeIntervalSince1970: 1_796_774_400))
     }
-    private static let sharedNames: Set<String> = ["consent", "consent-changed", "full", "shared", "shared-not-listening"]
-    static var isShared: Bool { name == "shared" || name == "shared-not-listening" }
+    private static let sharedNames: Set<String> = ["consent", "consent-changed", "full"]
+    /// `shared`, or `shared-` and a home state: that state on the shared server.
+    static var isShared: Bool { name == "shared" || name?.hasPrefix("shared-") == true }
 
     private static let sentAt = Date()
     /// The receptor writes the alert in its own language, so the sample follows the phone's.
@@ -37,7 +40,7 @@ enum Samples {
         case "covered", "travel-warning", "location-off": .covered
         case "not-covered", "shared-not-listening": .notCovered
         case "shared": .covered
-        case "checking": .checking
+        case "checking", "shared-checking": .checking
         case "alert", "after": .alert(sampleAlert)
         case "alert-late":
             .alert(EarthquakeAlert(id: "late", title: "Alerta de sismo", body: "Sismo M4.8 cerca de tu zona.", magnitude: 4.8,
@@ -47,9 +50,9 @@ enum Samples {
         case "alert-drill":
             .alert(EarthquakeAlert(id: "drill-1", title: "SIMULACRO: Alerta de sismo", body: "SIMULACRO: sismo M5.4 cerca de tu zona. Protégete ahora.",
                                    magnitude: 5.4, sentAt: sentAt, isDrill: true))
-        case "unreachable": .error(.serverUnreachable)
-        case "relay-down": .error(.relayDown)
-        case "receptor-down": .error(.receptorDown)
+        case "unreachable", "shared-unreachable": .error(.serverUnreachable)
+        case "relay-down", "shared-relay-down": .error(.relayDown)
+        case "receptor-down", "shared-receptor-down": .error(.receptorDown)
         case "notifications-off": .error(.notificationsOff)
         case "time-sensitive-off": .error(.timeSensitiveOff)
         case "not-registered": .error(.notRegistered)
@@ -87,6 +90,7 @@ enum Samples {
     #else
     static let fakeGateway = false
     static let fakeToken = false
+    static let isUsed = false
     static let fakePosition = false
     static let sharedServer: SharedServer? = nil
     static let isShared = false

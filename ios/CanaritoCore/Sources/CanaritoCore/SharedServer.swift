@@ -25,9 +25,26 @@ public struct SharedServer: Equatable, Sendable {
         self.policyDate = policyDate
     }
 
-    /// nil until the server is deployed and the owner fills it in (panel be0ead, site/build.py placeholders).
-    /// With nil the app pairs only by QR, as before.
-    public static let `default`: SharedServer? = nil
+    /// nil until both launch values below are in. With nil the app pairs only by QR, as before.
+    public static let `default`: SharedServer? = canarito(serverID: relayServerID, policyStart: policyStart)
+
+    /// The server's id at the relay, 32 lowercase hex characters (deploy/RUNBOOK.md 3b). Not a secret.
+    static let relayServerID: String? = nil
+    /// The day the policy applies from, "YYYY-MM-DD": the same day as EFFECTIVE_DATE in site/build.py.
+    static let policyStart: String? = nil
+
+    /// The project's server, or nil while a value is missing or malformed: half an address would reach every phone.
+    /// The two names are compiled into every installed copy, so they never change. They are Canarito's own and
+    /// forward to wherever the server and the relay run (forwarder/, deploy/RUNBOOK.md section 8).
+    static func canarito(serverID: String?, policyStart: String?) -> SharedServer? {
+        guard let serverID, serverID.count == 32, serverID.allSatisfy({ "0123456789abcdef".contains($0) }),
+              // Noon UTC: midnight would show as the day before in Colombia.
+              let policyStart, let policyDate = try? Date("\(policyStart)T12:00:00Z", strategy: .iso8601)
+        else { return nil }
+        return SharedServer(server: URL(string: "https://api.canarito.app")!, relay: URL(string: "https://relay.canarito.app")!,
+                            serverID: serverID, operatorName: "Sebastian Ospina", operatorPlace: "Medellín, Colombia",
+                            email: "support@canarito.app", phone: "+57 3225862723", policyDate: policyDate)
+    }
 
     /// The shared server has no receptor name and no alert language: its alerts come as keys and are shown
     /// in the phone's language (4b). `receptor` is the name its pushes carry.

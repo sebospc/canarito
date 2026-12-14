@@ -53,8 +53,8 @@ final class AppModel {
     private let seenAlerts: SeenAlerts
     private let pendingLeaves: PendingLeaves
     let consentLog: ConsentLog
-    /// The project's server, nil until it exists (debug builds can fake one for screenshots).
-    let sharedServer = SharedServer.default ?? Samples.sharedServer
+    /// The project's server, nil until it exists (debug builds can fake one for screenshots and UI tests).
+    let sharedServer = Samples.sharedServer ?? (Samples.isUsed ? nil : SharedServer.default)
     private let location = LocationService()
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Canarito", category: "app")
 
@@ -589,7 +589,7 @@ final class AppModel {
         store.set(string: marker, forKey: Key.notifiedProblem)
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Tus avisos de sismo pueden no llegar")
-        content.body = String(localized: "Abre Canarito para ver qué pasa con tu servidor.")
+        content.body = String(localized: "Abre Canarito para ver qué pasa.")
         content.interruptionLevel = .timeSensitive
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "server-problem", content: content, trigger: nil))

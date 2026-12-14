@@ -201,6 +201,10 @@ final class SharedServerScreensUITests: XCTestCase {
     func testPair() { capture("06-pair-optional", ["-sharedServer", "YES", "-state", "pair"], wait: "useSharedServer", isLong: true, asksForCamera: true) }
     func testHomeCovered() { capture("07-home-covered", ["-state", "shared"], wait: "serverCard") }
     func testHomeNotListening() { capture("08-home-not-listening", ["-state", "shared-not-listening"], wait: "action") }
+    func testHomeChecking() { capture("15-home-checking", ["-state", "shared-checking"], wait: "serverCard") }
+    func testHomeUnreachable() { capture("16-home-unreachable", ["-state", "shared-unreachable"], wait: "action") }
+    func testHomeReceptorDown() { capture("17-home-receptor-down", ["-state", "shared-receptor-down"], wait: "action") }
+    func testHomeRelayDown() { capture("18-home-relay-down", ["-state", "shared-relay-down"], wait: "action") }
 
     func testSettingsOnTheSharedServerAndLeaving() {
         for (language, question) in [("es", "¿Salir del servidor de Canarito?"), ("en", "Leave the Canarito server?")] {
@@ -243,11 +247,16 @@ final class SharedServerScreensUITests: XCTestCase {
 /// The system accessibility audit on each sample screen: contrast, hit areas, labels, Dynamic Type clipping.
 @MainActor
 final class AccessibilityAuditUITests: XCTestCase {
-    private func audit(_ state: String, wait identifier: String) throws {
+    private func audit(_ state: String, wait identifier: String, asksForCamera: Bool = false) throws {
         let app = XCUIApplication()
         app.launchArguments += ["-state", state, "-AppleLanguages", "(es)"]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)[identifier].firstMatch.waitForExistence(timeout: 10), "\(state): \(identifier) missing")
+        if asksForCamera { tapSystemAlert(allowLabels) }
+        // With a system prompt on top, the audit only says -902 "Invalid target app", and a prompt left open
+        // does the same to the tests that follow.
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertFalse(prompt.exists, "\(state): a system prompt covers the app: \(prompt.label)")
         try app.performAccessibilityAudit()
     }
 
@@ -262,7 +271,7 @@ final class AccessibilityAuditUITests: XCTestCase {
     func testTestAlert() throws { try audit("alert-test", wait: "testBand") }
     func testAfter() throws { try audit("after", wait: "afterTitle") }
     func testIntro() throws { try audit("intro", wait: "continue") }
-    func testPair() throws { try audit("pair", wait: "pairLink") }
+    func testPair() throws { try audit("pair", wait: "pairLink", asksForCamera: true) }
 }
 
 /// System prompts come in the Simulator's language, not the app's.

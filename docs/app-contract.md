@@ -97,7 +97,9 @@ and their positions are ignored (`204`). Meant for a server with no real people.
 ### 2e. Shared server: joining with no QR
 
 A shared server (`canarito.py serve --shared`) has no pairing secret. The app carries its `server`,
-`relay` and `sid` as constants, does step 2a, then:
+`relay` and `sid` as constants, does step 2a, then the call below. For the Canarito server they are
+`https://api.canarito.app` and `https://relay.canarito.app`, two names that never change: a Cloudflare Worker
+(`forwarder/`) passes each call on to wherever the server and the relay run, and passes the answer back.
 
 `POST {server}/v1/register`
 
@@ -362,5 +364,7 @@ over 512 KB; between 32 KB and 512 KB it is refused after the check, unless the 
 | 429 | `rate_limited` | relay: over 30/min for this server |
 | 429 | `slow_down` | server: position more than once per 10 s, or test more than once per 10 min, or (shared) more than 10 joins an hour from one address |
 | 503 | `full` | shared server: no room for another phone |
+| 502 | `server_unreachable` | forwarder: the server or the relay behind the name could not be reached |
+| 504 | `server_timeout` | forwarder: it did not answer in 12 s |
 | 502 | `relay_failed` | server: the relay did not deliver the test push |
 | 502 | `apns_unavailable` | relay: APNs unreachable or not configured |

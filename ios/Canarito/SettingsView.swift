@@ -29,8 +29,9 @@ struct SettingsView: View {
                 }
                 Section {
                     if isShared, let shared = model.sharedServer {
-                        Text("Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
-                        Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
+                        Text("Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.")
                         Text("El responsable del servidor de Canarito es \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
                         if let proof = model.consentLog.acceptance(of: shared) {
                             // The time goes first: "9:50 a.m." at the end would put two periods together.
@@ -38,8 +39,9 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("consentProof")
                         }
                     } else {
-                        Text("A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
-                        Text("Al relé: el aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("A tu servidor: tu posición redondeada a 1 km, al vincularlo y cuando te mueves, el nombre genérico del dispositivo, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
+                        Text("Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada.")
+                        Text("Lo que la app envía al relé pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.")
                         Text("El responsable de lo que guarda el servidor es quien lo administra.")
                     }
                 } header: { Text("Qué se envía") }
@@ -118,6 +120,8 @@ struct SettingsView: View {
         case .idle, .sending: nil
         case .sent: "Enviado. Debería sonar en unos segundos."
         case .tooSoon: "Espera 10 minutos antes de pedir otra prueba."
+        // The shared server counts a failed test too, so an earlier try is refused.
+        case .failed where isShared: "No se pudo enviar. Vuelve a intentarlo en 10 minutos."
         case .failed: "No se pudo enviar. Revisa tu servidor."
         }
     }

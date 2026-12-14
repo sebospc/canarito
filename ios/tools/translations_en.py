@@ -1,13 +1,17 @@
 """English for every Spanish string in the app. Spanish is the source and the key."""
 
 EN = {
-    "A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
-        "To your server: your position rounded to 1 km, when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
-    "Abre Canarito para ver qué pasa con tu servidor.": "Open Canarito to see what is going on with your server.",
+    "A tu servidor: tu posición redondeada a 1 km, al vincularlo y cuando te mueves, el nombre genérico del dispositivo, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
+        "To your server: your position rounded to 1 km, when you link it and when you move, the generic device name, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
+    "Abre Canarito para ver qué pasa.": "Open Canarito to see what is going on.",
     "Abre los ajustes del servidor": "Opens the server settings",
     "Abrir Ajustes": "Open Settings",
     "Ajustes": "Settings",
-    "Al relé: el aviso pasa por él hacia Apple. No guarda nada.": "To the relay: the alert goes through it to Apple. It stores nothing.",
+    "Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada.": "To the relay: the token Apple gives your iPhone to receive alerts, at the start and each time it changes. The alert goes through it to Apple. It stores nothing.",
+    "Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.":
+        "Everything the app sends goes first through Cloudflare, which forwards it and sees your IP address and the content.",
+    "Lo que la app envía al relé pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.":
+        "What the app sends to the relay goes first through Cloudflare, which forwards it and sees your IP address and the content.",
     "Así sonará un aviso de sismo. Esto es solo una prueba.": "This is how an earthquake alert will sound. This is only a test.",
     "Aviso de prueba": "Test alert",
     "Aviso de sismo": "Earthquake alert",
@@ -61,8 +65,8 @@ EN = {
     "Hablando con tu servidor.": "Talking to your server.",
     "Hace 8 días que Canarito no habla con tu servidor. Abre la app para comprobar que sigues cubierto.":
         "Canarito has not talked to your server for 8 days. Open the app to check that you are still covered.",
-    "Le enviará tu posición redondeada a 1 km cada vez que te muevas. Si no lo reconoces, cancela.":
-        "It will get your position rounded to 1 km each time you move. If you do not recognize it, cancel.",
+    "Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela.":
+        "It will get your position rounded to 1 km when you link it and each time you move. If you do not recognize it, cancel.",
     "Listo": "Done",
     "Los avisos pueden no llegar": "Alerts may not arrive",
     "Los avisos pueden no sonar": "Alerts may not sound",
@@ -74,8 +78,8 @@ EN = {
     "No se pudo enviar. Revisa tu servidor.": "It could not be sent. Check your server.",
     "Ocurrió hace %lld min": "Happened %lld min ago",
     "Ocurrió hace %lld s": "Happened %lld s ago",
-    "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.":
-        "So the receptor is where you are, Canarito sends your server your position rounded to 1 km, only when you move. Your exact position does not leave the iPhone.",
+    "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, al vincularlo y cuando te mueves. Tu posición exacta no sale del iPhone.":
+        "So the receptor is where you are, Canarito sends your server your position rounded to 1 km, when you link it and when you move. Your exact position does not leave the iPhone.",
     "Permitir ubicación «Siempre»": "Allow location “Always”",
     "Persona acurrucada de lado en el suelo, bajo una mesa firme, con las manos cruzadas detrás de la cabeza":
         "Person curled up on their side on the floor, under a sturdy table, hands crossed behind the head",
@@ -139,8 +143,8 @@ EN = {
     "Léela antes de seguir. Mientras tanto, los avisos siguen llegando.": "Read it before you go on. In the meantime, alerts keep arriving.",
     "Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP.":
         "To warn you of earthquakes where you are, the Canarito server keeps your position rounded to 1 km, an identifier to send you notifications and a fingerprint of this iPhone. It does not keep your name, your email or your IP.",
-    "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo.":
-        "They are used only to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you.",
+    "Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más.":
+        "They are used to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you. To know if it works, the server also counts how many iPhones join with each app version and how many answer that daily push, without recording which ones they are. Your data is not used for anything else.",
     "Lo administra %@, %@. Correo %@, teléfono %@.": "It is run by %@, %@. Email %@, phone %@.",
     "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@.":
         "You can see, correct or delete your data and withdraw this permission at any time, with \u201cLeave this server\u201d in Settings or by writing to %@.",
@@ -162,8 +166,8 @@ EN = {
         "It has no room for another iPhone right now, so no alerts will reach you through it. You can use a server of your own or try again later.",
     "No pudimos unirte. Vuelve a intentarlo más tarde.": "We could not add you. Try again later.",
     "Servidor de Canarito": "Canarito server",
-    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
-        "To the Canarito server: your position rounded to 1 km, at the start and when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
+    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
+        "To the Canarito server: your position rounded to 1 km, at the start and when you move, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
     "El responsable del servidor de Canarito es %@, %@. Correo %@, teléfono %@.": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@.",
     "El %@ aceptaste la política del %@.": "On %@ you accepted the policy of %@.",
     "Si tienes un servidor propio, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.":
@@ -178,6 +182,15 @@ EN = {
         "The Canarito server covers you. While Canarito is open, you will see and hear alerts here.",
     "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos.":
         "The Canarito server is not listening to your area yet, or its alert channel has a problem. Check again in a few minutes.",
+    "Hablando con el servidor de Canarito.": "Talking to the Canarito server.",
+    "No llegamos al servidor de Canarito": "We cannot reach the Canarito server",
+    "Revisa tu conexión. Si funciona, el problema es del servidor: vuelve a intentarlo en unos minutos. Mientras tanto no sabemos si te llegarán avisos.":
+        "Check your connection. If it works, the problem is the server: try again in a few minutes. Meanwhile we do not know if alerts will reach you.",
+    "El servidor de Canarito no está recibiendo alertas ahora. Vuelve a mirar en unos minutos.":
+        "The Canarito server is not receiving alerts right now. Check again in a few minutes.",
+    "El servidor de Canarito no logra enviar avisos a los iPhone. Vuelve a mirar en unos minutos.":
+        "The Canarito server cannot send alerts to iPhones. Check again in a few minutes.",
+    "No se pudo enviar. Vuelve a intentarlo en 10 minutos.": "It could not be sent. Try again in 10 minutes.",
     "El servidor de Canarito ya no te conoce": "The Canarito server no longer knows you",
     "Únete otra vez para volver a recibir avisos.": "Join again to get alerts again.",
     "Unirme otra vez": "Join again",
@@ -186,8 +199,8 @@ EN = {
     "Avisos de sismo en tu iPhone.": "Earthquake alerts on your iPhone.",
     "Cuando el servidor de Canarito recibe una alerta temprana de sismo para tu zona, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.":
         "When the Canarito server gets an earthquake early warning for your area, your iPhone sounds. For that it asks to send you notifications: you can say no and turn them on later.",
-    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.":
-        "To know where to warn you, Canarito sends the server your position rounded to 1 km, only when you move. Your exact position never leaves the iPhone.",
+    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, al empezar y cuando te mueves. Tu posición exacta no sale del iPhone.":
+        "To know where to warn you, Canarito sends the server your position rounded to 1 km, at the start and when you move. Your exact position never leaves the iPhone.",
     "Funciona apenas la instalas. Sin registro, sin correo, sin anuncios. Vincular un servidor propio es opcional.":
         "It works as soon as you install it. No sign-up, no email, no ads. Linking a server of your own is optional.",
     "Este paso es para vincular un servidor propio, con su QR. Si no tienes uno, usa el servidor de Canarito: funciona sin QR.":
@@ -200,8 +213,8 @@ INFO_PLIST = {
         "Canarito usa tu ubicación para avisarte de los sismos donde estás. Solo envía al servidor una posición redondeada a 1 km.",
         "Canarito uses your location to warn you of earthquakes where you are. It only sends the server a position rounded to 1 km."),
     "NSLocationAlwaysAndWhenInUseUsageDescription": (
-        "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves.",
-        "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."),
+        "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, al empezar y cuando te mueves.",
+        "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, at the start and when you move."),
     "NSCameraUsageDescription": (
         "La cámara lee el código QR del servidor que quieras vincular con este iPhone.",
         "The camera reads the QR code of the server you want to link this iPhone to."),

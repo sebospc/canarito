@@ -1783,6 +1783,26 @@ class LambdaAppTest(unittest.TestCase):
         for secret in ("203.0.113.7", "198.51.100.9", key, "h1", "6.25"):
             self.assertNotIn(secret, log)
 
+    def join_through_the_forwarder(self, phone, key="the-key", cloudflare="162.158.0.1"):
+        return self.app.handle({
+            "rawPath": "/v1/register", "body": json.dumps({"handle": f"h-{phone}", "lat": 7.78, "lon": -81.42}),
+            "headers": {"x-canarito-address": phone, "x-canarito-forwarder": key},
+            "requestContext": {"http": {"method": "POST", "sourceIp": cloudflare}}})["statusCode"]
+
+    def test_behind_the_forwarder_the_join_limit_counts_each_phones_own_address(self):
+        self.app.forwarder_key_hash = hashlib.sha256(b"the-key").hexdigest()
+        self.assertEqual({self.join_through_the_forwarder(f"203.0.113.{number}") for number in range(30)}, {200})
+        self.assertEqual([self.join_through_the_forwarder("198.51.100.9") for _ in range(11)], [200] * 10 + [429])
+
+    def test_an_address_without_the_right_key_is_not_believed(self):
+        for key_hash, key in ((hashlib.sha256(b"the-key").hexdigest(), "a guess"), ("", ""), ("", "the-key"),
+                              (hashlib.sha256(b"").hexdigest(), "")):
+            with self.subTest(key_hash=key_hash, key=key):
+                self.app.forwarder_key_hash = key_hash
+                self.app.server.register_limit.times.clear()
+                answers = [self.join_through_the_forwarder(f"203.0.113.{number}", key) for number in range(11)]
+                self.assertEqual(answers, [200] * 10 + [429], "ten for the one address that really called")
+
     def test_an_alert_row_reaches_the_phones_and_a_retry_or_revision_tells_no_one_twice(self):
         self.join("h-rio")
         record, alert = self.alert_record()
@@ -2547,6 +2567,34 @@ class SiteBuildTest(unittest.TestCase):
         self.assertEqual(self.run_build()[0], 1)
         self.assertEqual(self.run_build("--draft")[0], 0)
 
+
+
+class SharedServerConstantsTest(unittest.TestCase):
+    """What every installed copy of the app carries about the Canarito server, against the places that repeat it."""
+
+    def setUp(self):
+        here = Path(__file__).parent
+        self.swift = (here / "ios/CanaritoCore/Sources/CanaritoCore/SharedServer.swift").read_text()
+        self.forwarder = (here / "forwarder/wrangler.jsonc").read_text()
+        self.worker = (here / "forwarder/worker.mjs").read_text()
+        spec = importlib.util.spec_from_file_location("site_build", here / "site" / "build.py")
+        self.site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.site)
+
+    def constant(self, name):
+        return re.search(rf'{name}: "([^"]+)"', self.swift).group(1)
+
+    def test_the_consent_screen_names_the_same_person_as_the_policy(self):
+        for language, policy in self.site.PRIVACY.items():
+            who = policy["sections"][0][1][0]
+            for name in ("operatorName", "operatorPlace", "email", "phone"):
+                self.assertIn(self.constant(name), who, f"{language}: {name}")
+
+    def test_the_apps_two_addresses_are_the_forwarders(self):
+        hosts = re.findall(r'URL\(string: "https://([^"]+)"\)', self.swift)
+        self.assertEqual(hosts, ["api.canarito.app", "relay.canarito.app"])
+        self.assertEqual(re.findall(r'"pattern": "([^"]+)"', self.forwarder), hosts)
+        self.assertEqual(re.findall(r'"([a-z.]+\.canarito\.app)": "', self.worker), hosts)
 
 
 class PushKeysTest(unittest.TestCase):

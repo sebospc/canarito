@@ -4,7 +4,7 @@ Before the first upload
 - [ ] APNs key (.p8) created, key id and team id given to devops for the relay secret.
 - [ ] Relay deployed with topic `app.canarito`, sandbox and production both answer.
 - [ ] https://canarito.app/privacy live (cn-6g7) with no placeholder left, URL entered in App Store Connect. The app already links it.
-- [ ] Canarito server deployed and answering at its final address, {CANARITO_SERVER_URL}. `SharedServer.default` filled with it, the relay, the server id, the operator and the policy date. These are fixed in every installed copy.
+- [ ] Canarito server deployed and answering at its final address, https://api.canarito.app, and the relay at https://relay.canarito.app (deploy/RUNBOOK.md section 8). In `SharedServer.swift`, `relayServerID` and `policyStart` filled in: until both are, `SharedServer.default` is nil and the app only pairs by QR. These are fixed in every installed copy.
 - [ ] support@canarito.app receives mail: the policy, the app and the support page give it.
 - [ ] Screenshots retaken on the Canarito server (screenshots/README.md).
 - [ ] Demo server up with `pair --name review --demo`, QR and link in the App Review notes field (review-notes.md), tested from a real iPhone.

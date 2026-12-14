@@ -1,19 +1,19 @@
 {
   "sourceLanguage": "es",
   "strings": {
-    "A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
+    "A tu servidor: tu posición redondeada a 1 km, al vincularlo y cuando te mueves, el nombre genérico del dispositivo, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "A tu servidor: tu posición redondeada a 1 km, cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso."
+            "value": "A tu servidor: tu posición redondeada a 1 km, al vincularlo y cuando te mueves, el nombre genérico del dispositivo, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To your server: your position rounded to 1 km, when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert."
+            "value": "To your server: your position rounded to 1 km, when you link it and when you move, the generic device name, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert."
           }
         }
       }
@@ -103,19 +103,19 @@
         }
       }
     },
-    "Abre Canarito para ver qué pasa con tu servidor.": {
+    "Abre Canarito para ver qué pasa.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre Canarito para ver qué pasa con tu servidor."
+            "value": "Abre Canarito para ver qué pasa."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Canarito to see what is going on with your server."
+            "value": "Open Canarito to see what is going on."
           }
         }
       }
@@ -222,36 +222,36 @@
         }
       }
     },
-    "Al relé: el aviso pasa por él hacia Apple. No guarda nada.": {
+    "Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al relé: el aviso pasa por él hacia Apple. No guarda nada."
+            "value": "Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To the relay: the alert goes through it to Apple. It stores nothing."
+            "value": "To the relay: the token Apple gives your iPhone to receive alerts, at the start and each time it changes. The alert goes through it to Apple. It stores nothing."
           }
         }
       }
     },
-    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
+    "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso."
+            "value": "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To the Canarito server: your position rounded to 1 km, at the start and when you move, and an identifier of your iPhone that only the Canarito relay can open to send you the alert."
+            "value": "To the Canarito server: your position rounded to 1 km, at the start and when you move, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert."
           }
         }
       }
@@ -970,6 +970,40 @@
         }
       }
     },
+    "El servidor de Canarito no está recibiendo alertas ahora. Vuelve a mirar en unos minutos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito no está recibiendo alertas ahora. Vuelve a mirar en unos minutos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server is not receiving alerts right now. Check again in a few minutes."
+          }
+        }
+      }
+    },
+    "El servidor de Canarito no logra enviar avisos a los iPhone. Vuelve a mirar en unos minutos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito no logra enviar avisos a los iPhone. Vuelve a mirar en unos minutos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server cannot send alerts to iPhones. Check again in a few minutes."
+          }
+        }
+      }
+    },
     "El servidor de Canarito rechazó la solicitud (%@).": {
       "extractionState": "manual",
       "localizations": {
@@ -1293,6 +1327,23 @@
         }
       }
     },
+    "Hablando con el servidor de Canarito.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablando con el servidor de Canarito."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talking to the Canarito server."
+          }
+        }
+      }
+    },
     "Hablando con tu servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -1344,19 +1395,19 @@
         }
       }
     },
-    "Le enviará tu posición redondeada a 1 km cada vez que te muevas. Si no lo reconoces, cancela.": {
+    "Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le enviará tu posición redondeada a 1 km cada vez que te muevas. Si no lo reconoces, cancela."
+            "value": "Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It will get your position rounded to 1 km each time you move. If you do not recognize it, cancel."
+            "value": "It will get your position rounded to 1 km when you link it and each time you move. If you do not recognize it, cancel."
           }
         }
       }
@@ -1408,6 +1459,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "It is run by %@, %@. Email %@, phone %@."
+          }
+        }
+      }
+    },
+    "Lo que la app envía al relé pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que la app envía al relé pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What the app sends to the relay goes first through Cloudflare, which forwards it and sees your IP address and the content."
           }
         }
       }
@@ -1531,6 +1599,23 @@
         }
       }
     },
+    "No llegamos al servidor de Canarito": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No llegamos al servidor de Canarito"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We cannot reach the Canarito server"
+          }
+        }
+      }
+    },
     "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo.": {
       "extractionState": "manual",
       "localizations": {
@@ -1616,6 +1701,23 @@
         }
       }
     },
+    "No se pudo enviar. Vuelve a intentarlo en 10 minutos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo enviar. Vuelve a intentarlo en 10 minutos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It could not be sent. Try again in 10 minutes."
+          }
+        }
+      }
+    },
     "Ocurrió hace %lld min": {
       "extractionState": "manual",
       "localizations": {
@@ -1667,19 +1769,19 @@
         }
       }
     },
-    "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.": {
+    "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, al vincularlo y cuando te mueves. Tu posición exacta no sale del iPhone.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone."
+            "value": "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, al vincularlo y cuando te mueves. Tu posición exacta no sale del iPhone."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "So the receptor is where you are, Canarito sends your server your position rounded to 1 km, only when you move. Your exact position does not leave the iPhone."
+            "value": "So the receptor is where you are, Canarito sends your server your position rounded to 1 km, when you link it and when you move. Your exact position does not leave the iPhone."
           }
         }
       }
@@ -1701,19 +1803,19 @@
         }
       }
     },
-    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone.": {
+    "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, al empezar y cuando te mueves. Tu posición exacta no sale del iPhone.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, solo cuando te mueves. Tu posición exacta no sale del iPhone."
+            "value": "Para saber dónde avisarte, Canarito envía al servidor tu posición redondeada a 1 km, al empezar y cuando te mueves. Tu posición exacta no sale del iPhone."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To know where to warn you, Canarito sends the server your position rounded to 1 km, only when you move. Your exact position never leaves the iPhone."
+            "value": "To know where to warn you, Canarito sends the server your position rounded to 1 km, at the start and when you move. Your exact position never leaves the iPhone."
           }
         }
       }
@@ -1956,6 +2058,23 @@
         }
       }
     },
+    "Revisa tu conexión. Si funciona, el problema es del servidor: vuelve a intentarlo en unos minutos. Mientras tanto no sabemos si te llegarán avisos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa tu conexión. Si funciona, el problema es del servidor: vuelve a intentarlo en unos minutos. Mientras tanto no sabemos si te llegarán avisos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your connection. If it works, the problem is the server: try again in a few minutes. Meanwhile we do not know if alerts will reach you."
+          }
+        }
+      }
+    },
     "Salir de este servidor": {
       "extractionState": "manual",
       "localizations": {
@@ -1969,6 +2088,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leave this server"
+          }
+        }
+      }
+    },
+    "Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They are used to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you. To know if it works, the server also counts how many iPhones join with each app version and how many answer that daily push, without recording which ones they are. Your data is not used for anything else."
           }
         }
       }
@@ -2177,23 +2313,6 @@
         }
       }
     },
-    "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "They are used only to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you."
-          }
-        }
-      }
-    },
     "Suena cuando hay un sismo": {
       "extractionState": "manual",
       "localizations": {
@@ -2343,6 +2462,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "You get a test alert so you can hear how it sounds."
+          }
+        }
+      }
+    },
+    "Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything the app sends goes first through Cloudflare, which forwards it and sees your IP address and the content."
           }
         }
       }

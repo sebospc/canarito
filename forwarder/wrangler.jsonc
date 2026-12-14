@@ -1,0 +1,18 @@
+{
+  // api.canarito.app and relay.canarito.app: the addresses inside the iPhone app. A Worker of its own, apart from the
+  // site's (site/wrangler.jsonc), so publishing the site can never break the app's way to its server.
+  // Deploy only with the owner's yes: deploy/RUNBOOK.md section 8.
+  "name": "canarito-forwarder",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "routes": [
+    { "pattern": "api.canarito.app", "custom_domain": true },
+    { "pattern": "relay.canarito.app", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  // On by default for a new Worker, and those logs hold each caller's IP. The privacy page says they are off.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  // Not in this file: the AWS addresses need not be public, and one command changes them without a deploy of code.
+  "secrets": { "required": ["SERVER_ORIGIN", "RELAY_ORIGIN", "FORWARDER_KEY"] }
+}

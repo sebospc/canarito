@@ -38,7 +38,7 @@ PAGES = {
         "connect_1": '<strong>Celular y computador.</strong> La app ntfy en <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> y <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, o <a href="https://ntfy.sh/app">ntfy.sh/app</a> en cualquier navegador.',
         "connect_2": "<strong>Algo más fuerte.</strong> Una sirena, un parlante o una luz con Home Assistant, o tu propio script. En iPhone, ni Canarito ni ntfy suenan en modo silencio: Apple guarda eso para las apps con un permiso especial.",
         "follow_h": "Te sigue a donde vayas",
-        "follow_p": "La app envía tu posición redondeada a 1 km cuando te mueves más de 1 km, y el aviso es para la zona donde estás. Para eso necesita tu ubicación «Siempre». Tu posición exacta no sale del iPhone.",
+        "follow_p": "La app envía tu posición redondeada a 1 km, al empezar y cuando te mueves más de 1 km, y el aviso es para la zona donde estás. Para eso necesita tu ubicación «Siempre». Tu posición exacta no sale del iPhone.",
         "follow_1": "<strong>En el servidor de Canarito</strong> no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla. Mientras tanto la app puede decir que los avisos pueden no llegar.",
         "follow_2": "<strong>En tu propio servidor</strong>, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 4 GB de memoria: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.",
         "warn_h": "Cuánto aviso tienes",
@@ -104,7 +104,7 @@ PAGES = {
         "connect_1": '<strong>Phone and computer.</strong> The ntfy app on <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> and <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, or <a href="https://ntfy.sh/app">ntfy.sh/app</a> in any browser.',
         "connect_2": "<strong>Something louder.</strong> A siren, a speaker or a light through Home Assistant, or your own script. On iPhone, neither Canarito nor ntfy rings through silent mode: Apple keeps that for apps with a special permission.",
         "follow_h": "It follows you",
-        "follow_p": "The app sends your position, rounded to 1 km, when you move more than 1 km, and the alert is for the area where you are. For that it needs your location “Always”. Your exact position never leaves the iPhone.",
+        "follow_p": "The app sends your position, rounded to 1 km, at the start and when you move more than 1 km, and the alert is for the area where you are. For that it needs your location “Always”. Your exact position never leaves the iPhone.",
         "follow_1": "<strong>On the Canarito server</strong> there is nothing to set up. When you get to another area, the server starts listening to it. Until it does, the app can say that alerts may not arrive.",
         "follow_2": "<strong>On your own server</strong>, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 4 GB of memory: a 16 GB computer fits home and two people away at the same time.",
         "warn_h": "How much warning you get",
@@ -271,7 +271,7 @@ PRIVACY = {
     "es": {
         "path": "privacy/index.html", "home": "/", "other": "/en/privacy/", "other_label": "English", "other_lang": "en", "locale": "es_CO",
         "title": "Privacidad de Canarito", "description": "Qué envía la app de Canarito, a quién, qué se guarda y quién responde por ello.",
-        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 13 de diciembre de 2026.",
+        "h1": "Privacidad de la app de Canarito", "updated": "Última actualización: 14 de diciembre de 2026.",
         "intro": "Canarito es gratis y de código abierto, sin cuentas ni correo. La app usa el servidor de Canarito, que funciona apenas la instalas, o un servidor propio que vinculas con un QR. Esta página dice qué envía la app, a quién, qué se guarda y quién responde por ello. Para el servidor de Canarito es también su política de tratamiento de datos personales (Ley 1581 de 2012).",
         "sections": (
             ("Quién es responsable", (
@@ -282,14 +282,16 @@ PRIVACY = {
                 "Al servidor de Canarito: tu posición redondeada a dos decimales (unos 1 km), al empezar y cuando te mueves más de 1 km, y un identificador de push de tu iPhone, sellado para que solo el relé de Canarito lo pueda abrir.",
                 "A un servidor propio, el que vinculaste con el QR: lo mismo, una vez al vincular y cuando te mueves más de 1 km, más un nombre para el dispositivo, el genérico que iOS da a las apps.",
                 "Al relé de Canarito, al empezar y cada vez que Apple cambia el token de tu iPhone: ese token, para recibir el identificador sellado.",
+                "Cada envío lleva también la versión de la app y la del sistema, que el iPhone añade por su cuenta.",
             )),
             ("Lo que guarda el servidor de Canarito y para qué", (
-                "Por cada teléfono guarda el identificador de push sellado, la posición redondeada y una huella (hash) de la clave del dispositivo. No guarda tu nombre, tu correo, tu teléfono ni tu dirección IP. La IP solo se usa en memoria, durante una hora, para limitar cuántos teléfonos se registran desde una misma dirección.",
-                "Se usan solo para enviarte las alertas de sismo de tu zona, los avisos de prueba que pides y un aviso silencioso diario que comprueba que el servidor sigue contigo. Con las posiciones, el servidor decide qué zonas escuchar; una zona cubre un área amplia y no dice quién está en ella. Tus datos no se venden ni se usan para nada más.",
+                "Por cada teléfono guarda el identificador de push sellado, la posición redondeada y una huella (hash) de la clave del dispositivo. No guarda tu nombre, tu correo, tu teléfono ni tu dirección IP. La IP solo se usa en memoria, durante una hora, para limitar cuántos teléfonos se registran desde una misma dirección. Para no contar dos veces un teléfono que responde al aviso silencioso diario, su identificador queda un rato en memoria; no se guarda ni se escribe en los registros.",
+                "Se usan para enviarte las alertas de sismo de tu zona, los avisos de prueba que pides y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos teléfonos se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son ni guardar nada más de cada uno. Con las posiciones, el servidor decide qué zonas escuchar; una zona cubre un área amplia y no dice quién está en ella. Tus datos no se venden ni se usan para nada más.",
                 "Se guardan hasta que sales del servidor o hasta que Apple dice que el token de tu iPhone ya no sirve. La base de datos existe mientras el servidor de Canarito funcione.",
             )),
             ("Quién más trata tus datos", (
                 "El servidor de Canarito y el relé corren en Amazon Web Services, en Estados Unidos (us-east-1). Amazon trata los datos solo por cuenta del responsable, como encargado.",
+                "Lo que la app les envía pasa antes por Cloudflare, también encargado, que lo recibe en su red, en varios países, y lo reenvía a Amazon. Mientras pasa, Cloudflare ve tu dirección IP y el contenido. Canarito no guarda nada allí y tiene apagados los registros de ese reenvío. Cloudflare puede conservar datos del tráfico, como la IP, según su propia política.",
                 "El aviso va del servidor al relé, del relé a Apple y de Apple a tu iPhone. El relé es de código abierto (carpeta relay del repositorio). No guarda tokens, vinculaciones ni avisos, y sus registros solo tienen códigos de estado e identificadores de servidor. Apple procesa los avisos según sus propias políticas.",
             )),
             ("Tus derechos", (
@@ -315,7 +317,7 @@ PRIVACY = {
     "en": {
         "path": "en/privacy/index.html", "home": "/en/", "other": "/privacy/", "other_label": "Español", "other_lang": "es", "locale": "en_US",
         "title": "Canarito privacy", "description": "What the Canarito app sends, to whom, what is kept, and who answers for it.",
-        "h1": "Canarito app privacy", "updated": "Last updated: 13 December 2026.",
+        "h1": "Canarito app privacy", "updated": "Last updated: 14 December 2026.",
         "intro": "Canarito is free and open source, with no accounts and no email. The app uses the Canarito server, which works as soon as you install it, or a server of your own that you link with a QR. This page says what the app sends, to whom, what is kept, and who answers for it. For the Canarito server it is also its personal data policy under Colombian law (Ley 1581 de 2012).",
         "sections": (
             ("Who is responsible", (
@@ -326,14 +328,16 @@ PRIVACY = {
                 "To the Canarito server: your position rounded to two decimals (about 1 km), at the start and when you move more than 1 km, and a push identifier of your iPhone, sealed so only the Canarito relay can open it.",
                 "To a server of your own, the one you linked with the QR: the same, once when you link and when you move more than 1 km, plus a name for the device, the generic one iOS gives apps.",
                 "To the Canarito relay, at the start and each time Apple changes your iPhone's token: that token, to get the sealed identifier back.",
+                "Each message also carries the version of the app and of the system, which the iPhone adds by itself.",
             )),
             ("What the Canarito server keeps, and why", (
-                "For each phone it keeps the sealed push identifier, the rounded position and a fingerprint (hash) of the device key. It does not keep your name, email, phone number or IP address. The IP is only used in memory, for one hour, to limit how many phones sign up from one address.",
-                "They are used only to send you earthquake alerts for your area, the test alerts you ask for, and a silent daily push that checks the server is still with you. From the positions, the server decides which areas to listen to; an area covers a wide region and does not say who is in it. Your data is not sold or used for anything else.",
+                "For each phone it keeps the sealed push identifier, the rounded position and a fingerprint (hash) of the device key. It does not keep your name, email, phone number or IP address. The IP is only used in memory, for one hour, to limit how many phones sign up from one address. So that a phone that answers the silent daily push is not counted twice, its id stays in memory for a while; it is never stored or logged.",
+                "They are used to send you earthquake alerts for your area, the test alerts you ask for, and a silent daily push that checks the server is still with you. To know if it works, the server also counts how many phones join with each app version and how many answer that daily push, without recording which ones they are or keeping anything more about each one. From the positions, the server decides which areas to listen to; an area covers a wide region and does not say who is in it. Your data is not sold or used for anything else.",
                 "They are kept until you leave the server or until Apple says your iPhone's token no longer works. The database exists as long as the Canarito server runs.",
             )),
             ("Who else handles your data", (
                 "The Canarito server and the relay both run on Amazon Web Services, in the United States (us-east-1). Amazon handles the data only on behalf of the responsible person, as a processor (encargado).",
+                "What the app sends them goes first through Cloudflare, also a processor, which receives it on its network, in several countries, and forwards it to Amazon. While it passes, Cloudflare sees your IP address and the content. Canarito keeps nothing there and has the logs of that forwarding turned off. Cloudflare may keep traffic data, such as the IP, under its own policy.",
                 "The alert goes from the server to the relay, from the relay to Apple, and from Apple to your iPhone. The relay is open source (the relay folder of the repository). It stores no tokens, pairings or alerts, and its logs hold only status codes and server ids. Apple handles alerts under its own policies.",
             )),
             ("Your rights", (

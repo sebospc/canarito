@@ -20,7 +20,8 @@ invokes anything.
 Privacy (design section 4): nothing here logs the event, a body, the caller's address or anything that names a
 phone. Two kinds of line are written: the method, path, status and duration of an HTTP request, and the `metric`
 lines deploy/daily.py counts, which hold fixed codes and numbers only (the app's build number, from its User-Agent,
-is the one thing read from a header). The address goes to the register limit, in memory, for one hour.
+is the one thing read from a header). The address goes to the register limit, in memory, for one hour; behind
+api.canarito.app (forwarder/) it is the one the forwarder passes on, believed only next to its key.
 
 Rows used here, beside aws_store.py's (all in the one table):
     NOTICE / <key>        since, url            open problems, so each is told once across invocations
@@ -36,6 +37,7 @@ Rows used here, beside aws_store.py's (all in the one table):
 """
 import base64
 import collections
+import hmac
 import json
 import os
 import pathlib
@@ -235,7 +237,7 @@ class App:
 
     def __init__(self, table, aws, relay_loader, send_notice, listener, own_function, admin_link="", language="es",
                  max_devices=shared.DEFAULT_MAX_DEVICES, meter=True, handover_s=HANDOVER_S, breakers=None,
-                 breaker_prefix=None, push_loader=None, clock=time.time,
+                 breaker_prefix=None, push_loader=None, forwarder_key_hash="", clock=time.time,
                  sleep=time.sleep, canary=shared.canary_login, world_events=None, home=None):
         self.table, self.aws, self.clock = table, aws, clock
         self.listener, self.own_function = listener, own_function
@@ -249,6 +251,7 @@ class App:
         self.closed = set()  # "server" / "relay": URLs a breaker closed, from the NOTICE rows
         self.url_words = URL_WORDS.get(language, URL_WORDS["es"])
         self.meter_on, self.handover_s = meter, handover_s
+        self.forwarder_key_hash = forwarder_key_hash
         self.home = pathlib.Path(home or tempfile.gettempdir()) / "canarito-server"
         self.home.mkdir(parents=True, exist_ok=True)
         server = shared.Server(self.home, None, None, relay_loader, send_notice, language, max_devices, clock, sleep,
@@ -319,6 +322,16 @@ class App:
         # A Lambda error reaches the admin link through the Errors alarm; the event itself is never printed.
         raise ValueError("unknown event")
 
+    def caller_address(self, headers, source_ip):
+        """The phone's address. A call through the forwarder arrives from Cloudflare's, shared by every phone, and the
+        10 joins an hour would be for all of them together. Its header counts only with the key whose sha256 the stack
+        sets: anybody can call this URL directly and write a header. No key is never right, even if the stack was
+        given the hash of an empty one."""
+        given = headers.get("x-canarito-forwarder", "")
+        if given and hmac.compare_digest(appserver.sha(given), self.forwarder_key_hash):
+            return headers.get("x-canarito-address") or source_ip
+        return source_ip
+
     def http(self, event):
         began = time.monotonic()
         request = event["requestContext"]["http"]
@@ -330,10 +343,10 @@ class App:
         if (method, path) == ("GET", "/v1/status"):
             self.load(self.clock())
         joining = (method, path) == ("POST", "/v1/register")
+        address = self.caller_address(headers, request.get("sourceIp", ""))
         try:
             status, body = self.api.answer(method, path, headers.get("authorization", ""),
-                                           text if len(text.encode()) <= appserver.MAX_BODY else None,
-                                           request.get("sourceIp", ""))
+                                           text if len(text.encode()) <= appserver.MAX_BODY else None, address)
         except Exception:
             if joining:
                 metric("join", code="crashed", build=app_build(headers))
@@ -546,7 +559,8 @@ class App:
 def from_environment(environ=os.environ):
     """The App the deployed function runs, from its environment (names are the stack's parameters): TABLE,
     LISTENER_FUNCTION and PUSH_FUNCTION (canarito-jobs only), RELAY_URL, RELAY_SERVER_ID, LANGUAGE, MAX_DEVICES, METER (on | off),
-    HANDOVER_S, BREAKER_ALARMS ("name=server,name=relay"), BREAKER_PREFIX, and the names of two SSM SecureStrings,
+    HANDOVER_S, BREAKER_ALARMS ("name=server,name=relay"), BREAKER_PREFIX, FORWARDER_KEY_HASH (64 hex characters, the
+    sha256 of the forwarder's key; empty: nobody's word is taken for an address), and the names of two SSM SecureStrings,
     ADMIN_LINK_PARAMETER and RELAY_KEY_PARAMETER, read once per cold start."""
     aws = Aws()
     admin_link = aws.parameter(environ.get("ADMIN_LINK_PARAMETER", "/canarito/admin-link"))
@@ -561,6 +575,7 @@ def from_environment(environ=os.environ):
                if environ.get("BREAKER_ALARMS") else None,
                breaker_prefix=environ.get("BREAKER_PREFIX") or None,
                push_loader=(lambda: pusher) if pusher else None,
+               forwarder_key_hash=environ.get("FORWARDER_KEY_HASH", ""),
                language=environ.get("LANGUAGE", "es"),
                max_devices=int(environ.get("MAX_DEVICES", shared.DEFAULT_MAX_DEVICES)),
                meter=environ.get("METER", "on") != "off", handover_s=int(environ.get("HANDOVER_S", HANDOVER_S)))

@@ -32,11 +32,10 @@ final class SharedServerTests: XCTestCase {
 
     // (b)
     func testWithNoDefaultServerTheAppBehavesAsNow() {
-        XCTAssertNil(SharedServer.default, "the address waits on the owner (panel be0ead)")
         func screen(_ shared: SharedServer?, pairing: Pairing?, leftShared: Bool = false) -> SetupScreen? {
             SetupScreen.derive(SetupInputs(hasSeenIntro: true, pairing: pairing, shared: shared, consent: .first, leftShared: leftShared))
         }
-        XCTAssertEqual(screen(SharedServer.default, pairing: nil), .pair, "no default server: the QR, as before")
+        XCTAssertEqual(screen(nil, pairing: nil), .pair, "no default server: the QR, as before")
         XCTAssertEqual(screen(shared, pairing: nil), .consent(policyChanged: false))
         XCTAssertNil(screen(shared, pairing: own), "already has a server")
         XCTAssertEqual(screen(shared, pairing: nil, leftShared: true), .pair, "left it on purpose")
@@ -44,6 +43,26 @@ final class SharedServerTests: XCTestCase {
         XCTAssertEqual(pairing.server, shared.server)
         XCTAssertEqual(pairing.serverID, "s2")
         XCTAssertEqual(pairing.receptor, "canarito")
+    }
+
+    // cn-31v.33
+    func testTheDefaultServerIsWholeOrAbsent() throws {
+        let id = String(repeating: "b2", count: 16)
+        let server = try XCTUnwrap(SharedServer.canarito(serverID: id, policyStart: "2026-12-20"))
+        XCTAssertEqual(server.server.absoluteString, "https://api.canarito.app", "compiled into every copy: never change it")
+        XCTAssertEqual(server.relay.absoluteString, "https://relay.canarito.app", "compiled into every copy: never change it")
+        XCTAssertEqual(server.serverID, id)
+        for zone in ["America/Bogota", "America/Los_Angeles", "Asia/Tokyo"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            XCTAssertEqual(calendar.component(.day, from: server.policyDate), 20, "the consent screen shows the policy's day in \(zone)")
+        }
+        XCTAssertNil(SharedServer.canarito(serverID: nil, policyStart: "2026-12-20"))
+        XCTAssertNil(SharedServer.canarito(serverID: id, policyStart: nil))
+        XCTAssertNil(SharedServer.canarito(serverID: "{SERVER_ID}", policyStart: "2026-12-20"))
+        XCTAssertNil(SharedServer.canarito(serverID: id, policyStart: "20 de diciembre"))
+        XCTAssertEqual(SharedServer.default == nil, SharedServer.relayServerID == nil || SharedServer.policyStart == nil,
+                       "a launch value is filled in and not valid")
     }
 
     // (c)

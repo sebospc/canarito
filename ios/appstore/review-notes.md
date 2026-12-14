@@ -2,7 +2,7 @@
 
 For the first build with the Canarito server set (`SharedServer.default`). Until then the app pairs only by QR, and
 the notes sent with build 7 are the right ones (`git show e541901:ios/appstore/review-notes.md`).
-Before pasting: the server answers at its final address, {CANARITO_SERVER_URL}, and the policy at
+Before pasting: the server answers at its final address, https://api.canarito.app, and the policy at
 https://canarito.app/privacy is live with no placeholder left.
 
 ---
@@ -43,7 +43,8 @@ by QR code.
 - Location: "Always" keeps the area right when the app is closed (significant-change monitoring only). Only a
   position rounded to 1 km is sent, only to the server in use.
 - Data: the Canarito server keeps a sealed push identifier, the position rounded to 1 km and a hash of the device
-  key, until the user leaves. No name, email or IP address. With a server of the user's own, nothing is kept
+  key, until the user leaves. No name, email or IP address. It counts joins per app version and how many phones
+  answer its silent daily push, without recording which ones. With a server of the user's own, nothing is kept
   by the developer.
 - Notifications: time-sensitive. Critical Alerts are not requested in this version.
 - Camera: only to read the linking QR. The link can be pasted instead.

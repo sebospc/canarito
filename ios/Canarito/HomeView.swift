@@ -175,8 +175,8 @@ private struct Look {
     init(_ state: HomeState, receptor: String?) {
         switch state {
         case .notSetUp, .checking:
-            self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Comprobando",
-                      detail: "Hablando con tu servidor.")
+            let detail: LocalizedStringKey = if receptor == nil { "Hablando con el servidor de Canarito." } else { "Hablando con tu servidor." }
+            self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Comprobando", detail: detail)
         case .covered:
             let detail: LocalizedStringKey = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
             self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)
@@ -205,13 +205,27 @@ private struct Look {
         case .error(.notRegistered):
             self.init(symbol: "wifi.exclamationmark", tint: Brand.coral, title: "Tu iPhone aún no está registrado",
                       detail: "Sin registro no te llegan avisos. Revisa tu conexión.", action: .init(kind: .retry, title: "Reintentar"))
+        // On the shared server the person runs nothing: no text asks them to check a server or a receptor.
+        case .error(.serverUnreachable) where receptor == nil:
+            self.init(symbol: "antenna.radiowaves.left.and.right.slash", tint: Brand.coral, title: "No llegamos al servidor de Canarito",
+                      detail: "Revisa tu conexión. Si funciona, el problema es del servidor: vuelve a intentarlo en unos minutos. Mientras tanto no sabemos si te llegarán avisos.",
+                      action: .init(kind: .retry, title: "Reintentar"))
         case .error(.serverUnreachable):
             self.init(symbol: "antenna.radiowaves.left.and.right.slash", tint: Brand.coral, title: "No llegamos a tu servidor",
                       detail: "Revisa tu conexión y que el servidor esté encendido. Mientras tanto no sabemos si te llegarán avisos.",
                       action: .init(kind: .retry, title: "Reintentar"))
+        case .error(.receptorDown) where receptor == nil:
+            // `receptor_up` false there: no login of its listener is alive, so no alert can come in (app-contract 4a).
+            self.init(symbol: "antenna.radiowaves.left.and.right.slash", tint: Brand.coral, title: "Los avisos pueden no llegar",
+                      detail: "El servidor de Canarito no está recibiendo alertas ahora. Vuelve a mirar en unos minutos.",
+                      action: .init(kind: .retry, title: "Reintentar"))
         case .error(.receptorDown):
             self.init(symbol: "antenna.radiowaves.left.and.right.slash", tint: Brand.coral, title: "Tu receptor no responde",
                       detail: "El receptor que te cubre está apagado. Avisa a quien administra el servidor.",
+                      action: .init(kind: .retry, title: "Reintentar"))
+        case .error(.relayDown) where receptor == nil:
+            self.init(symbol: "bell.slash.fill", tint: Brand.coral, title: "Los avisos pueden no llegar",
+                      detail: "El servidor de Canarito no logra enviar avisos a los iPhone. Vuelve a mirar en unos minutos.",
                       action: .init(kind: .retry, title: "Reintentar"))
         case .error(.relayDown):
             self.init(symbol: "bell.slash.fill", tint: Brand.coral, title: "Los avisos pueden no llegar",

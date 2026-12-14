@@ -48,7 +48,7 @@ Defined once in `Brand.swift`. Raw hex appears nowhere else.
 - **Caption** (system caption): source lines, never below 11 pt.
 
 ### Named Rules
-**The Real Words Rule.** The alert text comes from the server and is shown as written. The app adds no advice of its own except the quoted guide line.
+**The Real Words Rule.** The alert text is shown as written: an own server sends it, and for the Canarito server it is the app's own string for the key that arrives (docs/app-contract.md 4b). The app adds no advice of its own except the quoted guide line.
 
 ## Layout
 
@@ -85,12 +85,14 @@ Reduce Motion is read through `AppMotion`. Without it: a cross-fade between stat
 ### Do:
 - **Do** write every string in tú and in plain words. Say what is wrong and what the person can do.
 - **Do** end every unknown state in a warning. Silence is not safety.
-- **Do** keep copy true for a self-hosted server: no "we are fixing it", no company, no email.
+- **Do** keep copy true for the server the phone is on. On the Canarito server, never "tu servidor", a receptor or a QR, except where the app offers a server of your own. On both, no "we are fixing it" and no company.
+- **Do** name who runs the Canarito server, with the email and phone, where the law asks for it: the consent screen and Settings, and nowhere else in the app.
+- **Do** say what leaves the phone, when and to whom: the position rounded to 1 km, at the start and when the person moves.
 - **Do** keep the alert screen free of everything but the fact, the elapsed time and the protective action.
 
 ### Don't:
 - **Don't** put the bird on an alert, late or after screen.
 - **Don't** use uppercase eyebrow labels, colored side bars, icon-in-a-circle heroes, or gradients.
-- **Don't** show exact position or say it never leaves the phone. The app sends a rounded position to the paired server and says so.
-- **Don't** add a paywall, account, email field or analytics.
+- **Don't** show the exact position. The app may say that it never leaves the phone, but only next to what does leave.
+- **Don't** add a paywall, account, email field or analytics in the app. What the Canarito server counts is in the privacy page and the consent screen.
 - **Don't** reinvent a system control.

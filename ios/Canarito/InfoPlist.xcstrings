@@ -24,13 +24,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, cuando te mueves."
+            "value": "Para avisarte donde estés cuando viajas, aunque la app esté cerrada. Solo se envía una posición redondeada a 1 km, al empezar y cuando te mueves."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, when you move."
+            "value": "To warn you where you are when you travel, even with the app closed. Only a position rounded to 1 km is sent, at the start and when you move."
           }
         }
       }
