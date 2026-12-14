@@ -1,18 +1,21 @@
 # Screenshots
 
-**Retake before the first build with the Canarito server.** These are from the app that only paired with an own
-server: intro says "Avisos de sismo de tu servidor" and settings shows a receptor. The store text now
-says the app works with the Canarito server as soon as it is installed.
+`es-MX/` and `en-US/`, five each, in this order: intro, covered, alert, unreachable, settings.
+1320x2868 (6.9"), the size App Store Connect requires: an iPhone 18 Pro Max. `python3 ios/appstore/check.py`
+fails on any other size.
 
-Taken on the team simulator (iPhone 18 Pro Max, 1320x2868, status bar 9:41) from `-state` samples with
-the fake data of `Canarito/Samples.swift` (server canarito.example.org, receptor casa). Debug build.
-Never use the consent screen or the "Qué se envía" part of Settings on the Canarito server: they show the
-operator's phone number.
-Order: intro, covered, alert, unreachable, settings. `es-MX/` and `en-US/`.
+They come from `StoreScreenshotsUITests` in `ios/CanaritoUITests`, a Debug build on the sample screens and fake
+data of `Canarito/Samples.swift`. The app is on the Canarito server, except in settings.
 
-- 1320x2868 (6.9"), the size App Store Connect requires. Team simulator `canarito-team-promax` (iPhone 18 Pro Max).
+- Never use the consent screen or the settings of a phone on the Canarito server: they show the operator's
+  phone number. So settings is the one of a phone with an own server (canarito.example.org, receptor casa).
 - The alert screen quotes the UNGRD guide in Spanish in both languages: it is Colombian safety
   text, shown verbatim on purpose.
-- Retake: `xcrun simctl status_bar <udid> override --time 9:41 ...`, launch with `-state <name>
-  -AppleLanguages (es)`; settings is `-state covered -sheet settings`, taken right after a fresh
-  install. Write to an absolute path and delete the old file first.
+
+## Retake
+
+1. On a fresh iPhone 18 Pro Max Simulator, booted: `xcrun simctl status_bar <udid> override --time 9:41
+   --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100`
+2. Run only `CanaritoUITests/StoreScreenshotsUITests` there. On another iPhone it is skipped and gives no picture.
+3. Export the attachments of the result bundle. `store-es-MX-1-intro...png` is `es-MX/intro.png`, and so on.
+4. Look at all ten, then run `python3 ios/appstore/check.py`.

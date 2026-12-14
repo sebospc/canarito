@@ -243,6 +243,31 @@ final class SharedServerScreensUITests: XCTestCase {
     }
 }
 
+/// cn-31v.29: the App Store pictures, named `store-<locale>-<place in the store>-<screen>`. App Store Connect takes
+/// them only at 1320x2868, an iPhone 18 Pro Max: on any other Simulator this is skipped. The 9:41 status bar is set
+/// from outside, with `simctl status_bar`. How to run and save: ios/appstore/screenshots/README.md.
+@MainActor
+final class StoreScreenshotsUITests: XCTestCase {
+    func testStoreScreenshots() throws {
+        let shots = [("1-intro", ["-sharedServer", "YES", "-state", "intro"], "continue"),
+                     ("2-covered", ["-state", "shared"], "serverCard"),
+                     ("3-alert", ["-state", "alert"], "close"),
+                     ("4-unreachable", ["-state", "shared-unreachable"], "action")]
+        for (locale, language) in [("es-MX", "es"), ("en-US", "en")] {
+            for (name, arguments, button) in shots {
+                let app = launchApp(arguments, language: language)
+                try XCTSkipUnless(app.frame.size == CGSize(width: 440, height: 956), "not an iPhone 18 Pro Max: \(app.frame.size)")
+                XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 20), "\(name) \(locale): \(button) missing")
+                attach(app, "store-\(locale)-\(name)")
+            }
+            // An own server: on the Canarito server this screen shows the operator's phone number.
+            let app = launchApp(["-sharedServer", "YES", "-state", "covered", "-sheet", "settings"], language: language)
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 20), "settings \(locale): not shown")
+            attach(app, "store-\(locale)-5-settings")
+        }
+    }
+}
+
 /// The system accessibility audit on each sample screen: contrast, hit areas, labels, Dynamic Type clipping.
 @MainActor
 final class AccessibilityAuditUITests: XCTestCase {

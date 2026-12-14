@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fails when a store field is over its limit: App Store Connect rejects it, and in the form it is easy to miss."""
+"""Fails when a store field is over its limit or a screenshot has the wrong size: App Store Connect rejects it, and in
+the form it is easy to miss."""
 import pathlib, re, sys
 
 LIMITS = {"Name": 30, "Subtitle": 30, "Promotional text": 170, "Keywords": 100, "Description": 4000, "What's New": 4000}
@@ -23,4 +24,10 @@ for path in app_texts:
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if PLATFORMS.search(line) and not line.lstrip().startswith("//"):
             print(f"{path.name}:{number}: names another platform (guideline 2.3.10)"); failed = True
+SCREENSHOT_SIZE = (1320, 2868)  # 6.9"
+for path in sorted(pathlib.Path(__file__).parent.glob("screenshots/*/*.png")):
+    header = path.read_bytes()[16:24]  # width and height, right after the PNG signature and the IHDR name
+    size = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:], "big")
+    if size != SCREENSHOT_SIZE:
+        print(f"{path.parent.name}/{path.name}: is {size[0]}x{size[1]}, App Store Connect wants 1320x2868"); failed = True
 sys.exit(1 if failed else 0)
