@@ -10,7 +10,7 @@ final class PairingFlowUITests: XCTestCase {
     /// First run on a clean install: intro, the system prompts, paste a link, confirm, covered.
     /// Run after `xcrun simctl uninstall <udid> app.canarito`.
     func testFirstRunToCoveredWithAPastedLink() throws {
-        let app = try firstRunAndPair(allowingNotifications: true)
+        let app = try firstRunAndPair()
         XCTAssertTrue(app.staticTexts["Avisos activos"].waitForExistence(timeout: 10), "not covered after pairing")
         attach(app, "paired-covered")
     }
@@ -19,7 +19,7 @@ final class PairingFlowUITests: XCTestCase {
     /// home shows the server's state with a card to turn them on, never a button that takes over the screen.
     /// Run after a clean install.
     func testFirstRunWithoutNotificationsStillPairs() throws {
-        let app = try firstRunAndPair(allowingNotifications: false)
+        let app = try firstRunAndPair(refusing: [.notifications])
         XCTAssertTrue(app.staticTexts["Avisos con la app abierta"].waitForExistence(timeout: 10), "home does not show the server's state")
         XCTAssertTrue(app.buttons["notificationsButton"].exists, "no way to turn notifications on")
         XCTAssertFalse(app.buttons["action"].exists, "notifications off must not pin a button over home")
@@ -38,7 +38,7 @@ final class PairingFlowUITests: XCTestCase {
     /// Guideline 5.1.1: location is optional too. Refusing every prompt still pairs and shows the server's state,
     /// with a card for each permission that is off. Run after a clean install.
     func testFirstRunRefusingEverythingStillPairs() throws {
-        let app = try firstRunAndPair(allowingNotifications: false, allowingLocation: false)
+        let app = try firstRunAndPair(refusing: Set(Permission.allCases))
         XCTAssertTrue(app.staticTexts["Avisos con la app abierta"].waitForExistence(timeout: 10), "home does not show the server's state")
         XCTAssertTrue(app.buttons["notificationsButton"].exists, "no way to turn notifications on")
         XCTAssertTrue(app.buttons["locationButton"].exists, "no way to turn location on")
@@ -71,7 +71,7 @@ final class PairingFlowUITests: XCTestCase {
     /// cn-31v.9: from an own server, Settings opens the consent screen with «Cancelar», which keeps that server.
     /// The pairing run has no shared server, so it is the same as in the other tests. Run after a clean install, alone.
     func testConsentOpenedFromSettingsCanBeCancelled() throws {
-        _ = try firstRunAndPair(allowingNotifications: true)
+        _ = try firstRunAndPair()
         for (language, cancel) in [("es", "Cancelar"), ("en", "Cancel")] {
             let app = launchApp(sharedServerArguments, language: language)
             openSettings(app)
@@ -102,14 +102,12 @@ final class PairingFlowUITests: XCTestCase {
         let app = launchApp(sharedServerArguments + (allowingLocation ? ["-fakePosition", "YES"] : []), language: "es")
         if app.buttons["continue"].waitForExistence(timeout: 20) { app.buttons["continue"].tap() }
         let accept = app.buttons["acceptConsent"]
-        // The notification prompt comes first, then location.
-        var labels = allowLabels
         for _ in 0..<12 where !accept.waitForExistence(timeout: 3) {
-            if tapSystemAlert(labels), !allowingLocation { labels = denyLabels }
+            answerSystemPrompt(refusing: allowingLocation ? [] : [.location])
         }
         XCTAssertTrue(accept.exists, "no consent screen before joining")
         // iOS offers "Always" on top of the consent screen, and it would cover the picture.
-        if allowingLocation { tapSystemAlert(allowLabels) }
+        if allowingLocation { answerSystemPrompt() }
         return app
     }
 
@@ -136,7 +134,7 @@ final class PairingFlowUITests: XCTestCase {
         attach(app, "s2-14-consent-no-position-\(language)")
     }
 
-    private func firstRunAndPair(allowingNotifications: Bool, allowingLocation: Bool = true) throws -> XCUIApplication {
+    private func firstRunAndPair(refusing refused: Set<Permission> = []) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-fakeGateway", "YES", "-fakeToken", "YES", "-AppleLanguages", "(es)"]
         app.launch()
@@ -148,16 +146,17 @@ final class PairingFlowUITests: XCTestCase {
             XCTAssertFalse(springboard.alerts.firstMatch.waitForExistence(timeout: 2), "a permission prompt before the person read why")
             next.tap()
         }
-        // The notification prompt comes first, then location: refusing location refuses every prompt after it.
-        var refuseNext = !allowingNotifications
+        var asked: Set<Permission> = []
         for _ in 0..<12 where !app.textFields["pairLink"].waitForExistence(timeout: 3) {
-            let alert = springboard.alerts.firstMatch
-            guard alert.exists else { continue }
-            let labels = refuseNext ? denyLabels : allowLabels
-            if let button = alert.buttons.allElementsBoundByIndex.first(where: { labels.contains($0.label) }) {
-                button.tap()
-                refuseNext = !allowingLocation
-            }
+            if let permission = answerSystemPrompt(refusing: refused) { asked.insert(permission) }
+        }
+        // The pair screen asks for the camera. Unanswered, XCTest allows it by itself at the next tap.
+        if refused.contains(.camera), let permission = answerSystemPrompt(refusing: refused) { asked.insert(permission) }
+        let neverAsked = refused.subtracting(asked)
+        if !neverAsked.isEmpty {
+            continueAfterFailure = false
+            XCTFail("iOS never asked for \(neverAsked.map { "\($0)" }.sorted().joined(separator: ", ")), so nothing was refused. "
+                + "The Simulator can keep a yes to notifications after the app is removed: erase it and run this test alone.")
         }
 
         let field = app.textFields["pairLink"]
@@ -226,7 +225,7 @@ final class SharedServerScreensUITests: XCTestCase {
         for language in ["es", "en"] {
             let app = launchApp(arguments, language: language)
             XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 20), "\(name) \(language): \(identifier) missing")
-            if asksForCamera { tapSystemAlert(allowLabels) }
+            if asksForCamera { answerSystemPrompt() }
             attach(app, "s2-\(name)-\(language)")
             guard isLong else { continue }
             scrollToEnd(app)
@@ -252,11 +251,11 @@ final class AccessibilityAuditUITests: XCTestCase {
         app.launchArguments += ["-state", state, "-AppleLanguages", "(es)"]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)[identifier].firstMatch.waitForExistence(timeout: 10), "\(state): \(identifier) missing")
-        if asksForCamera { tapSystemAlert(allowLabels) }
+        if asksForCamera { answerSystemPrompt() }
         // With a system prompt on top, the audit only says -902 "Invalid target app", and a prompt left open
         // does the same to the tests that follow.
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        XCTAssertFalse(prompt.exists, "\(state): a system prompt covers the app: \(prompt.label)")
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "\(state): a system prompt covers the app: \(prompt.label)")
         try app.performAccessibilityAudit()
     }
 
@@ -278,6 +277,19 @@ final class AccessibilityAuditUITests: XCTestCase {
 private let allowLabels = ["Allow", "Permitir", "Allow While Using App", "Permitir al usar la app", "Keep Only While Using", "Mantener solo al usar la app", "OK"]
 private let denyLabels = ["Don’t Allow", "Don't Allow", "No permitir"]
 
+/// What a system prompt asks for, read from its title. The order says nothing: iOS skips a prompt it already has an answer for.
+private enum Permission: CaseIterable {
+    case notifications, location, camera
+
+    var titleWords: [String] {
+        switch self {
+        case .notifications: ["notific"]
+        case .location: ["location", "ubicación"]
+        case .camera: ["camera", "cámara"]
+        }
+    }
+}
+
 @MainActor
 private extension XCTestCase {
     /// The region goes with the language: dates on screen follow it.
@@ -288,14 +300,23 @@ private extension XCTestCase {
         return app
     }
 
-    /// Answers the prompt on screen, if there is one. True when it tapped a button.
+    /// Answers the prompt on screen, if there is one, and says what it asked for.
     @discardableResult
-    func tapSystemAlert(_ labels: [String]) -> Bool {
+    func answerSystemPrompt(refusing refused: Set<Permission> = []) -> Permission? {
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        guard alert.waitForExistence(timeout: 3),
-              let button = alert.buttons.allElementsBoundByIndex.first(where: { labels.contains($0.label) }) else { return false }
+        guard alert.waitForExistence(timeout: 3) else { return nil }
+        let title = alert.label
+        guard let permission = Permission.allCases.first(where: { $0.titleWords.contains(where: title.localizedCaseInsensitiveContains) }) else {
+            XCTFail("unknown system prompt: \(title)")
+            return nil
+        }
+        let labels = refused.contains(permission) ? denyLabels : allowLabels
+        guard let button = alert.buttons.allElementsBoundByIndex.first(where: { labels.contains($0.label) }) else {
+            XCTFail("no known button on the system prompt: \(title)")
+            return nil
+        }
         button.tap()
-        return true
+        return permission
     }
 
     /// Slow swipes: a fast one can throw a row of the list past the top, and the list then drops it from the tree.
