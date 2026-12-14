@@ -1,9 +1,9 @@
 # App Review notes (paste into App Store Connect, App Review Information)
 
-For the first build with the Canarito server set (`SharedServer.default`). Until then the app pairs only by QR, and
-the notes sent with build 7 are the right ones (`git show e541901:ios/appstore/review-notes.md`).
-Before pasting: the server answers at its final address, https://api.canarito.app, and the policy at
-https://canarito.app/privacy is live with no placeholder left.
+For version 0.2, build 8, the first with the Canarito server. Paste what is between the two lines into Notes (4000
+characters at most). Before pasting: the server answers at its final address, https://api.canarito.app, the policy at
+https://canarito.app/privacy is live with no placeholder left, and the demo server is up (last section). Attach its QR
+and write its link in place of [DEMO LINK]. The link is a key: never in this repo.
 
 ---
 
@@ -22,8 +22,8 @@ by QR code.
 
 ## Optional: a server of your own
 1. On the policy screen, or in Settings, tap "Use my own server".
-2. Scan the attached demo QR, or paste the demo link into the field and tap "Use link" ("Usar enlace" in
-   Spanish). The QR and link come from the demo server, see "Demo server" below.
+2. Scan the attached demo QR, or paste this link into the field and tap "Use link" ("Usar enlace" in
+   Spanish): [DEMO LINK]
 3. Confirm the server name and tap Link. Home shows the server's state and test alerts work the same.
 
 ## With notifications off
@@ -51,6 +51,8 @@ by QR code.
 - No purchases, ads, tracking or third-party SDKs. Alerts pass through an open source push relay that
   stores nothing.
 - Not an official alert system, and the app says so on the first screen and in Settings.
+
+---
 
 ## Demo server (owner, before submitting)
 Only for "Optional: a server of your own". The Canarito server needs no code.

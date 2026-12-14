@@ -6,14 +6,14 @@ Before the first upload
 - [ ] https://canarito.app/privacy live (cn-6g7) with no placeholder left, URL entered in App Store Connect. The app already links it.
 - [ ] Canarito server deployed and answering at its final address, https://api.canarito.app, and the relay at https://relay.canarito.app (deploy/RUNBOOK.md section 8). These are fixed in every installed copy.
 - [ ] `policyStart` in `SharedServer.swift` is today, the day of this build. `python3 site/build.py` (no `--draft`) ends with 0 and the site is deployed with it. A Release build does not compile while it is empty.
-- [ ] support@canarito.app receives mail: the policy, the app and the support page give it.
+- [x] support@canarito.app receives mail: the policy, the app and the support page give it.
 - [ ] Screenshots retaken on the Canarito server (screenshots/README.md).
 - [ ] Demo server up with `pair --name review --demo`, QR and link in the App Review notes field (review-notes.md), tested from a real iPhone.
 - [ ] Critical Alerts: request submitted by the owner. Build flag `CRITICAL_ALERTS` stays off until granted.
 
 Build
 - [ ] `xcodegen generate`, signing automatic with team BGKJDXR2L4, Archive, upload from Xcode.
-- [ ] Raise `CURRENT_PROJECT_VERSION` on every upload.
+- [ ] Raise `CURRENT_PROJECT_VERSION` on every upload, and `MARKETING_VERSION` when the last one is already on the App Store: Apple takes no more builds for it. Both in `project.yml` and, with `xcodegen generate`, in the committed project, which is what `tools/testflight.sh` archives.
 
 On a real iPhone before inviting anyone (the Simulator cannot do these)
 - [ ] First launch: Continue, allow both prompts, Accept. Home reads "Avisos activos" within a few minutes, with no QR.

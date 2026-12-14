@@ -31,7 +31,7 @@ Not an alert system and not official. It carries Google's alerts to an iPhone an
 
 ## Operating Context
 
-- Joining the Canarito server: intro, the two permission prompts, the consent screen, «Aceptar». It needs a location. Its address is compiled into the app (`SharedServer.default`, nil until `policyStart` is filled in on the day of the store build; until then the app only pairs by QR). When it is full, the app says so.
+- Joining the Canarito server: intro, the two permission prompts, the consent screen, «Aceptar». It needs a location. Its address is compiled into the app (`SharedServer.default`), with the day its policy applies from (`policyStart`, the day of the store build). When it is full, the app says so.
 - Pairing with an own server: scan the QR that `canarito.py pair` shows on it. One server at a time; the phone leaves the old one only once the new one takes it.
 - Pushes go through a small open-source relay (AWS Lambda) that holds the APNs key. It passes device token and alert text and stores neither.
 - Background position: significant-change and region monitoring only, rounded before it leaves the phone.

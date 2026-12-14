@@ -35,7 +35,7 @@ public struct SharedServer: Equatable, Sendable {
 
     /// The day the policy applies from: the day the store build is made. Fill it in here and nowhere else, as
     /// `static let policyStart = "YYYY-MM-DD"`; site/build.py reads this line for the privacy page.
-    static let policyStart = nil as String?
+    static let policyStart = "2026-12-14"
     #if !DEBUG
     /// A release build does not compile while the day above is empty: nil does not fit in a String.
     private static let releaseNeedsPolicyStart: String = policyStart

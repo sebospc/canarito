@@ -12,7 +12,8 @@ IP, so neither is linked to the user (owner decided 10-Oct; still true for the C
 The push token goes to the Canarito relay, which seals it and stores nothing. An own server also gets a
 generic device name. Every request carries the app's version, which iOS adds. The Canarito server counts
 joins per app version and how many phones answer its silent daily push, to know that it works. It records
-no phone with those counts, so they add no data type below, and the purpose stays App Functionality.
+no phone with those counts, so they add no data type below. The only purpose to declare, for both types, is App
+Functionality, not Analytics (owner decision 14-Dec-2026).
 
 Before the first contact with the Canarito server the app shows a consent screen and keeps the
 answer on the phone, with the date and the policy date (Ley 1581). It is not an account and sends

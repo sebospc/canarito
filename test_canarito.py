@@ -2629,6 +2629,16 @@ class SharedServerConstantsTest(unittest.TestCase):
         self.assertEqual(re.findall(r'"([a-z.]+\.canarito\.app)": "', self.worker), hosts)
 
 
+class AppVersionTest(unittest.TestCase):
+    def test_the_committed_xcode_project_carries_the_versions_of_project_yml(self):
+        """testflight.sh archives the committed project: a number raised only in project.yml uploads the old build again."""
+        ios = Path(__file__).parent / "ios"
+        spec, project = (ios / "project.yml").read_text(), (ios / "Canarito.xcodeproj/project.pbxproj").read_text()
+        for name in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"):
+            wanted = re.search(rf'{name}: "([^"]+)"', spec).group(1)
+            self.assertEqual(set(re.findall(rf"{name} = ([^;]+);", project)), {wanted}, f"{name}: run xcodegen generate")
+
+
 class PushKeysTest(unittest.TestCase):
     """The alert keys a shared server sends are the ones the iPhone app ships, with the contract's text."""
 
