@@ -1,5 +1,5 @@
 {
-  // demo.canarito.app: the demo server for App Review (worker.mjs). Up only while Apple reviews a version.
+  // demo.canarito.app: the demo server for App Review (worker.mjs). Not up by default: only if Apple asks.
   // Deploy and delete only with the owner's yes: deploy/RUNBOOK.md section 10.
   "name": "canarito-demo",
   "main": "./worker.mjs",

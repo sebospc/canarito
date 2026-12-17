@@ -422,10 +422,12 @@ The same code took 60 MB on the PC. The other 40 MB or so are probably Lambda's 
 
 ## 10. The demo server for App Review: demo.canarito.app
 
-Apple's reviewer can try "Use my own server" without having one. `demo/` is a Cloudflare Worker that answers like a
+**Not up by default: it goes up only if Apple asks for a server to test, and comes down after.**
+
+With it Apple's reviewer can try "Use my own server" without having one. `demo/` is a Cloudflare Worker that answers like a
 user's own server in demo mode (docs/app-contract.md, 2d). It is a stand-in, not `canarito.py serve`: it stores nothing
 and sends test alerts only. It is a Worker and not a server on somebody's computer so that it answers at any hour of a
-review that can take days. It is up only while Apple reviews a version.
+review that can take days.
 
 Check without deploying:
 
@@ -439,7 +441,7 @@ Going live, each time only with the owner's yes. From the repo's folder:
 | 1. `python3 demo/prepare.py ~/.canarito-demo` | One `POST /v1/servers` at relay.canarito.app, which answers with an id and a key and keeps nothing | Delete the folder |
 | 2. `cd demo && npx wrangler deploy --secrets-file /dev/stdin < ~/.canarito-demo/worker-secrets.json` | A new Worker `canarito-demo` with its three secrets, and the DNS record and certificate of demo.canarito.app | `npx wrangler delete canarito-demo`, see below |
 | 3. The checks below | Nothing | |
-| 4. The QR and the link go into App Store Connect (ios/appstore/review-notes.md) | The App Review notes | Take them out there |
+| 4. The QR and the link go to Apple in the answer to its question (ios/appstore/review-notes.md, last section) | Apple has the link | Taking the Worker down ends it |
 
 Step 1 writes the link (`demo-link.txt`), its QR (`demo-qr.png`) and the secrets, readable by this user only, and prints
 file names, never the link. Run again, it keeps the same link.

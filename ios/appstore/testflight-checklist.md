@@ -8,7 +8,6 @@ Before the first upload
 - [ ] `policyStart` in `SharedServer.swift` is today, the day of this build. `python3 site/build.py` (no `--draft`) ends with 0 and the site is deployed with it. A Release build does not compile while it is empty.
 - [x] support@canarito.app receives mail: the policy, the app and the support page give it.
 - [x] Screenshots retaken on the Canarito server (screenshots/README.md).
-- [ ] Demo server up at https://demo.canarito.app (deploy/RUNBOOK.md section 10), QR and link in the App Review notes field (review-notes.md), tested from a real iPhone.
 - [ ] Critical Alerts: request submitted by the owner. Build flag `CRITICAL_ALERTS` stays off until granted.
 
 Build
@@ -28,4 +27,4 @@ On a real iPhone before inviting anyone (the Simulator cannot do these)
 
 Then
 - [ ] Add testers (owner and partner first), watch one real day.
-- [ ] Submit for review only with a settled demo.
+- [ ] Submit for review. No demo server goes with it: one goes up only if Apple asks (review-notes.md, last section).

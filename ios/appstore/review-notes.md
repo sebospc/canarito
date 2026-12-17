@@ -1,10 +1,8 @@
 # App Review notes (paste into App Store Connect, App Review Information)
 
 For version 0.2, build 8, the first with the Canarito server. Paste what is between the two lines into Notes (4000
-characters at most). Before pasting: the server answers at its final address, https://api.canarito.app, the policy at
-https://canarito.app/privacy is live with no placeholder left, and the demo server is up (last section). Attach its QR
-and write its link in place of [DEMO LINK]. The link is a key: never in this repo. `python3 ios/appstore/check.py`
-counts the characters, with room for the link.
+characters at most; `python3 ios/appstore/check.py` counts them). Before pasting: the server answers at its final
+address, https://api.canarito.app, and the policy at https://canarito.app/privacy is live with no placeholder left.
 
 ---
 
@@ -22,12 +20,11 @@ by QR code.
 4. "Leave this server", in Settings, deletes the phone from the server.
 
 ## Optional: a server of your own
-For this we run a demo server: a small stand-in that answers like a user's own server and sends only test alerts.
-1. On the policy screen, or in Settings, tap "Use my own server".
-2. Scan the attached demo QR, or paste this link into the field and tap "Use link" ("Usar enlace" in
-   Spanish): [DEMO LINK]
-3. Confirm the server name, demo.canarito.app, and tap Link. Home shows the server's state. "Send a test alert"
-   works the same, once every 10 seconds, and its text is in English.
+"Use my own server", on the policy screen and in Settings, links the app to a server that the user installs
+and runs, from our open source code: https://github.com/sebospc/canarito. It needs the QR code or the link
+which that server makes, so it cannot be tried without one. The app works in full without it: every step
+above uses the Canarito server. If you want to test this part, tell us and we will put up a demo server: a
+small stand-in that answers like a user's own server.
 
 ## With notifications off
 - The app joins, shows the server's state and shows alerts while it is open, as in step 3.
@@ -58,15 +55,11 @@ For this we run a demo server: a small stand-in that answers like a user's own s
 
 ---
 
-## Demo server (before submitting)
-Only for "Optional: a server of your own". The Canarito server needs no code.
+## If Apple asks for a server to test
+Nothing to do before submitting: no demo server is up, and the notes offer one. If Apple asks:
 
-The pairing code of a real server works once, for 10 minutes. The demo server, https://demo.canarito.app, takes one
-reusable code. It is a stand-in (`demo/`), not `canarito.py serve`: it stores nothing, sends test alerts only and drops
-the positions it gets.
-
-1. Put it up: deploy/RUNBOOK.md section 10. That writes the link and its QR to a private folder, never to this repo.
-2. In App Store Connect, attach the QR image and write the link in place of [DEMO LINK].
-3. Check it with one pairing and one test alert from a real iPhone, on the TestFlight build. Home reads
-   "Avisos activos" / "Alerts on".
-4. Keep it up until Apple has answered. Then take it down, same section. The code stops working at once.
+1. Put it up and check it with a phone, as deploy/RUNBOOK.md section 10 says. It needs the owner's yes.
+2. Answer in App Store Connect with the QR attached and the link in the text. The link is a key: never in this repo. Say
+   what it is: "This is a small stand-in that answers like a user's own server and sends only test alerts. In the app, tap
+   'Use my own server', then scan the QR or paste the link. 'Send a test alert' works once every 10 seconds."
+3. Keep it up until Apple has answered, then take it down, same section.

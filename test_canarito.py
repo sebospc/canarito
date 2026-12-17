@@ -2679,7 +2679,7 @@ class SharedServerConstantsTest(unittest.TestCase):
 
 
 class ReviewNotesLimitTest(unittest.TestCase):
-    """App Store Connect takes 4,000 characters of App Review notes, and the demo link is written in only there."""
+    """App Store Connect takes 4,000 characters of App Review notes."""
 
     def check(self, notes):
         appstore = Path(__file__).parent / "ios" / "appstore"
@@ -2691,15 +2691,7 @@ class ReviewNotesLimitTest(unittest.TestCase):
 
     def test_notes_up_to_the_limit_pass_and_one_more_character_fails(self):
         self.assertEqual(self.check("x" * 4000), (0, ""))
-        self.assertEqual(self.check("x" * 4001), (1, "review-notes.md: the notes are 4001 with the demo link, limit 4000\n"))
-
-    def test_the_link_counts_with_its_real_length(self):
-        code, printed = self.check("x" * 3900 + "[DEMO LINK]")
-        self.assertEqual(code, 1)
-        counted = int(re.search(r"are (\d+)", printed).group(1)) - 3900
-        relay = appserver.RelayClient(demo_prepare().RELAY_URL, "a" * 32, "b" * 64)
-        link = appserver.pairing_url(demo_prepare().SERVER_URL, "c" * 32, relay)
-        self.assertGreaterEqual(counted, len(link))
+        self.assertEqual(self.check("x" * 4001), (1, "review-notes.md: the notes are 4001, limit 4000\n"))
 
 
 def demo_prepare():
