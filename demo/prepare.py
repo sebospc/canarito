@@ -8,7 +8,6 @@ Run again, it keeps the registration and the link it already made. deploy/RUNBOO
 import json
 import secrets
 import sys
-import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -19,25 +18,18 @@ SERVER_URL = "https://demo.canarito.app"
 RELAY_URL = "https://relay.canarito.app"
 
 
-def register(folder):
-    # Cloudflare, in front of the relay, refuses Python's own User-Agent (403, error 1010).
-    named_client = urllib.request.build_opener()
-    named_client.addheaders = [("User-Agent", "canarito-demo")]
-    return appserver.register_relay(folder, RELAY_URL, named_client.open)
-
-
 def write_private(path, content):
     path.touch(mode=0o600)
     path.write_bytes(content)
 
 
-def prepare(folder, register=register):
+def prepare(folder, register=appserver.register_relay):
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)  # also when the folder was already there
     link_file = folder / "demo-link.txt"
     if link_file.exists():
         return
-    relay = appserver.load_relay(folder) or register(folder)
+    relay = appserver.load_relay(folder) or register(folder, RELAY_URL)
     demo_secret = secrets.token_hex(16)
     link = appserver.pairing_url(SERVER_URL, demo_secret, relay)
     write_private(folder / "worker-secrets.json", json.dumps({

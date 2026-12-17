@@ -14,10 +14,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -904,6 +906,51 @@ class AppTest(unittest.TestCase):
                          ("https://relay.example.org/v1/push", "a1" * 16, "1791650000"))
         self.assertEqual(client.wake(["h"]), [{"status": "sent"}])
         self.assertEqual(json.loads(seen["body"]), {"handles": ["h"], "wake": True})  # no alert, no text
+
+
+class BehindCloudflareTest(unittest.TestCase):
+    """relay.canarito.app is behind Cloudflare, and so is many a person's own server. Cloudflare refuses Python's default
+    User-Agent (403, error code 1010), so every call that can reach one must say another name."""
+
+    def setUp(self):
+        class Cloudflare(BaseHTTPRequestHandler):
+            def answer(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.headers.get("User-Agent", "").startswith("Python-urllib"):
+                    status, body = 403, b"error code: 1010"
+                elif self.path == "/v1/servers":
+                    status, body = 200, json.dumps({"server_id": "a1" * 16, "server_key": "b2" * 32}).encode()
+                elif self.path == "/v1/push":
+                    status, body = 200, b'{"results":[{"status":"sent"}]}'
+                else:
+                    status, body = 401, b'{"error":"bad_key"}'
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            do_GET = do_POST = answer
+
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Cloudflare)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+
+    def test_pythons_default_name_is_refused(self):
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(self.url + "/v1/status", timeout=5)
+        self.assertEqual((refused.exception.code, refused.exception.read()), (403, b"error code: 1010"))
+
+    def test_a_persons_own_server_registers_at_the_relay_and_sends_alerts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            relay = appserver.register_relay(Path(folder), self.url)
+        self.assertEqual(relay.push(["h"], {"id": "x"}), [{"status": "sent"}])
+        self.assertEqual(relay.wake(["h"]), [{"status": "sent"}])
+
+    def test_the_watchdog_sees_a_healthy_public_address(self):
+        self.assertIsNone(canarito.probe_app_server(self.url))
 
 
 class SharedTest(unittest.TestCase):
@@ -2672,10 +2719,10 @@ class DemoServerTest(unittest.TestCase):
         self.folder.mkdir(mode=0o755)
         self.registrations = []
 
-    def register(self, folder):
+    def register(self, folder, url):
         self.registrations.append(folder)
         appserver.relay_file(folder).write_text(json.dumps(
-            {"url": demo_prepare().RELAY_URL, "server_id": "a1" * 16, "server_key": "b2" * 32}))
+            {"url": url, "server_id": "a1" * 16, "server_key": "b2" * 32}))
         return appserver.load_relay(folder)
 
     def test_the_link_and_the_workers_secrets_belong_together_and_only_this_user_reads_them(self):

@@ -30,6 +30,8 @@ DEMO_TEST_EVERY_S = 10
 # A demo secret is reusable, so its devices are capped: the oldest go first.
 MAX_DEMO_DEVICES = 50
 MAX_BODY = 2048
+# Cloudflare, in front of relay.canarito.app, refuses Python's default one (403, error code 1010).
+USER_AGENT = "canarito"
 MAGNITUDE = re.compile(r"\bM(\d+(?:\.\d+)?)")
 
 
@@ -196,7 +198,7 @@ class RelayClient:
 
 def post_json(url, body, headers, opener=urllib.request.urlopen):
     request = urllib.request.Request(url, method="POST", data=body.encode(),
-                                     headers={"Content-Type": "application/json", **headers})
+                                     headers={"Content-Type": "application/json", "User-Agent": USER_AGENT, **headers})
     try:
         with opener(request, timeout=10) as response:
             return json.loads(response.read())

@@ -867,7 +867,7 @@ Then start it, and leave it running:
 
 def verified_download(url, expected_sha256, target):
     """Downloads url to target only when its SHA-256 matches; returns whether it did."""
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "canarito"}),
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": appserver.USER_AGENT}),
                                 timeout=60) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != expected_sha256:
@@ -905,7 +905,7 @@ def probe_app_server(url, opener=urllib.request.urlopen):
     """None when a Canarito app server answers at url, else why not. An unauthenticated request
     must come back 401 bad_key as JSON: a tunnel's own error page, a 502 or another program on the
     port is not our server."""
-    request = urllib.request.Request(url.rstrip("/") + "/v1/status")
+    request = urllib.request.Request(url.rstrip("/") + "/v1/status", headers={"User-Agent": appserver.USER_AGENT})
     try:
         with opener(request, timeout=5):
             return "answered without a key"

@@ -68,6 +68,7 @@ afterEach(() => { mock.restoreAll(); env.forget(); pushes.length = 0; appleAnswe
 
 const throughTheRelay = () => mock.method(globalThis, "fetch", (url, { body, headers }) => {
   assert.equal(url, "https://relay.canarito.app/v1/push");
+  assert.equal(headers["user-agent"], "canarito-demo"); // Cloudflare refuses some unnamed clients
   return atRelay("/v1/push", body, headers);
 });
 
