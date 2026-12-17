@@ -1,0 +1,17 @@
+{
+  // demo.canarito.app: the demo server for App Review (worker.mjs). Up only while Apple reviews a version.
+  // Deploy and delete only with the owner's yes: deploy/RUNBOOK.md section 10.
+  "name": "canarito-demo",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "routes": [{ "pattern": "demo.canarito.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // On by default for a new Worker, and those logs hold each caller's IP.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "vars": { "RELAY_ORIGIN": "https://relay.canarito.app" },
+  // One test alert per phone every 10 seconds, as demo mode has it (appserver.py, DEMO_TEST_EVERY_S). Cloudflare counts
+  // it per location and roughly; the relay's own 30 a minute for this server is the hard limit.
+  "ratelimits": [{ "name": "TEST_LIMIT", "namespace_id": "4401", "simple": { "limit": 1, "period": 10 } }],
+  "secrets": { "required": ["RELAY_SERVER_ID", "RELAY_SERVER_KEY", "DEMO_SECRET_HASH"] }
+}

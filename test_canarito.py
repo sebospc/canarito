@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -2615,7 +2616,8 @@ class SharedServerConstantsTest(unittest.TestCase):
     def test_the_operators_phone_number_is_only_where_the_law_asks_for_it(self):
         """It is a person's own number. The app (consent and Settings) and the privacy page, in one place each."""
         here, number = Path(__file__).parent, self.constant("phone").split()[-1]
-        files = [path for folder in ("ios", "site", "docs", "deploy", "relay", "forwarder") for path in (here / folder).rglob("*")
+        files = [path for folder in ("ios", "site", "docs", "deploy", "relay", "forwarder", "demo")
+                 for path in (here / folder).rglob("*")
                  if path.suffix in (".swift", ".py", ".md", ".html", ".xcstrings", ".yml", ".js", ".mjs", ".jsonc")
                  and not {".build", "node_modules", ".wrangler"} & set(path.parts)]
         self.assertEqual({str(path.relative_to(here)) for path in [*files, here / "README.md"] if number in path.read_text()},
@@ -2627,6 +2629,84 @@ class SharedServerConstantsTest(unittest.TestCase):
         self.assertEqual(hosts, ["api.canarito.app", "relay.canarito.app"])
         self.assertEqual(re.findall(r'"pattern": "([^"]+)"', self.forwarder), hosts)
         self.assertEqual(re.findall(r'"([a-z.]+\.canarito\.app)": "', self.worker), hosts)
+
+
+class ReviewNotesLimitTest(unittest.TestCase):
+    """App Store Connect takes 4,000 characters of App Review notes, and the demo link is written in only there."""
+
+    def check(self, notes):
+        appstore = Path(__file__).parent / "ios" / "appstore"
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "check.py").write_text((appstore / "check.py").read_text())
+            (Path(folder) / "review-notes.md").write_text(f"# How to paste\n\n---\n\n{notes}\n\n---\n\n## After\n")
+            done = subprocess.run([sys.executable, Path(folder) / "check.py"], capture_output=True, text=True)
+        return done.returncode, done.stdout
+
+    def test_notes_up_to_the_limit_pass_and_one_more_character_fails(self):
+        self.assertEqual(self.check("x" * 4000), (0, ""))
+        self.assertEqual(self.check("x" * 4001), (1, "review-notes.md: the notes are 4001 with the demo link, limit 4000\n"))
+
+    def test_the_link_counts_with_its_real_length(self):
+        code, printed = self.check("x" * 3900 + "[DEMO LINK]")
+        self.assertEqual(code, 1)
+        counted = int(re.search(r"are (\d+)", printed).group(1)) - 3900
+        relay = appserver.RelayClient(demo_prepare().RELAY_URL, "a" * 32, "b" * 64)
+        link = appserver.pairing_url(demo_prepare().SERVER_URL, "c" * 32, relay)
+        self.assertGreaterEqual(counted, len(link))
+
+
+def demo_prepare():
+    spec = importlib.util.spec_from_file_location("demo_prepare", Path(__file__).parent / "demo" / "prepare.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class DemoServerTest(unittest.TestCase):
+    """demo/prepare.py: what the App Review demo server needs, made once and kept private."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name) / "demo"
+        self.folder.mkdir(mode=0o755)
+        self.registrations = []
+
+    def register(self, folder):
+        self.registrations.append(folder)
+        appserver.relay_file(folder).write_text(json.dumps(
+            {"url": demo_prepare().RELAY_URL, "server_id": "a1" * 16, "server_key": "b2" * 32}))
+        return appserver.load_relay(folder)
+
+    def test_the_link_and_the_workers_secrets_belong_together_and_only_this_user_reads_them(self):
+        demo_prepare().prepare(self.folder, self.register)
+        link = urllib.parse.urlsplit((self.folder / "demo-link.txt").read_text().strip())
+        query = dict(urllib.parse.parse_qsl(link.query))
+        self.assertEqual((link.scheme, query["server"], query["relay"], query["sid"]),
+                         ("canarito", "https://demo.canarito.app", "https://relay.canarito.app", "a1" * 16))
+        self.assertEqual(json.loads((self.folder / "worker-secrets.json").read_text()), {
+            "RELAY_SERVER_ID": "a1" * 16, "RELAY_SERVER_KEY": "b2" * 32,
+            "DEMO_SECRET_HASH": hashlib.sha256(query["secret"].encode()).hexdigest()})
+        self.assertTrue((self.folder / "demo-qr.png").read_bytes().startswith(b"\x89PNG"))
+        self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
+        for name in ("demo-link.txt", "demo-qr.png", "worker-secrets.json"):
+            self.assertEqual((self.folder / name).stat().st_mode & 0o777, 0o600, name)
+
+    def test_a_second_run_keeps_the_link_and_does_not_register_again(self):
+        demo_prepare().prepare(self.folder, self.register)
+        first = {path.name: path.read_bytes() for path in self.folder.iterdir()}
+        demo_prepare().prepare(self.folder, self.register)
+        self.assertEqual({path.name: path.read_bytes() for path in self.folder.iterdir()}, first)
+        self.assertEqual(len(self.registrations), 1)
+
+    def test_the_worker_has_the_name_the_secrets_and_the_relay_of_the_link(self):
+        config = (Path(__file__).parent / "demo" / "wrangler.jsonc").read_text()
+        prepare = demo_prepare()
+        prepare.prepare(self.folder, self.register)
+        self.assertEqual(f"https://{re.search(r'"pattern": "([^"]+)"', config).group(1)}", prepare.SERVER_URL)
+        self.assertEqual(re.search(r'"RELAY_ORIGIN": "([^"]+)"', config).group(1), prepare.RELAY_URL)
+        required = json.loads(re.search(r'"required": (\[.+?\])', config).group(1))
+        self.assertEqual(set(required), set(json.loads((self.folder / "worker-secrets.json").read_text())))
 
 
 class AppVersionTest(unittest.TestCase):

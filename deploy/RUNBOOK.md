@@ -419,3 +419,45 @@ The same code took 60 MB on the PC. The other 40 MB or so are probably Lambda's 
 - **256 MB hold the full 5,000 phones with 2,500 cells** (about 213 MB).
 - **Cost:** 128 MB more are 5,400 GB-seconds a month for each second a tick lasts, and up to 1,800 for the canary. The
   free 400,000 are shared with the listener (about 357,700) and the rest of the account: check with Mimbre.
+
+## 10. The demo server for App Review: demo.canarito.app
+
+Apple's reviewer can try "Use my own server" without having one. `demo/` is a Cloudflare Worker that answers like a
+user's own server in demo mode (docs/app-contract.md, 2d). It is a stand-in, not `canarito.py serve`: it stores nothing
+and sends test alerts only. It is a Worker and not a server on somebody's computer so that it answers at any hour of a
+review that can take days. It is up only while Apple reviews a version.
+
+Check without deploying:
+
+    node demo/test.mjs
+    cd demo && npx wrangler deploy --dry-run
+
+Going live, each time only with the owner's yes. From the repo's folder:
+
+| Step | What changes outside this computer | Undo |
+|---|---|---|
+| 1. `python3 demo/prepare.py ~/.canarito-demo` | One `POST /v1/servers` at relay.canarito.app, which answers with an id and a key and keeps nothing | Delete the folder |
+| 2. `cd demo && npx wrangler deploy --secrets-file /dev/stdin < ~/.canarito-demo/worker-secrets.json` | A new Worker `canarito-demo` with its three secrets, and the DNS record and certificate of demo.canarito.app | `npx wrangler delete canarito-demo`, see below |
+| 3. The checks below | Nothing | |
+| 4. The QR and the link go into App Store Connect (ios/appstore/review-notes.md) | The App Review notes | Take them out there |
+
+Step 1 writes the link (`demo-link.txt`), its QR (`demo-qr.png`) and the secrets, readable by this user only, and prints
+file names, never the link. Run again, it keeps the same link.
+
+Checks:
+
+    curl -s -w ' %{http_code}\n' https://demo.canarito.app/v1/status                  # {"error":"bad_key"} 401
+    curl -s -w ' %{http_code}\n' -X POST https://demo.canarito.app/v1/pair \
+         -d '{"secret":"00","handle":"x"}'                                            # {"error":"bad_secret"} 403
+
+An HTML page or `error code: 1010` is Cloudflare answering, not the Worker: section 8 has the two dashboard settings. The
+certificate of a new name can take some minutes. Only a phone proves the whole way, so pair one with the link and send a
+test alert: "sent" in the app means the relay and Apple took it.
+
+Taking it down, after Apple has answered: `npx wrangler delete canarito-demo`, then look that demo.canarito.app no longer
+answers. Every phone paired with it reads that its server cannot be reached. Cloudflare
+[keeps the name's certificate](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#certificates)
+until somebody deletes it in the dashboard (SSL/TLS, Edge Certificates); left there, it does nothing. A new link: take it
+down, delete `~/.canarito-demo`, start again.
+
+Its calls count in the account's 100,000 a day (section 8, Limits).

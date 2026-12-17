@@ -94,6 +94,10 @@ and never expires, until `pair --name X --demo-off`. The app sees no difference.
 phones paired with it get `POST /v1/test` pushes only (rate: once per 10 s), never real alerts,
 and their positions are ignored (`204`). Meant for a server with no real people.
 
+For its own App Review, Canarito runs `demo/` at `https://demo.canarito.app`: a Cloudflare Worker that answers as above
+and stores nothing. Its `device_key` is longer than 2b's, because it carries the handle, and a `PUT /v1/device` with a new
+handle gets `401 bad_key`: the phone has to pair again.
+
 ### 2e. Shared server: joining with no QR
 
 A shared server (`canarito.py serve --shared`) has no pairing secret. The app carries its `server`,

@@ -3,7 +3,8 @@
 For version 0.2, build 8, the first with the Canarito server. Paste what is between the two lines into Notes (4000
 characters at most). Before pasting: the server answers at its final address, https://api.canarito.app, the policy at
 https://canarito.app/privacy is live with no placeholder left, and the demo server is up (last section). Attach its QR
-and write its link in place of [DEMO LINK]. The link is a key: never in this repo.
+and write its link in place of [DEMO LINK]. The link is a key: never in this repo. `python3 ios/appstore/check.py`
+counts the characters, with room for the link.
 
 ---
 
@@ -21,10 +22,12 @@ by QR code.
 4. "Leave this server", in Settings, deletes the phone from the server.
 
 ## Optional: a server of your own
+For this we run a demo server: a small stand-in that answers like a user's own server and sends only test alerts.
 1. On the policy screen, or in Settings, tap "Use my own server".
 2. Scan the attached demo QR, or paste this link into the field and tap "Use link" ("Usar enlace" in
    Spanish): [DEMO LINK]
-3. Confirm the server name and tap Link. Home shows the server's state and test alerts work the same.
+3. Confirm the server name, demo.canarito.app, and tap Link. Home shows the server's state. "Send a test alert"
+   works the same, once every 10 seconds, and its text is in English.
 
 ## With notifications off
 - The app joins, shows the server's state and shows alerts while it is open, as in step 3.
@@ -46,6 +49,7 @@ by QR code.
   key, until the user leaves. No name, email or IP address. It counts joins per app version and how many phones
   answer its silent daily push, without recording which ones. With a server of the user's own, nothing is kept
   by the developer.
+- Requests to the Canarito server and to the push relay pass through Cloudflare, which forwards them.
 - Notifications: time-sensitive. Critical Alerts are not requested in this version.
 - Camera: only to read the linking QR. The link can be pasted instead.
 - No purchases, ads, tracking or third-party SDKs. Alerts pass through an open source push relay that
@@ -54,22 +58,15 @@ by QR code.
 
 ---
 
-## Demo server (owner, before submitting)
+## Demo server (before submitting)
 Only for "Optional: a server of your own". The Canarito server needs no code.
 
-The pairing code of a real server works once for 10 minutes. For review use demo mode, which
-makes a reusable code (docs/app-contract.md, 2d):
+The pairing code of a real server works once, for 10 minutes. The demo server, https://demo.canarito.app, takes one
+reusable code. It is a stand-in (`demo/`), not `canarito.py serve`: it stores nothing, sends test alerts only and drops
+the positions it gets.
 
-1. On a server with no real people, run `canarito.py pair --name review --demo`. It prints the
-   QR and the `canarito://pair?...` link, and writes `pair-review-demo.png`. That file is the key:
-   keep it private.
-2. Put the QR image as an attachment and the link text in the App Review notes field in App
-   Store Connect (not in this repo).
-3. Phones paired this way only get test alerts (one per 10 seconds), never real ones, and their
-   positions are ignored. The home screen reads "Avisos activos" / "Alerts on".
-4. After the review is approved, run `canarito.py pair --name review --demo-off`. It stops the
-   code and removes the demo phones.
-
-The server must be reachable over HTTPS for the whole review, and its push relay must be up
-(the test alert goes through it to Apple). Check with one pairing and one test alert from a
-real iPhone before submitting.
+1. Put it up: deploy/RUNBOOK.md section 10. That writes the link and its QR to a private folder, never to this repo.
+2. In App Store Connect, attach the QR image and write the link in place of [DEMO LINK].
+3. Check it with one pairing and one test alert from a real iPhone, on the TestFlight build. Home reads
+   "Avisos activos" / "Alerts on".
+4. Keep it up until Apple has answered. Then take it down, same section. The code stops working at once.
