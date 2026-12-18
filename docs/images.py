@@ -218,6 +218,38 @@ def connect(t):
     return svg(1200, 388, "".join(out), t["connect_alt"], shift_up=52)
 
 
+def install():
+    """Only the README shows it, so it is only in English."""
+    panels = (("Install", "Free, on the App Store."),
+              ("Accept", "Read what the server keeps first."),
+              ("It works", "No account, no QR, nothing to run."))
+    out = []
+    for index, (title, sub) in enumerate(panels):
+        x = 48 + index * 380
+        out.append(box(x, 48, 344, 284))
+        out.append(f'<circle cx="{x + 44}" cy="268" r="16" fill="{TILE}" stroke="{TEAL}" stroke-width="2"/>')
+        out.append(text(x + 44, 274, index + 1, 17, TEAL, 700, anchor="middle"))
+        out.append(text(x + 72, 276, title, 24, TEXT, 700))
+        out.append(text(x + 28, 310, sub, 17, SUB))
+        if index < 2:
+            out.append(line([(x + 352, 190), (x + 372, 190)]) + arrow_head(x + 374, 190))
+    # 1: the app's icon
+    out.append(f'<rect x="166" y="90" width="108" height="108" rx="25" fill="{PAGE}" stroke="{LINE}" stroke-width="2"/>')
+    out.append(bird(175, 99, 90, stroke=14))
+    # 2: a page to read and its button
+    out.append(box(500, 76, 200, 144, fill=PAGE, radius=16))
+    for y, end in ((104, 676), (124, 660), (144, 620)):
+        out.append(line([(524, y), (end, y)], LINE, 6))
+    out.append(f'<rect x="520" y="168" width="160" height="36" rx="12" fill="{TEAL}"/>')
+    out.append(text(600, 192, "Accept", 17, PAGE, 700, anchor="middle"))
+    # 3: the home screen's shield
+    out.append(f'<path d="M980 80 L1022 95 V134 C1022 158 1003 170 980 181 C957 170 938 158 938 134 V95 Z" fill="{TEAL}"/>')
+    out.append(line([(962, 130), (975, 144), (999, 113)], PAGE, 8))
+    out.append(text(980, 216, "Alerts on", 22, TEXT, 700, anchor="middle"))
+    return svg(1200, 380, "".join(out),
+               "Install the app from the App Store, accept what the Canarito server keeps, and your alerts are on")
+
+
 def warning(t):
     alert_s, wave_kms, scale_x, left = 18.8, 3.5, 8.6, 160
     out = [text(48, 56, t["warn_top"], 18, SUB)]
@@ -250,6 +282,7 @@ if __name__ == "__main__":
     site = HERE.parent / "site/public/img"
     site.mkdir(parents=True, exist_ok=True)
     (HERE / "canarito-banner.svg").write_text(banner())
+    (HERE / "install.svg").write_text(install())
     for name, draw in (("mesh", mesh), ("connect", connect), ("warning", warning)):
         (HERE / f"{name}.svg").write_text(draw(STRINGS["en"]))
         for language, strings in STRINGS.items():

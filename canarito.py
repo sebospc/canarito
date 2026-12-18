@@ -162,14 +162,14 @@ def log(message):
 def sdk_root():
     root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not root:
-        sys.exit("Set ANDROID_HOME to your Android SDK (see README.md, Install).")
+        sys.exit("Set ANDROID_HOME to your Android SDK (see docs/self-hosting.md).")
     return Path(root)
 
 
 def sdk_tool(*parts):
     tool = sdk_root().joinpath(*parts)
     if not tool.exists():
-        sys.exit(f"Missing {tool}. Install the Android SDK command line tools (README.md, Install).")
+        sys.exit(f"Missing {tool}. Install the Android SDK command line tools (docs/self-hosting.md).")
     return str(tool)
 
 
@@ -891,9 +891,9 @@ def find_apk(path):
         if verified_download(RELEASE_APK_URL, RELEASE_APK_SHA256, released):
             return released
         sys.exit("The downloaded APK does not match the expected SHA-256. Not installing it. "
-                 "Build it yourself (README.md).")
+                 "Build it yourself (docs/self-hosting.md).")
     except OSError as error:
-        sys.exit(f"Could not download the APK ({error}). Build it yourself (README.md) or pass --apk.")
+        sys.exit(f"Could not download the APK ({error}). Build it yourself (docs/self-hosting.md) or pass --apk.")
 
 
 WATCHDOG_EVERY_S = 60

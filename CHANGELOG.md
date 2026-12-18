@@ -1,0 +1,64 @@
+# Changelog
+
+Changes that users will notice, newest first.
+
+Two numbers look alike here. **0.1 and 0.2 are versions of the iPhone app**, as the App Store shows them.
+**v0.1.0 is a release on GitHub**: the receptor app that runs inside the Android emulator. The server code
+has no version of its own: `git pull` gives you the latest, and its changes are listed under the app version
+they came with.
+
+## 0.2 (in App Review)
+
+### Added
+
+- The app works as soon as you install it. Accept what the Canarito server keeps and it listens to your area, with no account, no QR code and no computer of yours.
+- A screen before you join says what the Canarito server keeps, who runs it and how to delete it. "Leave this server", in Settings, deletes your phone from it.
+- Switch between the Canarito server and your own in Settings. The phone leaves the old one only once the new one accepts it.
+- On the Canarito server the alert comes in the language of your phone, Spanish or English, and its text depends on how much your area is expected to shake: "Take cover now" or "You may feel shaking".
+- The app warns you by itself after about 30 hours with no news from the Canarito server, and says so when the server is full.
+- [A privacy policy](https://canarito.app/en/privacy/) for the Canarito server, in force from 14 December 2026.
+- The code of the Canarito server is in this repository, with its listener, which gets Google's alerts with no Android emulator.
+
+### Changed
+
+- A server of your own is now optional. If you already linked one, it keeps working as before.
+
+### Fixed
+
+- Own server: registering at the push relay and sending alerts to the app work again. The relay's address refused the name Python gives itself. If you run your own server, do `git pull`, then restart `canarito.py serve` and every `canarito.py run`: `run` is the one that sends the real alerts, so a drill can pass while they still fail. Before you stop each `run`, use `canarito.py drain --name <receptor>`.
+- Own server: the missed-quake check reads Colombia's SGC catalog from its new address, since the old one started to refuse everyone, and no longer takes an empty answer from EMSC as a failure. This one also needs the restart of `canarito.py run`.
+- Text that scrolls in the app stays below the clock.
+
+## 0.1 (2026-10-27)
+
+The first version of the iPhone app on the App Store. It needs a server of your own.
+
+### Added
+
+- Link the iPhone to your server by scanning the QR of `canarito.py pair`. `canarito.py serve` is what the app talks to.
+- The alert opens on screen with its own sound. Home says if you are covered, if alerts may not arrive or if the server cannot be reached.
+- The app sends its position, rounded to about 1 km, so a receptor can follow you when you travel.
+- Notifications and location are optional. With notifications off, alerts still show while the app is open.
+- `canarito.py drill` sends a marked drill (SIMULACRO) to the phones of one receptor, by the same path as a real alert.
+- Receptors look after each other: people near each other share one, and one that cannot get alerts has the nearest one send them.
+- A quiet message every morning on the admin link, and a notice of how long a receptor was off.
+- `canarito.py drain`, to stop a receptor and leave nobody uncovered, and `canarito.py remove`, to delete one.
+- A recipe to run it on an AWS server.
+
+### Fixed
+
+- A receptor that does not register with Google in 90 minutes restarts its emulator.
+- Restarting one receptor no longer takes the others down with it.
+
+## v0.1.0 (2026-10-07)
+
+The first public version, and [the release](https://github.com/sebospc/canarito/releases/tag/v0.1.0) that holds the
+receptor app. Install that APK only in the emulator, never on your own phone.
+
+### Added
+
+- A receptor: an Android emulator on your computer that reports your place, gets Google's earthquake alerts and sends them to any device through ntfy.
+- Receptors that follow a person's phone, with OwnTracks or any app that can send a position.
+- An admin link that hears when a receptor stops working and when it is back. The family hears it after an hour without coverage.
+- A check every 10 minutes against the public quake catalogs, which reports quakes that gave no alert.
+- `canarito.py run` downloads the receptor app and installs it only if its SHA-256 matches.

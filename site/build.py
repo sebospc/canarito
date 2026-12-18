@@ -22,7 +22,7 @@ PAGES = {
         "og": "/og.png", "locale": "es_CO",
         "h1": "Unos segundos pueden cambiarlo todo.",
         "claim": "Los avisos de sismo de Android, en cualquier dispositivo.",
-        "lead": "En tu iPhone, instala la app, acepta y funciona. Para cualquier otro aparato, Canarito también corre en tu computador. Gratis y de código abierto.",
+        "lead": "La app ya tiene su propio servidor: instálala en tu iPhone, acepta y funciona. Para cualquier otro aparato, Canarito también corre en tu computador. Gratis y de código abierto.",
         "button": "Ver en GitHub", "store": "Instalar en el iPhone",
         "caveat": 'No es oficial y puede fallar. <a href="#fallas">Lee qué puede fallar</a>.',
         "phone_alt": "iPhone bloqueado con la notificación de la app de Canarito: Alerta de sismo",
@@ -76,6 +76,18 @@ PAGES = {
         "start_2": '<strong>Pruébalo.</strong> En Ajustes, «Enviar aviso de prueba» te deja oír cómo suena. «Salir de este servidor» borra tu iPhone del servidor. La <a href="/privacy/">página de privacidad</a> dice qué se guarda y quién responde por ello.',
         "own_h": "Tu propio servidor",
         "own_p": "Es opcional. Sirve para avisar a algo que no sea un iPhone, o si prefieres no depender del servidor de Canarito. Necesitas macOS o Linux, Python 3.9 y las herramientas de línea de comandos de Android.",
+        "costs_h": "Cuánto cuesta",
+        "costs_p": "La app de Canarito ya tiene su propio servidor, y es gratis. Esto es lo que necesitas si prefieres montar el tuyo. La nube es el servidor de AWS que usamos en octubre de 2026.",
+        "costs_ways": ("Servidor de Canarito", "Tu computador", "Un servidor en la nube"),
+        "costs": (
+            ("Dinero al mes", "Gratis", "Tu electricidad, que no hemos medido. ntfy tiene un servicio gratis y a Apple no le pagas nada.", "Unos US$30. El nuestro costó cerca de US$1 al día, con disco e IP pública."),
+            ("Memoria RAM", "Nada tuyo", "Unos 3,4 GB por receptor, medidos.", "16 GB"),
+            ("Cuánto cabe", "Hoy, 5.000 teléfonos", "Con 8 GB, solo la casa. Con 16 GB, la casa y dos personas fuera al tiempo.", "La casa y dos personas fuera al tiempo."),
+            ("Procesador", "Nada tuyo", "No lo hemos medido.", "2 vCPU. Quedaron cortas unos diez minutos al arrancar tres receptores a la vez."),
+            ("Disco", "Nada tuyo", "Unos GB para descargar Android. El total no lo hemos medido.", "Incluido en el precio."),
+            ("Primer arranque", "Unos minutos", "Unos 2 minutos, y de 15 a 60 más hasta que arranca el servicio de sismos de Google.", "Tres receptores listos en menos de 20 minutos."),
+            ("Quién lo mantiene", "Canarito", "Tú. El computador tiene que quedarse encendido.", "Tú. AWS puede apagar un servidor de este tipo, y mientras tanto no hay cobertura."),
+        ),
         "comments": ("# donde esté el tuyo", "# tu lugar, desde cualquier mapa", "# déjalo corriendo"),
         "after": "La primera vez, el servicio de sismos de Google tarda de 15 a 60 minutos en arrancar dentro del emulador. Espera la línea <code>AEA registered</code>. Para vincular tu iPhone, en la app toca «Usar mi propio servidor» y escanea el QR de <code>canarito.py pair</code>. Las instrucciones completas están en GitHub.",
         "footer_left": "Canarito · código abierto, licencia MIT",
@@ -88,7 +100,7 @@ PAGES = {
         "og": "/og-en.png", "locale": "en_US",
         "h1": "A few seconds can change everything.",
         "claim": "Android's earthquake warnings, on any device.",
-        "lead": "On your iPhone, install the app, accept, and it works. For any other device, Canarito also runs on your computer. Free and open source.",
+        "lead": "The app now has its own server: install it on your iPhone, accept, and it works. For any other device, Canarito also runs on your computer. Free and open source.",
         "button": "See it on GitHub", "store": "Install on your iPhone",
         "caveat": 'Not official, and it can fail. <a href="#risks">Read what can go wrong</a>.',
         "phone_alt": "Locked iPhone with a notification from the Canarito app: Earthquake alert",
@@ -142,6 +154,18 @@ PAGES = {
         "start_2": '<strong>Test it.</strong> In Settings, "Send a test alert" lets you hear it. "Leave this server" deletes your iPhone from the server. The <a href="/en/privacy/">privacy page</a> says what is kept and who answers for it.',
         "own_h": "Your own server",
         "own_p": "It is optional. Use it to alert something that is not an iPhone, or if you would rather not depend on the Canarito server. You need macOS or Linux, Python 3.9 and the Android command line tools.",
+        "costs_h": "What it costs",
+        "costs_p": "The Canarito app now has its own server, and it is free. This is what you need if you would rather run your own. The cloud one is the AWS server we used in October 2026.",
+        "costs_ways": ("Canarito server", "Your computer", "A cloud server"),
+        "costs": (
+            ("Money per month", "Free", "Your electricity, which we have not measured. ntfy has a free service, and you pay Apple nothing.", "About US$30. Ours cost about US$1 a day, with disk and public IP."),
+            ("RAM", "None of yours", "About 3.4 GB per receptor, measured.", "16 GB"),
+            ("What fits", "5,000 phones today", "With 8 GB, home only. With 16 GB, home and two people away at the same time.", "Home and two people away at the same time."),
+            ("Processor", "None of yours", "We have not measured it.", "2 vCPU. They fell short for about ten minutes while three receptors started at once."),
+            ("Disk", "None of yours", "A few GB to download Android. We have not measured the total.", "Included in the price."),
+            ("First start", "A few minutes", "About 2 minutes, and 15 to 60 more until Google's earthquake service starts.", "Three receptors ready within 20 minutes."),
+            ("Who keeps it running", "Canarito", "You. The computer has to stay on.", "You. AWS can stop a server of this kind, and there is no coverage until it is back."),
+        ),
         "comments": ("# where yours is", "# your place, from any map", "# leave it running"),
         "after": "The first time, Google's earthquake service takes 15 to 60 minutes to start inside the emulator. Wait for the line <code>AEA registered</code>. To link your iPhone, tap \"Use my own server\" in the app and scan the QR from <code>canarito.py pair</code>. Full instructions are on GitHub.",
         "footer_left": "Canarito · open source, MIT license",
@@ -151,6 +175,17 @@ PAGES = {
 
 BIRD = "M8 64 C27 72 33 40 57 33 C70 29 79 34 84 41 L95 44 L84 49 C80 65 63 75 40 73"
 BULB = "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"
+
+
+def costs_table(ways, rows):
+    """On a phone the CSS stacks the cells, so each one carries its column's name, and the roles keep it a table."""
+    head = "".join(f'<th role="columnheader" scope="col">{escape(way)}</th>' for way in ways)
+    body = "".join(
+        f'<tr role="row"><th role="rowheader" scope="row">{escape(name)}</th>'
+        + "".join(f'<td role="cell" data-way="{escape(way)}">{escape(cell)}</td>' for way, cell in zip(ways, cells))
+        + "</tr>" for name, *cells in rows)
+    return (f'<table class="costs" role="table"><thead role="rowgroup"><tr role="row"><td role="cell"></td>{head}</tr></thead>'
+            f'<tbody role="rowgroup">{body}</tbody></table>')
 
 
 def page(lang, t):
@@ -248,6 +283,9 @@ def page(lang, t):
 <section>
   <h2>{escape(t["own_h"])}</h2>
   <p>{escape(t["own_p"])}</p>
+  <h3>{escape(t["costs_h"])}</h3>
+  <p class="after">{escape(t["costs_p"])}</p>
+  {costs_table(t["costs_ways"], t["costs"])}
 <pre><code>git clone {REPO}.git && cd canarito
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools   <span class="c">{escape(sdk)}</span>
 python3 canarito.py setup --name home --lat 4.711 --lon -74.072   <span class="c">{escape(setup)}</span>

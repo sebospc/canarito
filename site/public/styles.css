@@ -66,6 +66,13 @@ section h2+p{font-size:20px;color:var(--sub);margin-top:16px;max-width:680px}
 .risk{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:var(--surf);padding:18px 22px}
 .risk b{font-family:var(--display);font-size:19px}
 .risk p{color:var(--sub);font-size:17px}
+/* Costs: a table on a wide screen, one card per row on a phone. */
+.costs{width:100%;margin-top:32px;border-collapse:separate;border-spacing:0;background:var(--surf);border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:17px;table-layout:fixed}
+.costs th,.costs td{padding:16px 22px;text-align:left;vertical-align:top}
+.costs th{font-family:var(--display);font-size:19px;line-height:1.2}
+.costs td{color:var(--sub)}
+.costs tbody td:nth-child(2),.costs thead th:nth-child(2){color:var(--accent);font-weight:700}
+.costs tbody th,.costs tbody td{border-top:1px solid var(--line)}
 section h3{font-size:26px;font-weight:800;margin-top:48px}
 
 pre{background:var(--code);color:#E4ECEC;border-radius:16px;padding:22px 24px;overflow-x:auto;font-size:15px;line-height:1.7;margin:32px 0 0}
@@ -84,6 +91,13 @@ footer{border-top:1px solid var(--line);padding:28px 0 48px;font-size:15px;color
   section h2{font-size:32px}
   .notes{grid-template-columns:minmax(0,1fr)}
   .risk{grid-template-columns:minmax(0,1fr);gap:6px}
+  .costs,.costs tbody,.costs tr,.costs tbody th,.costs tbody td{display:block}
+  .costs thead{display:none}
+  .costs tbody tr{padding:16px 20px;border-top:1px solid var(--line)}
+  .costs tbody tr:first-child{border-top:0}
+  .costs tbody th,.costs tbody td{border:0;padding:0}
+  .costs tbody td{margin-top:10px}
+  .costs tbody td::before{content:attr(data-way);display:block;color:var(--text);font-size:14px;font-weight:600}
   /* The diagrams stay readable: they scroll sideways instead of shrinking to nothing. */
   .figure{width:780px;max-width:none}
 }
