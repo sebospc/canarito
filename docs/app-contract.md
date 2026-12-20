@@ -144,7 +144,7 @@ The server sends an alert to the relay when its receptor posts one to the recept
 {
   "aps": {
     "alert": {"title": "Alerta de sismo", "body": "Sismo M5.4 cerca de tu zona. Protégete ahora."},
-    "sound": "default",
+    "sound": "canarito-alert.caf",
     "interruption-level": "time-sensitive"
   },
   "canarito": {
@@ -171,11 +171,10 @@ The server sends an alert to the relay when its receptor posts one to the recept
   a warning older than 3 minutes is useless and is not delivered late.
 - `interruption-level` is `time-sensitive` now. When Apple grants Critical Alerts the server sets
   `"critical": true` in the push request (section 5) and the relay sends `critical` with sound
-  `{"critical": 1, "name": "default", "volume": 1.0}`. The app needs no change for the payload.
+  `{"critical": 1, "name": "canarito-alert.caf", "volume": 1.0}`. The app needs no change for the payload.
 
-- Sound: real alerts and drills use `canarito-alert.caf` (the app ships it; with `critical` the
-  sound is `{"critical": 1, "name": "canarito-alert.caf", "volume": 1.0}`). Test pushes
-  (`canarito.test: true`) keep `"default"`.
+- Sound: real alerts, drills and test pushes (`canarito.test: true`) all use `canarito-alert.caf`, which
+  the app ships. A test is there to hear how an alert sounds, and its text says it is a test.
 - `canarito.drill: true`: a drill sent by `canarito.py drill --name X`, to the phones of that
   receptor only (never demo phones). Title starts with `SIMULACRO` or `DRILL`, and so does the
   body. The app shows the full alert screen and plays the sound, and must mark it as a drill on

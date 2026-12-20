@@ -35,19 +35,18 @@ function jwtCache() {
   };
 }
 
-// The sound the iOS app ships. A test push keeps the system sound: it must not sound like a quake.
+// The sound the iOS app ships. A test push has it too: it is there to hear how an alert sounds, and its text says it is a test.
 const ALERT_SOUND = "canarito-alert.caf";
 
 function alertPayload(alert, critical) {
-  const sound = alert.test === true ? "default" : ALERT_SOUND;
   // content-available also hands the alert to the open app when notifications are off (guideline 4.5.4):
   // iOS drops the banner then, but still wakes the app, which shows the alert screen itself.
   const text = alert.loc_key
     ? { "title-loc-key": alert.title_loc_key, "loc-key": alert.loc_key, "loc-args": alert.loc_args || [] }
     : { title: alert.title, body: alert.body };
-  const aps = { alert: text, sound, "interruption-level": "time-sensitive", "content-available": 1 };
+  const aps = { alert: text, sound: ALERT_SOUND, "interruption-level": "time-sensitive", "content-available": 1 };
   if (critical) {
-    aps.sound = { critical: 1, name: sound, volume: 1.0 };
+    aps.sound = { critical: 1, name: ALERT_SOUND, volume: 1.0 };
     aps["interruption-level"] = "critical";
   }
   const canarito = { v: 1, id: alert.id, receptor: alert.receptor, sent_at: alert.sent_at };

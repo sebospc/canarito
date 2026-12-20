@@ -107,7 +107,7 @@ test("a test alert reaches the phone, marked as a test, and a second one in a ro
   const { device_key: key } = await pairPhone(await newHandle());
   assert.deepEqual(await call("POST", "/v1/test", { key }), [204, ""]);
   assert.deepEqual(pushes[0].aps.alert, { title: "Canarito", body: "Canarito test. If you see this, alerts reach your iPhone." });
-  assert.equal(pushes[0].aps.sound, "default");
+  assert.equal(pushes[0].aps.sound, "canarito-alert.caf");
   assert.deepEqual([pushes[0].canarito.test, pushes[0].canarito.receptor, pushes[0].canarito.lang], [true, "review", "en"]);
   assert.match(pushes[0].canarito.id, /^test-[0-9a-f]{8}$/);
   assert.deepEqual(await call("POST", "/v1/test", { key }), [429, { error: "slow_down" }]);

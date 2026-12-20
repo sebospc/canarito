@@ -165,7 +165,7 @@ test("critical alerts only when the server asks", async () => {
   world.close();
 });
 
-test("real alerts and drills use the Canarito sound, tests keep the default one, the payload says which", async () => {
+test("real alerts, drills and tests all use the Canarito sound, the payload says which", async () => {
   const world = await setup();
   const server = await world.register();
   const handle = await world.handleFor(server.server_id);
@@ -173,8 +173,8 @@ test("real alerts and drills use the Canarito sound, tests keep the default one,
     await world.signedPush(server, { handles: [handle], alert: { ...ALERT, ...extra }, critical });
   }
   const sounds = world.received.map(({ body }) => body.aps.sound);
-  assert.deepStrictEqual(sounds, ["canarito-alert.caf", "canarito-alert.caf", "default",
-    { critical: 1, name: "canarito-alert.caf", volume: 1.0 }, { critical: 1, name: "default", volume: 1.0 }]);
+  assert.deepStrictEqual(sounds, ["canarito-alert.caf", "canarito-alert.caf", "canarito-alert.caf",
+    { critical: 1, name: "canarito-alert.caf", volume: 1.0 }, { critical: 1, name: "canarito-alert.caf", volume: 1.0 }]);
   const flags = world.received.map(({ body }) => [body.canarito.test, body.canarito.drill]);
   assert.deepStrictEqual(flags, [[undefined, undefined], [undefined, true], [true, undefined], [undefined, undefined], [true, undefined]]);
   world.close();
