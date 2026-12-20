@@ -42,7 +42,7 @@ Canarito is not an official system. Alerts can arrive late, not arrive, or arriv
 The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
 
 ## What's New [4000]
-Canarito now works as soon as you install it. The app uses the Canarito server: accept its policy and you are done, with no QR code. If you have a server of your own, it keeps working as before, and you can switch between the two in Settings.
+Connecting to the Canarito server fails less, and when it does fail the app tells you why, next to the button. It asks for your location again if your iPhone has no answer saved, and gives it more time to find where you are, for example indoors. Right after you connect, the app says that the server is starting to listen to your area, instead of showing a warning.
 
 ## Support URL
 https://canarito.app/en/support/

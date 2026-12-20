@@ -177,6 +177,9 @@ private struct Look {
         case .notSetUp, .checking:
             let detail: LocalizedStringKey = if receptor == nil { "Hablando con el servidor de Canarito." } else { "Hablando con tu servidor." }
             self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Comprobando", detail: detail)
+        case .starting:
+            self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Empezando a escuchar tu zona",
+                      detail: "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola.")
         case .covered:
             let detail: LocalizedStringKey = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
             self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)

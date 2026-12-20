@@ -44,7 +44,7 @@ Canarito no es un sistema oficial. Los avisos pueden llegar tarde, no llegar, o 
 El servidor de Canarito necesita tu ubicación y recibe un número limitado de teléfonos. Si está lleno, la app te lo dice.
 
 ## What's New [4000]
-Canarito ahora funciona apenas la instalas. La app usa el servidor de Canarito: aceptas su política y listo, sin QR. Si tienes un servidor propio, sigue funcionando igual, y puedes cambiar de uno a otro en Ajustes.
+Conectarte al servidor de Canarito falla menos, y cuando falla la app te dice por qué, junto al botón. Vuelve a pedirte la ubicación si tu iPhone no tiene una respuesta guardada, y le da más tiempo para encontrar dónde estás, por ejemplo bajo techo. Recién conectado, la app te dice que el servidor está empezando a escuchar tu zona, en vez de mostrarte una advertencia.
 
 ## Support URL
 https://canarito.app/support/

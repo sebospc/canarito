@@ -52,7 +52,7 @@ Defined once in `Brand.swift`. Raw hex appears nowhere else.
 
 ## Layout
 
-Single column, 24 to 32 pt side margins, inside the safe area. Buttons pinned to the bottom, last in VoiceOver order. At accessibility text sizes the button scrolls with the content and rows turn into stacks (`AnyLayout`). Pictograms and icons scale with `@ScaledMetric`.
+Single column, 24 to 32 pt side margins, inside the safe area. Buttons pinned to the bottom, last in VoiceOver order. At accessibility text sizes the button scrolls with the content and rows turn into stacks (`AnyLayout`). The reason a button failed goes right above that button, never at the end of the text. Pictograms and icons scale with `@ScaledMetric`.
 
 ## Elevation & Depth
 

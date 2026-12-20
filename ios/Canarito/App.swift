@@ -37,12 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             task.expirationHandler = { work.cancel() }
         }
         AppModel.scheduleBackgroundRefresh()
-        MainActor.assumeIsolated {
-            model.launched()
-            #if DEBUG
-            if Samples.fakeToken { model.tokenArrived(Data(repeating: 0xAB, count: 32)) }
-            #endif
-        }
+        MainActor.assumeIsolated { model.launched() }
         return true
     }
 

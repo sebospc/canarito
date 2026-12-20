@@ -12,6 +12,10 @@ struct PairView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        ScrollViewReader { scroll in form(scroll) }.foregroundStyle(Brand.text)
+    }
+
+    private func form(_ scroll: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Vincula tu servidor").displayTitle(size: 30, relativeTo: .title).accessibilityAddTraits(.isHeader).padding(.top, 32)
@@ -44,12 +48,11 @@ struct PairView: View {
                         .buttonStyle(.canaritoOutlined(Brand.accent))
                         .accessibilityIdentifier("useLink")
                 }
-                if let problem { problemText(problem) }
+                if let problem { ReasonText(reason: message(problem), identifier: "pairProblem", scroll: scroll) }
             }
             .padding(.horizontal, 24).padding(.bottom, 24)
         }
         .clearOfStatusBar()
-        .foregroundStyle(Brand.text)
     }
 
     private func confirmation(_ invite: PairingInvite) -> some View {
@@ -75,12 +78,6 @@ struct PairView: View {
                 .buttonStyle(.canaritoOutlined())
                 .disabled(isPairing)
         }
-    }
-
-    private func problemText(_ problem: PairingProblem) -> some View {
-        Text(message(problem)).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.coral)
-            .accessibilityIdentifier("pairProblem")
-            .onAppear { AccessibilityNotification.Announcement(String(localized: message(problem))).post() }
     }
 
     private func message(_ problem: PairingProblem) -> LocalizedStringResource {

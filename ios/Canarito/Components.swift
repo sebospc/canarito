@@ -68,21 +68,26 @@ extension EnvironmentValues {
 /// Content that scrolls, with the buttons pinned below it. At accessibility text sizes the text is taller
 /// than the screen and a pinned button would cut a line of it, so the buttons scroll with the text there.
 /// Pinned buttons stay last in VoiceOver's reading order.
+/// `reason` is why the last tap on those buttons failed. It goes right above them: at the end of the text it is off
+/// screen, and the person only sees the button come back (cn-31v.48).
 struct ScreenWithFooter<Content: View, Footer: View>: View {
+    var reason: LocalizedStringResource?
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    content
-                    VStack(spacing: 10) { footer }.padding(.top, 16)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                        VStack(spacing: 10) { reasonText(scroll); footer }.padding(.top, 16)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .clearOfStatusBar()
             }
-            .clearOfStatusBar()
         } else {
             VStack(spacing: 0) {
                 ScrollView {
@@ -90,9 +95,46 @@ struct ScreenWithFooter<Content: View, Footer: View>: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .clearOfStatusBar()
-                VStack(spacing: 10) { footer }.fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                VStack(spacing: 10) { reasonText(nil); footer }.fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             }
         }
+    }
+
+    @ViewBuilder private func reasonText(_ scroll: ScrollViewProxy?) -> some View {
+        if let reason { ReasonText(reason: reason, identifier: "joinProblem", scroll: scroll) }
+    }
+}
+
+/// Why something failed. Brings itself on screen and is read out by VoiceOver when it appears and when it changes.
+struct ReasonText: View {
+    let reason: LocalizedStringResource
+    let identifier: String
+    /// nil where it is pinned and needs no scrolling.
+    let scroll: ScrollViewProxy?
+
+    var body: some View {
+        let words = String(localized: reason)
+        Text(reason).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.coral)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(identifier)
+            .id(identifier)
+            .task(id: words) {
+                scroll?.scrollTo(identifier, anchor: .top)
+                AccessibilityNotification.Announcement(words).post()
+            }
+    }
+}
+
+/// The app's own page in the Settings app.
+struct OpenSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Abrir Ajustes") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            .buttonStyle(.canaritoOutlined(Brand.accent))
+            .accessibilityIdentifier("openSettings")
     }
 }
 

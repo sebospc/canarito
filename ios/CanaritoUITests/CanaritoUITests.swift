@@ -61,11 +61,53 @@ final class PairingFlowUITests: XCTestCase {
         attachConsentProof(launchApp(sharedServerArguments, language: "en"), language: "en")
     }
 
-    /// cn-31v.9: joining needs a position. With location refused, «Aceptar» says why and stays on the consent screen.
-    /// Run after a clean install, alone.
+    /// cn-31v.9, cn-31v.48: joining needs a position. With location refused, «Aceptar» says why next to the button, on
+    /// screen with no scrolling, with a way to Settings. Run after a clean install, alone.
     func testJoiningWithoutLocationSaysWhy() {
-        attachJoinProblem(consentOnFirstRun(allowingLocation: false), language: "es")
-        attachJoinProblem(launchApp(sharedServerArguments, language: "en"), language: "en")
+        tapAcceptAndReadTheReason(consentOnFirstRun(allowingLocation: false), "necesita tu ubicación", picture: "s2-14-consent-location-refused-es")
+        for (language, words) in [("es", "necesita tu ubicación"), ("en", "needs your location")] {
+            for (size, category) in [("normal", "UICTContentSizeCategoryL"), ("largest", "UICTContentSizeCategoryAccessibilityXXXL")] {
+                let app = launchApp(sharedServerArguments + ["-UIPreferredContentSizeCategoryName", category], language: language)
+                tapAcceptAndReadTheReason(app, words, picture: "s2-14-consent-location-refused-\(size)-\(language)")
+                XCTAssertTrue(app.buttons["openSettings"].exists, "\(size) \(language): no way to Settings")
+            }
+        }
+    }
+
+    /// cn-31v.48: iOS has no answer about location, as after "Allow once" or on a restored phone: the intro was seen
+    /// and nothing was asked. «Aceptar» asks, then joins. Run after a clean install, alone.
+    func testJoiningAsksForLocationWhenIOSHasNoAnswer() {
+        let app = launchApp(sharedServerArguments + ["-fakePosition", "YES", "-intro-done", "1"], language: "es")
+        XCTAssertTrue(app.buttons["acceptConsent"].waitForExistence(timeout: 20), "no consent screen")
+        app.buttons["acceptConsent"].tap()
+        XCTAssertEqual(answerSystemPrompt(), .location, "«Aceptar» did not ask for location")
+        // Next is the intro or home: a Simulator can keep an old answer about notifications.
+        XCTAssertTrue(app.buttons["acceptConsent"].waitForNonExistence(timeout: 20), "did not join after the yes")
+    }
+
+    /// cn-31v.48: location is on and no reading comes. The reason is not the one of a refused location, and a second
+    /// tap is a new try. Run after a clean install, alone.
+    func testJoiningWithNoReadingSaysSo() {
+        let app = consentOnFirstRun(allowingLocation: true, extraArguments: ["-noPosition", "YES"])
+        tapAcceptAndReadTheReason(app, "Acércate a una ventana", picture: "s2-19-consent-no-reading-es")
+        XCTAssertFalse(app.buttons["openSettings"].exists, "sends to Settings with location already on")
+        app.buttons["acceptConsent"].tap()
+        XCTAssertTrue(app.staticTexts["joinProblem"].waitForNonExistence(timeout: 5), "the second tap did not start a new try")
+    }
+
+    /// cn-31v.48: Apple refuses the push registration. The consent screen says so, and a phone that joined before
+    /// hears it from home, because the app registers again at every launch. Run after a clean install, alone.
+    func testAFailedPushRegistrationIsSaid() {
+        let failing = ["-failingToken", "YES"]
+        tapAcceptAndReadTheReason(consentOnFirstRun(allowingLocation: true, extraArguments: failing), "Apple no dejó registrar",
+                                  picture: "s2-20-consent-push-refused-es")
+        let joining = launchApp(sharedServerArguments + ["-fakePosition", "YES"], language: "es")
+        XCTAssertTrue(joining.buttons["acceptConsent"].waitForExistence(timeout: 20), "no consent screen")
+        joining.buttons["acceptConsent"].tap()
+        XCTAssertTrue(joining.staticTexts["Avisos activos"].waitForExistence(timeout: 20), "not covered after joining")
+        let app = launchApp(sharedServerArguments + failing, language: "es")
+        let notRegistered = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "aún no está registrado")).firstMatch
+        XCTAssertTrue(notRegistered.waitForExistence(timeout: 20), "the launch did not register for push")
     }
 
     /// cn-31v.9: from an own server, Settings opens the consent screen with «Cancelar», which keeps that server.
@@ -85,6 +127,33 @@ final class PairingFlowUITests: XCTestCase {
         }
     }
 
+    /// cn-31v.48: the server needs about a minute to listen to a new area. Home says so, with no warning, and turns by
+    /// itself long before the one-minute refresh. Run after a clean install, alone.
+    func testHomeSaysTheServerIsStartingAndTurnsByItself() {
+        let app = consentOnFirstRun(allowingLocation: true, extraArguments: ["-listensAfter", "12"])
+        app.buttons["acceptConsent"].tap()
+        let starting = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Empezando a escuchar tu zona")).firstMatch
+        XCTAssertTrue(starting.waitForExistence(timeout: 10), "does not say that the server is starting")
+        XCTAssertFalse(app.staticTexts["Avisos activos"].exists, "covered before the server said so")
+        XCTAssertTrue(app.staticTexts["Avisos activos"].waitForExistence(timeout: 30), "home did not turn by itself")
+    }
+
+    /// cn-31v.48: leaving the app cancels the status read. Back in it, home must not say that the server cannot be
+    /// reached. The slow read keeps on screen what was there before the new answer. Run after a clean install, alone.
+    func testLeavingTheAppIsNotAServerFailure() {
+        let app = consentOnFirstRun(allowingLocation: true, extraArguments: ["-listensAfter", "120", "-statusDelay", "5"])
+        app.buttons["acceptConsent"].tap()
+        func home(says words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        XCTAssertTrue(home(says: "Empezando a escuchar tu zona").waitForExistence(timeout: 20), "does not say that the server is starting")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "still in front")
+        app.activate()
+        XCTAssertFalse(home(says: "No llegamos al servidor").waitForExistence(timeout: 3), "leaving the app reads as a server failure")
+        XCTAssertTrue(home(says: "Empezando a escuchar tu zona").exists, "home lost its state")
+    }
+
     private let sharedServerArguments = ["-fakeGateway", "YES", "-fakeToken", "YES", "-sharedServer", "YES"]
 
     private func joinSharedServerOnFirstRun() -> XCUIApplication {
@@ -98,8 +167,8 @@ final class PairingFlowUITests: XCTestCase {
     }
 
     /// Clean install to the consent screen. Notifications are allowed; a refused location leaves the phone with no position.
-    private func consentOnFirstRun(allowingLocation: Bool) -> XCUIApplication {
-        let app = launchApp(sharedServerArguments + (allowingLocation ? ["-fakePosition", "YES"] : []), language: "es")
+    private func consentOnFirstRun(allowingLocation: Bool, extraArguments: [String] = []) -> XCUIApplication {
+        let app = launchApp(sharedServerArguments + (allowingLocation ? ["-fakePosition", "YES"] : []) + extraArguments, language: "es")
         if app.buttons["continue"].waitForExistence(timeout: 20) { app.buttons["continue"].tap() }
         let accept = app.buttons["acceptConsent"]
         for _ in 0..<12 where !accept.waitForExistence(timeout: 3) {
@@ -123,15 +192,13 @@ final class PairingFlowUITests: XCTestCase {
         attach(app, "s2-13-settings-consent-proof-\(language)")
     }
 
-    private func attachJoinProblem(_ app: XCUIApplication, language: String) {
+    private func tapAcceptAndReadTheReason(_ app: XCUIApplication, _ words: String, picture: String) {
         let accept = app.buttons["acceptConsent"]
-        XCTAssertTrue(accept.waitForExistence(timeout: 20), "\(language): no consent screen")
+        XCTAssertTrue(accept.waitForExistence(timeout: 20), "\(picture): no consent screen")
+        // At accessibility text sizes the button comes after the whole text.
+        for _ in 0..<25 where !accept.isHittable { app.swipeUp() }
         accept.tap()
-        XCTAssertTrue(app.staticTexts["joinProblem"].waitForExistence(timeout: 30), "\(language): no reason shown")
-        // The reason is the last line of a text longer than the screen.
-        scrollToEnd(app)
-        XCTAssertTrue(app.staticTexts["joinProblem"].isHittable, "\(language): the reason is not on screen")
-        attach(app, "s2-14-consent-no-position-\(language)")
+        assertReasonOnScreen(app, "joinProblem", words, picture: picture)
     }
 
     private func firstRunAndPair(refusing refused: Set<Permission> = []) throws -> XCUIApplication {
@@ -197,10 +264,34 @@ final class SharedServerScreensUITests: XCTestCase {
     func testConsent() { capture("03-consent", ["-state", "consent"], wait: "useOwnServer", isLong: true) }
     func testConsentChanged() { capture("04-consent-changed", ["-state", "consent-changed"], wait: "leaveShared", isLong: true) }
     func testFull() { capture("05-full", ["-state", "full"], wait: "retryJoin") }
+    /// cn-31v.48: the same fault on the two other screens that say why something failed.
+    func testFullSaysWhyTheRetryFailed() {
+        let app = launchApp(["-state", "full", "-fakeGateway", "YES", "-failingToken", "YES"], language: "es")
+        XCTAssertTrue(app.buttons["retryJoin"].waitForExistence(timeout: 20), "full screen not shown")
+        app.buttons["retryJoin"].tap()
+        // Asked only if this Simulator has no answer yet. Either reason will do: what is tested is that it shows.
+        answerSystemPrompt()
+        assertReasonOnScreen(app, "joinProblem", "", picture: "s2-21-full-reason-es")
+    }
+
+    func testPairSaysWhyALinkIsWrong() {
+        for (size, category) in [("normal", "UICTContentSizeCategoryL"), ("accessibility", "UICTContentSizeCategoryAccessibilityM")] {
+            let app = launchApp(["-sharedServer", "YES", "-state", "pair", "-UIPreferredContentSizeCategoryName", category], language: "es")
+            let field = app.textFields["pairLink"]
+            XCTAssertTrue(field.waitForExistence(timeout: 20), "\(size): pair screen not shown")
+            answerSystemPrompt()
+            field.tap()
+            field.typeText("hola")
+            app.buttons["useLink"].tap()
+            assertReasonOnScreen(app, "pairProblem", "no es de Canarito", picture: "s2-22-pair-reason-\(size)-es")
+        }
+    }
+
     func testPair() { capture("06-pair-optional", ["-sharedServer", "YES", "-state", "pair"], wait: "useSharedServer", isLong: true, asksForCamera: true) }
     func testHomeCovered() { capture("07-home-covered", ["-state", "shared"], wait: "serverCard") }
     func testHomeNotListening() { capture("08-home-not-listening", ["-state", "shared-not-listening"], wait: "action") }
     func testHomeChecking() { capture("15-home-checking", ["-state", "shared-checking"], wait: "serverCard") }
+    func testHomeStarting() { capture("23-home-starting", ["-state", "shared-starting"], wait: "serverCard") }
     func testHomeUnreachable() { capture("16-home-unreachable", ["-state", "shared-unreachable"], wait: "action") }
     func testHomeReceptorDown() { capture("17-home-receptor-down", ["-state", "shared-receptor-down"], wait: "action") }
     func testHomeRelayDown() { capture("18-home-relay-down", ["-state", "shared-relay-down"], wait: "action") }
@@ -349,6 +440,16 @@ private extension XCTestCase {
         func isOnScreen() -> Bool { element.exists && element.isHittable && app.frame.contains(element.frame) }
         for _ in 0..<10 where !isOnScreen() { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(isOnScreen(), "could not scroll to \(element)")
+    }
+
+    /// No scrolling here on purpose: the person does not know there is something to look for.
+    func assertReasonOnScreen(_ app: XCUIApplication, _ identifier: String, _ words: String, picture: String) {
+        let reason = app.staticTexts[identifier]
+        XCTAssertTrue(reason.waitForExistence(timeout: 75), "\(picture): no reason shown")
+        attach(app, picture)
+        XCTAssertTrue(reason.isHittable, "\(picture): the reason is not on screen")
+        XCTAssertGreaterThanOrEqual(reason.frame.minY, app.frame.minY, "\(picture): the reason starts above the screen")
+        if !words.isEmpty { XCTAssertTrue(reason.label.contains(words), "\(picture): says \(reason.label)") }
     }
 
     func scrollToEnd(_ app: XCUIApplication) {

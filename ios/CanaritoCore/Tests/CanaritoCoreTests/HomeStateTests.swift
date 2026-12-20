@@ -12,9 +12,9 @@ final class HomeStateTests: XCTestCase {
 
     private func inputs(pairing: Pairing?? = nil, notifications: NotificationAccess = .granted, timeSensitiveOn: Bool = true,
                         location: LocationAccess = .always, registration: Registration = .registered,
-                        status: StatusOutcome? = nil, alert: EarthquakeAlert? = nil) -> HomeInputs {
+                        status: StatusOutcome? = nil, joinedAgo: TimeInterval? = nil, alert: EarthquakeAlert? = nil) -> HomeInputs {
         HomeInputs(pairing: pairing ?? self.pairing, notifications: notifications, timeSensitiveOn: timeSensitiveOn, location: location,
-                   registration: registration, status: status ?? .ok(self.status(), at: now), alert: alert, now: now)
+                   registration: registration, status: status ?? .ok(self.status(), at: now), joinedAt: joinedAgo.map { now - $0 }, alert: alert, now: now)
     }
 
     private func alert(sentAgo: TimeInterval) -> EarthquakeAlert {
@@ -85,6 +85,29 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: true, channelOK: true))), .covered)
         XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: false, channelOK: true))), .notCovered)
         XCTAssertEqual(HomeState.derive(inputs(status: shared(listening: true, channelOK: false))), .notCovered)
+    }
+
+    /// cn-31v.48: the listener needs about a minute to reach a new area. For a fixed time that is not a problem yet.
+    func testRightAfterJoiningTheServerIsStartingAndNeverCovered() {
+        func state(joinedAgo: TimeInterval?, covered: Bool = false, receptorUp: Bool = true, relayOK: Bool = true, listening: Bool? = false,
+                   channelOK: Bool? = true, notifications: NotificationAccess = .granted) -> HomeState {
+            let status = ServerStatus(receptor: "canarito", covered: covered, receptorUp: receptorUp, relayOK: relayOK, following: true,
+                                      listening: listening, channelOK: channelOK)
+            return HomeState.derive(inputs(notifications: notifications, status: .ok(status, at: now), joinedAgo: joinedAgo))
+        }
+        XCTAssertEqual(state(joinedAgo: 0), .starting)
+        XCTAssertEqual(state(joinedAgo: HomeState.startingTime - 1), .starting)
+        XCTAssertEqual(state(joinedAgo: 5, notifications: .denied), .starting)
+        XCTAssertEqual(state(joinedAgo: 5, covered: true), .starting, "not listening is never covered")
+        XCTAssertEqual(state(joinedAgo: 5, covered: true, listening: true), .covered, "as soon as the server says so")
+
+        XCTAssertEqual(state(joinedAgo: HomeState.startingTime), .notCovered, "the time ran out")
+        XCTAssertEqual(state(joinedAgo: nil), .notCovered, "joined with an older version")
+        XCTAssertEqual(state(joinedAgo: -60), .notCovered, "the phone's clock went back")
+        XCTAssertEqual(state(joinedAgo: 5, channelOK: false), .notCovered, "the channel is in doubt")
+        XCTAssertEqual(state(joinedAgo: 5, receptorUp: false), .error(.receptorDown))
+        XCTAssertEqual(state(joinedAgo: 5, relayOK: false), .error(.relayDown))
+        XCTAssertEqual(state(joinedAgo: 5, listening: nil, channelOK: nil), .notCovered, "an own server does not start like this")
     }
 
     func testLocationNoticeOnlyForAFollowingReceptor() {

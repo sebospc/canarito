@@ -7,7 +7,17 @@ Two numbers look alike here. **0.1 and 0.2 are versions of the iPhone app**, as 
 has no version of its own: `git pull` gives you the latest, and its changes are listed under the app version
 they came with.
 
-## 0.2 (in App Review)
+## 0.2.1 (not released yet)
+
+### Fixed
+
+- When joining the Canarito server fails, the app says why right above the button. Before, the reason was at the end of the text, off screen, and "Connecting…" only went back to "Accept".
+- "Accept" asks for your location if the iPhone has no answer saved, for example after "Allow Once" or on a phone restored from a backup. Before, it waited 15 seconds and failed.
+- A location reading that fails is asked for again, for up to 45 seconds, and a recent one that the iPhone already has also works. A refused location and a location that was not found are now two different messages, and the first has a button to Settings.
+- Right after joining, home says that the Canarito server is starting to listen to your area, which takes about a minute, and turns to "Alerts on" by itself. Before, it showed a warning and sent an urgent notification. If the server is not listening after 3 minutes, the warning comes as before.
+- The app registers for notifications again at every launch, so a new identifier from Apple reaches your server. If that registration fails while you join, the app tries up to three times.
+
+## 0.2
 
 ### Added
 

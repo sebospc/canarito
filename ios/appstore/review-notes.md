@@ -1,6 +1,6 @@
 # App Review notes (paste into App Store Connect, App Review Information)
 
-For version 0.2, build 8, the first with the Canarito server. Paste what is between the two lines into Notes (4000
+For version 0.2.1, build 9. Paste what is between the two lines into Notes (4000
 characters at most; `python3 ios/appstore/check.py` counts them). Before pasting: the server answers at its final
 address, https://api.canarito.app, and the policy at https://canarito.app/privacy is live with no placeholder left.
 
@@ -13,8 +13,7 @@ by QR code.
 ## How to review
 1. Open the app and tap Continue. Allow notifications and location.
 2. The next screen says what the Canarito server keeps, who runs it and how to delete it. Tap Accept.
-   Home shows the server's state. For the first few minutes it can read "Alerts may not arrive" while the
-   server starts listening to your area.
+   Home reads "Starting to listen to your area" for about a minute and then turns to "Alerts on" by itself.
 3. Open Settings (gear icon) and tap "Send a test alert". In a few seconds the test alert screen opens in
    the app and sounds. The Canarito server allows one test every 10 minutes.
 4. "Leave this server", in Settings, deletes the phone from the server.

@@ -12,6 +12,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     /// Background use only holds while a session is alive. Recreated on every launch.
     private var session: CLServiceSession?
+    /// A reading was asked for and iOS has not answered yet.
+    private(set) var isReading = false
     private static let askedAlwaysKey = "asked-location-always"
     /// A bit over the 1 km the server keeps: leaving it means the rounded position probably changed.
     private static let regionRadius: CLLocationDistance = 1500
@@ -31,6 +33,19 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         case .authorizedAlways: .always
         @unknown default: .denied
         }
+    }
+
+    var isAllowed: Bool { access == .always || access == .whileUsing }
+
+    /// The last reading iOS has, if it is recent.
+    var recentFix: Fix? {
+        guard isAllowed, let last = manager.location, last.horizontalAccuracy >= 0 else { return nil }
+        let fix = Self.fix(last)
+        return PositionPolicy.isRecent(fix, at: Date()) ? fix : nil
+    }
+
+    private static func fix(_ location: CLLocation) -> Fix {
+        Fix(lat: location.coordinate.latitude, lon: location.coordinate.longitude, timestamp: location.timestamp)
     }
 
     func start() {
@@ -66,7 +81,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// On app open, one fresh reading instead of trusting an old one.
     func requestFreshFix() {
-        if access == .always || access == .whileUsing { manager.requestLocation() }
+        guard isAllowed else { return }
+        isReading = true
+        manager.requestLocation()
     }
 
     private func watch(around location: CLLocation) {
@@ -78,8 +95,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let newest = locations.last else { return }
         MainActor.assumeIsolated {
+            isReading = false
             watch(around: newest)
-            onFix(Fix(lat: newest.coordinate.latitude, lon: newest.coordinate.longitude, timestamp: newest.timestamp))
+            onFix(Self.fix(newest))
         }
     }
 
@@ -88,7 +106,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // A failed reading changes nothing: the server keeps the last position it has.
+        // A failed reading changes nothing once joined: the server keeps the last position it has. While joining,
+        // AppModel sees that nothing is being read and asks again.
+        MainActor.assumeIsolated { isReading = false }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

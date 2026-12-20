@@ -30,5 +30,11 @@ public enum PositionPolicy {
         position != lastSent
     }
 
+    /// An hour: good enough to join with. A fresh reading replaces it at the next refresh if the phone moved since.
+    static let recentAge: TimeInterval = 60 * 60
+
+    /// Whether a reading iOS already had can stand in for a fresh one that does not come, as it happens indoors.
+    public static func isRecent(_ fix: Fix, at now: Date) -> Bool { now.timeIntervalSince(fix.timestamp) <= recentAge }
+
     private static func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
 }

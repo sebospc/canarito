@@ -156,6 +156,8 @@ EN = {
     "Usar el servidor de Canarito": "Use the Canarito server",
     "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio.":
         "The Canarito server needs your location, rounded to 1 km, to know where to warn you. Turn it on in Settings or use a server of your own.",
+    "Tu ubicación está activada, pero tu iPhone no la encontró a tiempo. Acércate a una ventana y vuelve a intentarlo.":
+        "Your location is on, but your iPhone could not find it in time. Move near a window and try again.",
     "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde.":
         "Many iPhones joined from your network in the last hour. Try again later.",
     "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo.":
@@ -164,7 +166,6 @@ EN = {
     "El servidor de Canarito está lleno": "The Canarito server is full",
     "Ahora no tiene espacio para otro iPhone, así que no te llegarán avisos por él. Puedes usar un servidor propio o volver a intentarlo más tarde.":
         "It has no room for another iPhone right now, so no alerts will reach you through it. You can use a server of your own or try again later.",
-    "No pudimos unirte. Vuelve a intentarlo más tarde.": "We could not add you. Try again later.",
     "Servidor de Canarito": "Canarito server",
     "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
         "To the Canarito server: your position rounded to 1 km, at the start and when you move, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
@@ -182,6 +183,9 @@ EN = {
         "The Canarito server covers you. While Canarito is open, you will see and hear alerts here.",
     "El servidor de Canarito aún no escucha tu zona, o su canal de avisos tiene un problema. Vuelve a mirar en unos minutos.":
         "The Canarito server is not listening to your area yet, or its alert channel has a problem. Check again in a few minutes.",
+    "Empezando a escuchar tu zona": "Starting to listen to your area",
+    "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola.":
+        "The Canarito server takes about a minute. Until then no alerts will reach you. This screen changes by itself.",
     "Hablando con el servidor de Canarito.": "Talking to the Canarito server.",
     "No llegamos al servidor de Canarito": "We cannot reach the Canarito server",
     "Revisa tu conexión. Si funciona, el problema es del servidor: vuelve a intentarlo en unos minutos. Mientras tanto no sabemos si te llegarán avisos.":

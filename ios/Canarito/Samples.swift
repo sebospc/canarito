@@ -7,11 +7,15 @@ enum Samples {
     #if DEBUG
     private static let name = UserDefaults.standard.string(forKey: "state")
     static var fakeGateway: Bool { UserDefaults.standard.bool(forKey: "fakeGateway") }
+    /// Apple answers every push registration with a made-up token, or with a failure, which wins.
     static var fakeToken: Bool { UserDefaults.standard.bool(forKey: "fakeToken") }
+    static var failingToken: Bool { UserDefaults.standard.bool(forKey: "failingToken") }
     /// A sample screen or a fake gateway: the real server must not show up in it, or a UI test would join it.
     static var isUsed: Bool { name != nil || fakeGateway }
     /// A rounded position before any fix, so `/v1/register` can run on a Simulator with no location set.
     static var fakePosition: Bool { UserDefaults.standard.bool(forKey: "fakePosition") }
+    /// Location is on and no reading ever comes, whatever place the Simulator has set.
+    static var noPosition: Bool { UserDefaults.standard.bool(forKey: "noPosition") }
     /// `-sharedServer YES`, or any shared-server sample: the Canarito server at addresses that do not exist, so
     /// no sample or UI test can reach the real one. With `-fakeGateway YES` the whole join runs in process.
     static var sharedServer: SharedServer? {
@@ -41,6 +45,7 @@ enum Samples {
         case "not-covered", "shared-not-listening": .notCovered
         case "shared": .covered
         case "checking", "shared-checking": .checking
+        case "shared-starting": .starting
         case "alert", "after": .alert(sampleAlert)
         case "alert-late":
             .alert(EarthquakeAlert(id: "late", title: "Alerta de sismo", body: "Sismo M4.8 cerca de tu zona.", magnitude: 4.8,
@@ -89,9 +94,8 @@ enum Samples {
     }
     #else
     static let fakeGateway = false
-    static let fakeToken = false
     static let isUsed = false
-    static let fakePosition = false
+    static let noPosition = false
     static let sharedServer: SharedServer? = nil
     static let isShared = false
     static let state: HomeState? = nil

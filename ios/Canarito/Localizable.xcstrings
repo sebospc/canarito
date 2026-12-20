@@ -1021,6 +1021,23 @@
         }
       }
     },
+    "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Canarito server takes about a minute. Until then no alerts will reach you. This screen changes by itself."
+          }
+        }
+      }
+    },
     "El servidor de Canarito ya no te conoce": {
       "extractionState": "manual",
       "localizations": {
@@ -1102,6 +1119,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "The earthquake happened %lld s ago"
+          }
+        }
+      }
+    },
+    "Empezando a escuchar tu zona": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empezando a escuchar tu zona"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting to listen to your area"
           }
         }
       }
@@ -1663,23 +1697,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "We could not tell the server"
-          }
-        }
-      }
-    },
-    "No pudimos unirte. Vuelve a intentarlo más tarde.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No pudimos unirte. Vuelve a intentarlo más tarde."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We could not add you. Try again later."
           }
         }
       }
@@ -2564,6 +2581,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your server no longer knows you"
+          }
+        }
+      }
+    },
+    "Tu ubicación está activada, pero tu iPhone no la encontró a tiempo. Acércate a una ventana y vuelve a intentarlo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu ubicación está activada, pero tu iPhone no la encontró a tiempo. Acércate a una ventana y vuelve a intentarlo."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your location is on, but your iPhone could not find it in time. Move near a window and try again."
           }
         }
       }

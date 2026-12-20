@@ -17,6 +17,12 @@ final class PositionPolicyTests: XCTestCase {
         XCTAssertFalse(json.contains("74.0745"))
     }
 
+    func testAReadingIsRecentForAnHour() {
+        let taken = fix(4.71, -74.07)
+        XCTAssertTrue(PositionPolicy.isRecent(taken, at: taken.timestamp + 60 * 60))
+        XCTAssertFalse(PositionPolicy.isRecent(taken, at: taken.timestamp + 60 * 60 + 1))
+    }
+
     func testSendsFirstThenOnlyWhenTheRoundedPositionChanges() {
         let home = PositionPolicy.rounded(fix(4.711, -74.072))
         XCTAssertTrue(PositionPolicy.shouldSend(home, lastSent: nil))

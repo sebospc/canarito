@@ -193,7 +193,8 @@ listener) and `"channel_ok"` (no login of its listener has been down more than 5
 one is up, the last canary login did not find every running crisis it knows silent at once (it needs two or
 more for that; one silent crisis is taken as ended and only the admin is told), and no catalog quake of the last 6 hours that
 should have reached a phone is missing). `covered` there is `receptor_up`, `listening` and `channel_ok` together, and `following` is
-always true. Either one false: the app says "alerts may not arrive", as for `receptor_up`.
+always true. Either one false: the app says "alerts may not arrive", as for `receptor_up`. One exception: in the 3 minutes
+after a join, `listening` false with `channel_ok` true reads as "starting to listen to your area", with no notification.
 
 `covered`: this phone's receptor, or another one sending for it, can get alerts right now.
 `receptor_up`: the receptor process answered in the last 2 minutes. `relay_ok`: the last push to

@@ -27,6 +27,8 @@ public enum HomeState: Equatable, Sendable {
     case notSetUp
     /// Paired, first answer not in yet.
     case checking
+    /// Just joined the shared server, whose listener is not on this phone's area yet. No alert arrives meanwhile.
+    case starting
     case covered
     case notCovered
     case alert(EarthquakeAlert)
@@ -60,17 +62,20 @@ public struct HomeInputs: Sendable {
     public var location: LocationAccess
     public var registration: Registration
     public var status: StatusOutcome
+    /// When the phone joined the shared server.
+    public var joinedAt: Date?
     public var alert: EarthquakeAlert?
     public var now: Date
 
     public init(pairing: Pairing?, notifications: NotificationAccess, timeSensitiveOn: Bool = true, location: LocationAccess,
-                registration: Registration, status: StatusOutcome, alert: EarthquakeAlert? = nil, now: Date) {
+                registration: Registration, status: StatusOutcome, joinedAt: Date? = nil, alert: EarthquakeAlert? = nil, now: Date) {
         self.pairing = pairing
         self.notifications = notifications
         self.timeSensitiveOn = timeSensitiveOn
         self.location = location
         self.registration = registration
         self.status = status
+        self.joinedAt = joinedAt
         self.alert = alert
         self.now = now
     }
@@ -79,6 +84,15 @@ public struct HomeInputs: Sendable {
 extension HomeState {
     /// How old an answer can be before it counts as no answer. The app asks every minute while open.
     public static let statusFreshness: TimeInterval = 10 * 60
+
+    /// How long after a join a server that is not listening to the phone's area is still starting. Its listener gathers
+    /// new areas for 60 s and then logs in: 59 s in all on 2026-12-20. Past this it is a problem and says so.
+    public static let startingTime: TimeInterval = 3 * 60
+
+    private static func isStarting(_ status: ServerStatus, _ inputs: HomeInputs) -> Bool {
+        guard let joinedAt = inputs.joinedAt, status.listening == false, status.channelOK == true else { return false }
+        return (0..<startingTime).contains(inputs.now.timeIntervalSince(joinedAt))
+    }
 
     /// The only place that decides the screen. Anything unknown or broken ends in `.error`, never in
     /// a green state: a silent failure is worse than a loud one.
@@ -96,6 +110,7 @@ extension HomeState {
             if inputs.now.timeIntervalSince(at) > statusFreshness { return .error(.serverUnreachable) }
             if !status.relayOK { return .error(.relayDown) }
             if !status.receptorUp { return .error(.receptorDown) }
+            if isStarting(status, inputs) { return .starting }
             // A shared server's listener not on this cell, or its channel in doubt: alerts may not arrive (4a).
             if !status.covered || status.listening == false || status.channelOK == false { return .notCovered }
             // Guideline 4.5.4: notifications are optional. With them off the app still shows the server's state;

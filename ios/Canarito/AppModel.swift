@@ -24,7 +24,9 @@ enum PairingProblem: Equatable {
 enum JoinProblem: Equatable {
     case noPushToken
     case pushRegistrationFailed(String)
-    /// `/v1/register` needs a position, and none came: location is off or the phone cannot find itself.
+    /// `/v1/register` needs a position, and the person or the phone's settings do not let the app read one.
+    case locationRefused
+    /// Location is on, but no reading came in time.
     case noPosition
     /// 429: more than 10 new phones in an hour from this network.
     case tooMany
@@ -44,7 +46,7 @@ final class AppModel {
     private enum Key {
         static let pairing = "pairing", deviceKey = "device-key", registeredToken = "registered-token"
         static let lastPosition = "last-sent-position", introDone = "intro-done", notifiedProblem = "notified-problem"
-        static let leftShared = "left-shared-server"
+        static let leftShared = "left-shared-server", joinedAt = "joined-shared-at"
     }
 
     private let service: any CanaritoService
@@ -81,6 +83,8 @@ final class AppModel {
     /// Bumped when the consent log changes, so the screens that read it redraw.
     private(set) var consentVersion = 0
 
+    /// Kept across launches: closing the app in the first minute must not turn a normal start into a warning.
+    private var joinedAt: Date?
     private var registeredToken: String?
     private var lastSentPosition: RoundedPosition?
     private var pendingPosition: RoundedPosition?
@@ -99,6 +103,7 @@ final class AppModel {
         leftShared = store.string(forKey: Key.leftShared) != nil
         pairing = store.data(forKey: Key.pairing).flatMap { try? JSONDecoder().decode(Pairing.self, from: $0) }
         registeredToken = store.string(forKey: Key.registeredToken)
+        joinedAt = store.data(forKey: Key.joinedAt).flatMap { try? JSONDecoder().decode(Date.self, from: $0) }
         hasSeenIntro = store.string(forKey: Key.introDone) != nil
         lastSentPosition = store.data(forKey: Key.lastPosition).flatMap { try? JSONDecoder().decode(RoundedPosition.self, from: $0) }
         location.onFix = { [unowned self] fix in gotFix(fix) }
@@ -109,7 +114,7 @@ final class AppModel {
 
     var state: HomeState {
         HomeState.derive(HomeInputs(pairing: pairing, notifications: notifications, timeSensitiveOn: timeSensitiveOn, location: locationAccess,
-                                    registration: registration, status: status, alert: alert, now: now))
+                                    registration: registration, status: status, joinedAt: joinedAt, alert: alert, now: now))
     }
 
     /// A token that has not arrived yet is not a mismatch; one that failed to arrive is.
@@ -144,7 +149,6 @@ final class AppModel {
         #endif
         location.start()
         refreshPermissions()
-        if notifications == .granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     func becameActive() {
@@ -152,7 +156,13 @@ final class AppModel {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(60))
+                let nextRefresh = Date() + 60
+                // Just joined: only the server's answer is read, often, so home turns by itself when it is covered.
+                while self?.state == .starting, Date() < nextRefresh, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    await self?.refreshStatus()
+                }
+                try? await Task.sleep(for: .seconds(max(nextRefresh.timeIntervalSinceNow, 0)))
             }
         }
     }
@@ -163,6 +173,9 @@ final class AppModel {
         now = Date()
         refreshPermissions()
         location.requestFreshFix()
+        // Every launch, with notifications off too (alerts still reach the open app): Apple can change the token, and a
+        // server left with the old one sends alerts to nobody. Asked again each minute until one comes.
+        if hasSeenIntro, apnsToken == nil { askForPushToken() }
         await syncToken()
         await sendPendingPosition()
         await refreshStatus()
@@ -190,7 +203,7 @@ final class AppModel {
     func askPermissions() async {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: Self.notificationOptions)
         refreshPermissions()
-        UIApplication.shared.registerForRemoteNotifications()
+        askForPushToken()
         location.requestWhenInUse()
         // iOS shows the "Always" offer by itself once "While using" is granted.
         for _ in 0..<120 where location.access == .notDetermined { try? await Task.sleep(for: .milliseconds(500)) }
@@ -212,6 +225,15 @@ final class AppModel {
 
     // MARK: push token
 
+    /// The answer comes to `tokenArrived` or `tokenFailed`, or never.
+    private func askForPushToken() {
+        #if DEBUG
+        if Samples.failingToken { return tokenFailed(URLError(.notConnectedToInternet)) }
+        if Samples.fakeToken { return tokenArrived(Data(repeating: 0xAB, count: 32)) }
+        #endif
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
     func tokenArrived(_ data: Data) {
         apnsToken = data.map { String(format: "%02x", $0) }.joined()
         apnsFailed = false
@@ -220,8 +242,6 @@ final class AppModel {
     }
 
     func tokenFailed(_ error: any Error) {
-        // The Simulator has no APNs: a UI test with a fake token must not be overruled by that failure.
-        guard !Samples.fakeToken else { return }
         apnsFailed = true
         apnsError = error.localizedDescription
         log.error("APNs registration failed: \(error.localizedDescription, privacy: .public)")
@@ -254,7 +274,7 @@ final class AppModel {
 
     func pair(_ invite: PairingInvite) async -> PairingProblem? {
         guard let token = await waitForToken() else {
-            return apnsFailed ? .pushRegistrationFailed(apnsError ?? "") : .noPushToken
+            return apnsError.map(PairingProblem.pushRegistrationFailed) ?? .noPushToken
         }
         do throws(ServerFailure) {
             let handle = try await service.handle(relay: invite.relay, serverID: invite.serverID, apnsToken: token, environment: pushEnvironment)
@@ -300,13 +320,12 @@ final class AppModel {
     }
 
     /// Pairing can start before the first-run permissions did (or on a slow network), so it asks for the
-    /// token itself instead of waiting for a registration nobody started.
+    /// token itself instead of waiting for a registration nobody started. iOS may refuse once or never answer, so it
+    /// asks up to three times, 10 s each. After a nil, `apnsError` is Apple's last refusal, or nil if none came.
     private func waitForToken() async -> String? {
-        if apnsToken == nil {
-            apnsFailed = false
-            UIApplication.shared.registerForRemoteNotifications()
-        }
-        return await Polling.wait(attempts: 120, interval: .milliseconds(250), giveUp: { apnsFailed }) { apnsToken }
+        if apnsToken == nil { apnsError = nil }
+        return await Polling.request(tries: 3, pause: .seconds(1), attempts: 40, interval: .milliseconds(250),
+                                     start: { apnsFailed = false; askForPushToken() }, failed: { apnsFailed }, value: { apnsToken })
     }
 
     private func save(_ paired: Pairing, deviceKey: String, token: String, sentPosition: RoundedPosition?) {
@@ -368,18 +387,20 @@ final class AppModel {
     }
 
     private func join(_ shared: SharedServer) async -> JoinProblem? {
-        guard let token = await waitForToken() else {
-            return apnsFailed ? .pushRegistrationFailed(apnsError ?? "") : .noPushToken
-        }
+        guard await locationAllowed() else { return .locationRefused }
+        // Before the token, so the two waits overlap.
         location.requestFreshFix()
-        guard let position = await Polling.wait(attempts: 60, interval: .milliseconds(250), giveUp: { locationAccess == .denied },
-                                                value: { latestPosition })
-        else { return .noPosition }
+        guard let token = await waitForToken() else {
+            return apnsError.map(JoinProblem.pushRegistrationFailed) ?? .noPushToken
+        }
+        guard let position = await waitForPosition() else { return location.isAllowed ? .noPosition : .locationRefused }
         do throws(ServerFailure) {
             let handle = try await service.handle(relay: shared.relay, serverID: shared.serverID, apnsToken: token, environment: pushEnvironment)
             let credentials = try await service.register(server: shared.server, handle: handle, position: position)
             let joined = shared.pairing(credentials)
             await leaveOldServer(for: joined)
+            joinedAt = Date()
+            store.set(data: try? JSONEncoder().encode(joinedAt), forKey: Key.joinedAt)
             // The server keeps the position sent with /v1/register: it counts as sent.
             save(joined, deviceKey: credentials.deviceKey, token: token, sentPosition: position)
         } catch .full {
@@ -397,7 +418,24 @@ final class AppModel {
         cancelChoice()
         location.start()
         await refreshStatus()
+        // The loop may be in the middle of its minute: start it over, unless the app is not in front.
+        if pollTask?.isCancelled == false { becameActive() }
         return nil
+    }
+
+    /// iOS forgets an "Allow once" when the app closes, and a restored phone never had an answer: the question is asked
+    /// here again. The person gets two minutes to answer, apart from the wait for a reading.
+    private func locationAllowed() async -> Bool {
+        location.requestWhenInUse()
+        _ = await Polling.wait(attempts: 240, interval: .milliseconds(500)) { location.access == .notDetermined ? nil : true }
+        return location.isAllowed
+    }
+
+    /// 45 s, because a phone that starts cold indoors needs more than one reading.
+    private func waitForPosition() async -> RoundedPosition? {
+        await Polling.wait(attempts: 90, interval: .milliseconds(500), giveUp: { !location.isAllowed },
+                           retry: { if !location.isReading { location.requestFreshFix() } },
+                           value: { Samples.noPosition ? nil : latestPosition ?? location.recentFix.map(PositionPolicy.rounded) })
     }
 
     /// «Aceptar» on a newer policy while already on the shared server: nothing to send, only the yes to keep.
@@ -486,6 +524,8 @@ final class AppModel {
         } catch .unauthorized {
             status = .notPaired
         } catch {
+            // Leaving the app cancels the read: that says nothing about the server.
+            if Task.isCancelled { return }
             status = .failed
         }
         await applySilenceWarning()

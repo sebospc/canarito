@@ -77,6 +77,8 @@ final class ServerClientTests: XCTestCase {
             (429, #"{"error":"slow_down"}"#, .tooMany),
             (503, "", .retryLater),
             (400, "not json", .rejected(code: "http_400")),
+            // Cloudflare refusing the call before the relay sees it: said as a refusal, not as "could not reach".
+            (403, "error code: 1010", .rejected(code: "http_403")),
         ]
         for (status, body, expected) in cases {
             let client = client { _ in (status, body) }

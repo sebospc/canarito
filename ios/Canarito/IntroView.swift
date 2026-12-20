@@ -80,7 +80,7 @@ struct ConsentView: View {
 
     var body: some View {
         if let shared = model.sharedServer {
-            ScreenWithFooter {
+            ScreenWithFooter(reason: problem?.message) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(policyChanged ? "Cambió la política del servidor de Canarito" : "Antes de usar el servidor de Canarito")
                         .displayTitle(size: 30, relativeTo: .title).accessibilityAddTraits(.isHeader).padding(.top, 32)
@@ -97,10 +97,10 @@ struct ConsentView: View {
                         Text("Leer la política completa").font(.subheadline).frame(minHeight: 44)
                     }
                     .foregroundStyle(Brand.accent)
-                    if let problem { problemText(problem) }
                 }
                 .font(.body)
             } footer: {
+                if problem == .locationRefused { OpenSettingsButton() }
                 Button {
                     if policyChanged { model.acceptNewPolicy(); return }
                     isJoining = true
@@ -131,20 +131,20 @@ struct ConsentView: View {
             }
             .padding(.horizontal, 24).padding(.bottom, 12)
             .foregroundStyle(Brand.text)
+            // Back from Settings with location on: the reason is no longer true. A no just given in the prompt
+            // changes the access too, and must keep it.
+            .onChange(of: model.locationAccess) { if problem == .locationRefused, model.locationAccess != .denied { problem = nil } }
         }
     }
+}
 
-    private func problemText(_ problem: JoinProblem) -> some View {
-        Text(message(problem)).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.coral)
-            .accessibilityIdentifier("joinProblem")
-            .onAppear { AccessibilityNotification.Announcement(String(localized: message(problem))).post() }
-    }
-
-    private func message(_ problem: JoinProblem) -> LocalizedStringResource {
-        switch problem {
+private extension JoinProblem {
+    var message: LocalizedStringResource {
+        switch self {
         case .noPushToken: "Este iPhone no pudo registrarse para recibir avisos. Revisa tu conexión y vuelve a intentarlo."
         case .pushRegistrationFailed(let reason): "Apple no dejó registrar este iPhone para recibir avisos (\(reason)). Revisa tu conexión y vuelve a intentarlo."
-        case .noPosition: "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio."
+        case .locationRefused: "El servidor de Canarito necesita tu ubicación, redondeada a 1 km, para saber dónde avisarte. Actívala en Ajustes o usa un servidor propio."
+        case .noPosition: "Tu ubicación está activada, pero tu iPhone no la encontró a tiempo. Acércate a una ventana y vuelve a intentarlo."
         case .tooMany: "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde."
         case .unreachable: "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo."
         case .other(let code): "El servidor de Canarito rechazó la solicitud (\(code))."
@@ -159,22 +159,19 @@ struct SharedFullView: View {
     @State private var problem: JoinProblem?
 
     var body: some View {
-        ScreenWithFooter {
+        ScreenWithFooter(reason: problem?.message) {
             VStack(alignment: .leading, spacing: 16) {
                 Image(systemName: "person.3.fill").font(.largeTitle).foregroundStyle(Brand.coral).padding(.top, 32)
                     .accessibilityHidden(true)
                 Text("El servidor de Canarito está lleno").displayTitle(size: 30, relativeTo: .title).accessibilityAddTraits(.isHeader)
                 Text("Ahora no tiene espacio para otro iPhone, así que no te llegarán avisos por él. Puedes usar un servidor propio o volver a intentarlo más tarde.")
                     .font(.body)
-                if let problem {
-                    Text(problem == .unreachable ? "No llegamos al servidor de Canarito. Revisa tu conexión y vuelve a intentarlo."
-                                                 : "No pudimos unirte. Vuelve a intentarlo más tarde.")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.coral)
-                }
             }
         } footer: {
+            if problem == .locationRefused { OpenSettingsButton() }
             Button {
                 isRetrying = true
+                problem = nil
                 Task {
                     problem = await model.retryJoin()
                     isRetrying = false
@@ -194,5 +191,6 @@ struct SharedFullView: View {
         }
         .padding(.horizontal, 24).padding(.bottom, 12)
         .foregroundStyle(Brand.text)
+        .onChange(of: model.locationAccess) { if problem == .locationRefused, model.locationAccess != .denied { problem = nil } }
     }
 }
