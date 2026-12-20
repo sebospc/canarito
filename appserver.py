@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -30,6 +31,19 @@ DEMO_TEST_EVERY_S = 10
 # A demo secret is reusable, so its devices are capped: the oldest go first.
 MAX_DEMO_DEVICES = 50
 MAX_BODY = 2048
+
+# How reliable the last 7 days were (docs/app-contract.md section 4d). These numbers are our choice, not a standard.
+RELIABILITY_WINDOW_S = 7 * 86400
+DOWN_GRACE_S = 5 * 60  # a shorter problem is not an outage
+NEW_FOR_S = 86400
+MIN_PERCENT_UP = 99
+FLAPPING_WINDOW_S = 86400
+FLAPPING_FROM = 3  # this many outages in the window: intermittent
+STEADY_AT = 1  # and it stays so until the window holds this many or fewer
+MAINTENANCE_S = 15 * 60  # a planned reboot longer than this counts as an outage
+MAX_OUTAGES_SHOWN = 50
+# The last-alive time is written this often: every second look, as both servers look once a minute (720 writes a day).
+ALIVE_EVERY_S = 90
 # Cloudflare, in front of relay.canarito.app, refuses Python's default one (403, error code 1010).
 USER_AGENT = "canarito"
 MAGNITUDE = re.compile(r"\bM(\d+(?:\.\d+)?)")
@@ -37,6 +51,142 @@ MAGNITUDE = re.compile(r"\bM(\d+(?:\.\d+)?)")
 
 def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+class ReliabilityFiles:
+    """Where a server on this computer keeps its record and its last proof. aws_store.Reliability is the table's.
+    Two files, because the threads that prove the channel are not the one that keeps the record."""
+
+    def __init__(self, record_path, proof_path):
+        self.record_path, self.proof_path = record_path, proof_path
+
+    @staticmethod
+    def _read(path):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None  # unknown: the record starts again as new, never as stable
+
+    @staticmethod
+    def _write(path, value):
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(value, separators=(",", ":")))
+        temporary.replace(path)
+
+    def read(self):
+        return self._read(self.record_path)
+
+    def write(self, record):
+        self._write(self.record_path, record)
+
+    def read_proof(self):
+        return self._read(self.proof_path)
+
+    def write_proof(self, proof):
+        self._write(self.proof_path, proof)
+
+
+def open_outage(record, now):
+    """[start, kind] of what is wrong at `now`, or None. A record nobody kept alive means the server was off."""
+    opened = record["open"]
+    planned_or_none = opened is None or opened[1] == "maintenance"
+    if planned_or_none and now - record["alive"] >= DOWN_GRACE_S:
+        return [opened[0] if opened else record["alive"], "off"]
+    return opened
+
+
+def is_counted(start, end, kind):
+    return kind != "maintenance" or end - start > MAINTENANCE_S
+
+
+def outages_at(record, now):
+    """[(start, end or None, kind)] that touch the window, oldest first, with the one still going on."""
+    outages = [tuple(outage) for outage in record["outages"] if outage[1] > now - RELIABILITY_WINDOW_S]
+    opened = open_outage(record, now)
+    if opened and now - opened[0] >= DOWN_GRACE_S:
+        outages.append((opened[0], None, opened[1]))
+    return outages
+
+
+def is_flapping(record, now):
+    recent = sum(is_counted(start, end or now, kind) for start, end, kind in outages_at(record, now)
+                 if end is None or end > now - FLAPPING_WINDOW_S)
+    return recent >= FLAPPING_FROM or record["flapping"] and recent > STEADY_AT
+
+
+def observe(record, now, problem):
+    """The record after one look at the server. `problem`: (kind, since when) of what keeps alerts from leaving, or
+    None. A problem keeps its first kind until nothing is wrong, except maintenance: any other cause replaces it.
+    The record starts the first time nothing is wrong: an emulator's first hour of setup is not an outage."""
+    now = int(now)
+    if record is None and problem:
+        return None
+    record = record or {"since": now, "alive": now, "open": None, "outages": [], "flapping": False}
+    opened = open_outage(record, now)
+    outages = [outage for outage in record["outages"] if outage[1] > now - RELIABILITY_WINDOW_S]
+    if problem:
+        kind, since = problem
+        if opened is None:
+            # The last look found nothing wrong, so no problem is older than that by more than the grace.
+            last_end = outages[-1][1] if outages else 0
+            opened = [int(max(min(since, now), record["alive"] - DOWN_GRACE_S, record["since"], last_end)), kind]
+        elif opened[1] == "maintenance":
+            opened = [opened[0], kind]
+    elif opened:
+        if now - opened[0] >= DOWN_GRACE_S:
+            outages.append([opened[0], now, opened[1]])
+        opened = None
+    seen = {**record, "alive": now, "open": opened, "outages": outages}
+    return {**seen, "flapping": is_flapping(seen, now)}
+
+
+def keep_record(store, now, problem):
+    """One look, written down only when something changed or the last-alive time got old."""
+    before = store.read()
+    after = observe(before, now, problem)
+    if after is None:
+        return
+    if (before is None or {**before, "alive": after["alive"]} != after
+            or abs(after["alive"] - before["alive"]) >= ALIVE_EVERY_S):
+        store.write(after)
+
+
+def keep_proof(store, at, by):
+    """Something really came through Google's channel at `at`."""
+    before = store.read_proof()
+    if before is None or at > before["at"]:
+        store.write_proof({"at": int(at), "by": by})
+
+
+def last_7_days(store, now):
+    """The field of the same name in GET /v1/status, or None while there is no record or it cannot be read: this field
+    must never cost a phone the rest of the answer. The look that keeps the record tells the failure, or starts an empty one again."""
+    try:
+        return week_of(store, now)
+    except Exception:  # noqa: BLE001 - whatever is wrong with the record, the status goes out
+        return None
+
+
+def week_of(store, now):
+    record, now = store.read(), int(now)
+    if record is None:
+        return None
+    window_start = max(record["since"], now - RELIABILITY_WINDOW_S)
+    outages = outages_at(record, now)
+    down_s = sum((end or now) - max(start, window_start) for start, end, kind in outages
+                 if is_counted(start, end or now, kind))
+    percent_up = 100 * (1 - down_s / max(now - window_start, 1))
+    if now - record["since"] < NEW_FOR_S:
+        label = "new"
+    elif percent_up < MIN_PERCENT_UP:
+        label = "unstable"
+    else:
+        label = "intermittent" if is_flapping(record, now) else "stable"
+    return {"label": label, "since": record["since"], "percent_up": math.floor(percent_up * 100) / 100,
+            "outage_count": len(outages),
+            "outages": [{"start": start, "end": end, "kind": kind, "counted": is_counted(start, end or now, kind)}
+                        for start, end, kind in reversed(outages[-MAX_OUTAGES_SHOWN:])],
+            "proven": store.read_proof()}
 
 
 class Devices:

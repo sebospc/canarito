@@ -908,6 +908,342 @@ class AppTest(unittest.TestCase):
         self.assertEqual(json.loads(seen["body"]), {"handles": ["h"], "wake": True})  # no alert, no text
 
 
+class ReliabilityTest(unittest.TestCase):
+    """The rules of docs/app-contract.md section 4d, with the clock faked: one look a minute, as both servers do."""
+    MINUTE, HOUR, DAY = 60, 3600, 86400
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = appserver.ReliabilityFiles(Path(folder.name) / "r.json", Path(folder.name) / "p.json")
+        self.start = self.now = 1_796_759_526
+
+    def look(self, seconds, kind=None):
+        """Looks once a minute for that long, with that problem since the first look."""
+        since = self.now
+        for _ in range(0, seconds, self.MINUTE):
+            appserver.keep_record(self.store, self.now, (kind, since) if kind else None)
+            self.now += self.MINUTE
+
+    def week(self):
+        return appserver.last_7_days(self.store, self.now)
+
+    def shown(self):
+        return [((outage["end"] or self.now) - outage["start"], outage["kind"], outage["counted"]) for outage in self.week()["outages"]]
+
+    def test_no_record_says_nothing_and_a_damaged_one_starts_again_as_new(self):
+        self.assertIsNone(self.week())
+        self.look(3 * self.DAY)
+        self.assertEqual(self.week()["label"], "stable")
+        self.store.record_path.write_text("{half a rec")
+        self.assertIsNone(self.week())
+        self.look(self.HOUR)
+        self.assertEqual(self.week()["label"], "new")
+
+    def test_the_record_starts_when_the_server_first_works(self):
+        self.look(self.HOUR, "receptor")
+        self.assertIsNone(self.week())
+        self.look(self.DAY + self.HOUR)
+        self.assertEqual((self.week()["since"], self.week()["label"], self.week()["percent_up"]),
+                         (self.start + self.HOUR, "stable", 100))
+
+    def test_less_than_a_day_of_record_is_new_whatever_happened(self):
+        self.look(self.HOUR)
+        for _ in range(4):
+            self.look(6 * self.MINUTE, "off")
+            self.look(self.HOUR)
+        self.assertEqual((self.week()["label"], self.week()["outage_count"]), ("new", 4))
+        self.assertLess(self.week()["percent_up"], 99)
+        self.now = self.start + self.DAY - 1
+        self.assertEqual(self.week()["label"], "new")
+
+    def test_an_outage_counts_from_5_minutes_on(self):
+        self.look(2 * self.DAY)
+        self.look(4 * self.MINUTE, "channel")
+        self.look(self.HOUR)
+        self.assertEqual((self.week()["percent_up"], self.shown()), (100, []))
+        self.look(5 * self.MINUTE, "channel")
+        self.assertEqual(self.shown(), [(300, "channel", True)], "still going on")
+        self.assertIsNone(self.week()["outages"][0]["end"])
+        self.look(self.HOUR)
+        self.assertEqual(self.shown(), [(300, "channel", True)])
+
+    def test_under_99_percent_is_unstable_for_as_long_as_the_week_holds_it(self):
+        self.look(7 * self.DAY)
+        self.look(100 * self.MINUTE, "relay")
+        self.look(self.HOUR)
+        self.assertEqual((self.week()["label"], self.week()["percent_up"]), ("stable", 99.0))
+        self.look(6 * self.MINUTE, "relay")
+        self.look(self.HOUR)
+        self.assertEqual((self.week()["label"], self.week()["percent_up"]), ("unstable", 98.94))
+        self.look(7 * self.DAY)
+        self.assertEqual((self.week()["label"], self.week()["percent_up"], self.week()["outages"]), ("stable", 100, []))
+
+    def test_an_outage_older_than_the_window_counts_only_for_its_part_inside(self):
+        self.look(self.DAY)
+        self.look(self.DAY, "channel")
+        self.look(6 * self.DAY + self.DAY // 2)
+        self.assertAlmostEqual(self.week()["percent_up"], 100 * 13 / 14, places=1)
+
+    def test_three_outages_in_a_day_are_intermittent_until_a_day_holds_one_or_none(self):
+        self.look(2 * self.DAY)
+        labels = []
+        for _ in range(3):
+            self.look(5 * self.MINUTE, "channel")
+            self.look(4 * self.HOUR)
+            labels.append(self.week()["label"])
+        self.assertEqual(labels, ["stable", "stable", "intermittent"])
+        last_ended = self.now - 4 * self.HOUR
+        second_ended = last_ended - 4 * self.HOUR - 5 * self.MINUTE
+        self.look(second_ended + self.DAY - self.now - self.HOUR)
+        self.assertEqual(self.week()["label"], "intermittent", "two are left in the last 24 h: it does not jump")
+        self.look(2 * self.HOUR)
+        self.assertEqual(self.week()["label"], "stable", "one is left")
+
+    def test_the_servers_own_time_off_is_recorded_when_it_is_back(self):
+        self.look(3 * self.DAY)
+        self.now += 3 * self.HOUR
+        self.assertIsNone(self.week()["outages"][0]["end"], "a reader sees it before the server is back")
+        self.assertEqual(self.week()["label"], "unstable")
+        self.look(self.HOUR)
+        ((lasted, kind, counted),) = self.shown()
+        self.assertEqual((kind, counted), ("off", True))
+        self.assertAlmostEqual(lasted, 3 * self.HOUR, delta=3 * self.MINUTE)
+
+    def test_a_missed_look_or_two_is_not_time_off(self):
+        self.look(2 * self.DAY)
+        for _ in range(50):
+            self.now += 2 * self.MINUTE
+            self.look(self.MINUTE)
+        self.assertEqual(self.shown(), [])
+
+    def test_off_and_then_starting_is_one_outage(self):
+        self.look(2 * self.DAY)
+        self.now += 10 * self.MINUTE
+        self.look(8 * self.MINUTE, "receptor")
+        self.look(self.HOUR)
+        ((lasted, kind, _),) = self.shown()
+        self.assertEqual(kind, "off")
+        self.assertAlmostEqual(lasted, 18 * self.MINUTE, delta=3 * self.MINUTE)
+
+    def test_a_problem_said_to_be_older_than_the_last_good_look_does_not_rewrite_the_past(self):
+        # shared.ListenerState answers "since the server first started" when every login row is gone.
+        self.look(3 * self.DAY)
+        appserver.keep_record(self.store, self.now, ("channel", self.start - 90 * self.DAY))
+        self.now += 10 * self.MINUTE
+        ((lasted, _, _),) = self.shown()
+        self.assertLess(lasted, 20 * self.MINUTE)
+
+    def test_a_planned_reboot_counts_only_past_15_minutes(self):
+        self.look(2 * self.DAY)
+        for _ in range(4):
+            self.look(15 * self.MINUTE, "maintenance")
+            self.look(self.HOUR)
+        self.assertEqual((self.week()["label"], self.week()["percent_up"]), ("stable", 100))
+        self.assertEqual(self.shown(), [(900, "maintenance", False)] * 4)
+        self.look(16 * self.MINUTE, "maintenance")
+        self.look(self.HOUR)
+        self.assertEqual(self.shown()[0], (960, "maintenance", True))
+        self.assertLess(self.week()["percent_up"], 100)
+
+    def test_another_cause_during_a_planned_reboot_is_not_excused(self):
+        self.look(2 * self.DAY)
+        self.look(5 * self.MINUTE, "maintenance")
+        self.look(3 * self.MINUTE, "relay")
+        self.look(self.HOUR)
+        self.assertEqual(self.shown(), [(480, "relay", True)])
+        self.look(2 * self.MINUTE, "maintenance")
+        self.now += 8 * self.MINUTE
+        self.look(self.HOUR)
+        self.assertEqual(self.shown()[0][1:], ("off", True))
+
+    def test_the_list_is_newest_first_and_capped_and_the_count_is_not(self):
+        self.look(self.DAY)
+        for _ in range(60):
+            self.look(5 * self.MINUTE, "channel")
+            self.look(5 * self.MINUTE)
+        week = self.week()
+        self.assertEqual((len(week["outages"]), week["outage_count"]), (appserver.MAX_OUTAGES_SHOWN, 60))
+        starts = [outage["start"] for outage in week["outages"]]
+        self.assertEqual(starts, sorted(starts, reverse=True))
+        self.assertGreater(starts[0], self.now - 11 * self.MINUTE)
+
+    def test_the_proof_is_the_newest_and_apart_from_the_label(self):
+        self.look(2 * self.DAY)
+        self.assertEqual((self.week()["label"], self.week()["proven"]), ("stable", None))
+        appserver.keep_proof(self.store, self.now, "alert")
+        appserver.keep_proof(self.store, self.now - 60, "canary")
+        self.assertEqual(self.week()["proven"], {"at": self.now, "by": "alert"})
+
+
+class OwnServerReliabilityTest(unittest.TestCase):
+    """canarito.run itself over a simulated emulator and a faked clock: what a reboot leaves in the record."""
+
+    class Over(Exception):
+        pass
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.now = 1_796_759_526.0
+        test = self
+
+        class Time:
+            time = staticmethod(lambda: test.now)
+            monotonic = staticmethod(lambda: test.now)
+
+            @staticmethod
+            def sleep(seconds):
+                test.now += seconds
+                if test.now >= test.until:
+                    raise test.Over
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+
+        class Emulator:
+            """Answers adb 90 s after a boot starts, finished booting at 180 s, registered with Google after `registers_s`."""
+            serial, extra_urls, position = "emulator-5554", [], (4.7, -74.1)
+
+            def __init__(self, config):
+                test.emulator = self
+                self.boot_at, self.registers_s, self.reboots = test.now, 360, 0
+
+            def uptime_s(self):
+                up = test.now - self.boot_at
+                return up if up >= 90 else None
+
+            def adb(self, *command, **_):
+                assert command == ("reboot",), command
+                self.reboots += 1
+                self.boot_at = test.now + 5
+                return ""
+
+            def booted(self):
+                return test.now - self.boot_at >= 180
+
+            def boot_id(self):
+                return str(self.boot_at)
+
+            def aea_registered(self):
+                return test.now - self.boot_at >= self.registers_s
+
+            process_alive = staticmethod(lambda: True)
+            provision = geo_fix = write_relay = stop = kill_process = staticmethod(lambda *_: None)
+
+        self.alert_forwarding = canarito.start_alert_forwarding  # the real one, before `run` gets a fake
+        config = {**CONFIG, "avd": "x"}
+        (self.folder / "home.json").write_text(json.dumps(config))
+        for name, value in (("CONFIG_DIR", self.folder), ("time", Time()), ("Emulator", Emulator), ("log", lambda *_: None),
+                            ("load_config", lambda name: config), ("find_apk", lambda apk: None),
+                            ("post_notice", lambda *_: True), ("start_alert_forwarding", lambda *_: None),
+                            ("start_watchdog", lambda *_: None), ("check_missed", lambda *_: None),
+                            ("maybe_daily", lambda *_: None)):
+            patcher = mock.patch.object(canarito, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_for(self, seconds):
+        """A fresh `canarito.py run` each time, as after a restart of its service."""
+        self.until = self.now + seconds
+        with self.assertRaises(self.Over):
+            canarito.run(mock.Mock(apk=None))
+
+    def week(self):
+        return canarito.app_status("home")["last_7_days"]
+
+    def test_the_planned_reboots_of_a_healthy_week_do_not_count(self):
+        self.run_for(7 * 86400)
+        self.assertEqual(self.emulator.reboots, 9)
+        week = self.week()
+        self.assertEqual((week["label"], week["percent_up"], week["outage_count"]), ("stable", 100, 9))
+        self.assertEqual({(outage["kind"], outage["counted"]) for outage in week["outages"]}, {("maintenance", False)})
+
+    def test_a_planned_reboot_that_takes_too_long_counts(self):
+        original = canarito.Emulator.__init__
+
+        def slow_after_the_first(emulator, config):
+            original(emulator, config)
+            emulator.aea_registered = lambda: self.now - emulator.boot_at >= (360 if not emulator.reboots else 1500)
+        with mock.patch.object(canarito.Emulator, "__init__", slow_after_the_first):
+            self.run_for(30 * 3600)
+        (outage,) = self.week()["outages"]
+        self.assertEqual((outage["kind"], outage["counted"]), ("maintenance", True))
+        self.assertGreater(outage["end"] - outage["start"], 1500)
+
+    def test_a_reboot_nobody_planned_counts_once(self):
+        crash_at = self.now + 22 * 3600
+        original = canarito.Emulator.uptime_s
+
+        def crashing(emulator):
+            if self.now >= crash_at > emulator.boot_at and not getattr(emulator, "crashed", False):
+                emulator.crashed, emulator.boot_at = True, self.now
+            return original(emulator)
+        with mock.patch.object(canarito.Emulator, "uptime_s", crashing):
+            self.run_for(30 * 3600)
+        self.assertEqual([(outage["kind"], outage["counted"]) for outage in self.week()["outages"]],
+                         [("receptor", True), ("maintenance", False)])
+
+    def test_run_that_was_off_is_an_outage_and_a_relay_that_fails_too(self):
+        self.run_for(17 * 3600)
+        self.now += 2 * 3600
+        self.assertEqual(self.week()["outages"][0]["kind"], "off")
+        self.run_for(3600)
+        (off,) = self.week()["outages"]
+        self.assertEqual(off["kind"], "off")
+        self.assertGreater(off["end"] - off["start"], 2 * 3600)
+        canarito.set_relay_ok("home", False)
+        keep = mock.Mock()
+        for _ in range(12):
+            self.now += 30
+            canarito.keep_reliability("home", keep, False)
+        self.assertEqual(self.week()["outages"][0]["kind"], "relay")
+
+    def test_a_real_alert_on_the_link_proves_the_channel_and_a_notice_does_not(self):
+        self.run_for(3600)
+        received = []
+        with mock.patch.object(canarito, "follow_topic", lambda url, token, forward, *_: received.append(forward)), \
+                mock.patch.object(appserver, "deliver_alert"), mock.patch.object(appserver, "check_relay"):
+            self.until = float("inf")
+            with mock.patch.object(canarito.threading, "Thread", self.inline_thread):
+                self.alert_forwarding(CONFIG, mock.Mock())
+            received[0]({"event": "message", "priority": 4, "id": "n", "time": int(self.now), "message": "Canarito"})
+            self.assertIsNone(self.week()["proven"])
+            received[0]({"event": "message", "priority": 5, "id": "a", "time": int(self.now), "message": "Sismo M5.4"})
+        self.assertEqual(self.week()["proven"], {"at": int(self.now), "by": "alert"})
+
+    @staticmethod
+    def inline_thread(target, daemon=None, args=()):
+        """Runs what the link's reader does at once; the relay's endless check is left out."""
+        return mock.Mock(start=lambda: target(*args) if args else None)
+
+    def test_a_record_of_the_wrong_shape_leaves_the_field_out_and_is_told(self):
+        for damaged in ("[]", '{"since": 1}', "7"):
+            with self.subTest(damaged=damaged):
+                canarito.reliability_files("home").record_path.write_text(damaged)
+                status = canarito.app_status("home")
+                self.assertNotIn("last_7_days", status)
+                self.assertIn("covered", status)
+                health = mock.Mock()
+                canarito.keep_reliability("home", health, False)
+                self.assertEqual(health.problem.call_args.args, ("reliability",))
+        canarito.reliability_files("home").record_path.write_text("{}")
+        self.assertNotIn("last_7_days", canarito.app_status("home"))
+        canarito.write_status("home", covered=True)
+        canarito.alive_path("home").write_text(str(self.now))
+        canarito.keep_reliability("home", mock.Mock(), False)
+        self.assertEqual(self.week()["label"], "new", "an empty one starts again")
+
+    def test_a_record_that_cannot_be_written_is_told_once_and_does_not_stop_the_receptor(self):
+        with mock.patch.object(canarito, "post_notice", side_effect=lambda link, token, text, priority: told.append(text)):
+            told = []
+            with mock.patch.object(appserver.ReliabilityFiles, "write", side_effect=OSError("disk full")):
+                self.run_for(3600)
+        self.assertEqual([text for text in told if "confiable" in text],
+                         ["“home” no puede anotar qué tan confiable ha sido: OSError: disk full. Las alertas no se afectan."])
+
+
 class BehindCloudflareTest(unittest.TestCase):
     """relay.canarito.app is behind Cloudflare, and so is many a person's own server. Cloudflare refuses Python's default
     User-Agent (403, error code 1010), so every call that can reach one must say another name."""
@@ -1638,6 +1974,116 @@ class SharedTest(unittest.TestCase):
         self.server.world_events = lambda since: ([quake], [])
         self.assertEqual(self.server.missed_once(), [])
 
+    def working_for(self, seconds, alive=True):
+        """The watch and the record once a minute, with a listener whose login stays alive."""
+        for _ in range(int(seconds) // 60):
+            self.now += 60
+            if alive:
+                self.server.state.see({"at": self.now, "kind": "alive", "identity": "wide1"})
+            self.server.record_once()
+
+    def week(self, call, key):
+        return call("GET", "/v1/status", key=key)[1]["last_7_days"]
+
+    def test_status_carries_the_last_7_days_and_a_restart_keeps_them(self):
+        call = self.serve()
+        key = self.join_and_listen(call)
+        self.assertNotIn("last_7_days", call("GET", "/v1/status", key=key)[1])
+        self.working_for(2 * 86400)
+        self.assertEqual(self.week(call, key), {"label": "stable", "since": int(self.now) - 2 * 86400 + 60, "percent_up": 100,
+                                                "outage_count": 0, "outages": [], "proven": None})
+        self.working_for(1200, alive=False)  # the listener is killed
+        self.assertEqual([outage["kind"] for outage in self.week(call, key)["outages"]], ["channel"])
+        self.working_for(600)
+        self.now += 7200
+        self.server = self.make_server(lambda *_: None)
+        self.server.state.see(self.login("wide1", self.RIO_GRANDE))
+        self.server.record_once()
+        call = self.serve()
+        self.assertEqual([outage["kind"] for outage in self.week(call, key)["outages"]], ["off", "channel"])
+        self.assertEqual(self.week(call, key)["label"], "unstable")
+
+    def join_and_listen(self, call):
+        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        self.server.state.see(self.login("wide1", self.RIO_GRANDE))
+        return key
+
+    def test_a_missed_quake_warns_now_and_leaves_the_week_alone(self):
+        call = self.serve()
+        key = self.join_and_listen(call)
+        self.working_for(2 * 86400)
+        self.server.missed_ok = False
+        self.working_for(6 * 3600)
+        self.assertFalse(call("GET", "/v1/status", key=key)[1]["channel_ok"])
+        self.assertEqual((self.week(call, key)["label"], self.week(call, key)["outages"]), ("stable", []))
+
+    def test_a_silent_canary_is_a_channel_outage_and_a_cell_not_listened_to_is_none(self):
+        call = self.serve()
+        self.join_and_listen(call)
+        tokyo = call("POST", "/v1/register", {"handle": "t", "lat": self.TOKYO[0], "lon": self.TOKYO[1]})[1]["device_key"]
+        self.working_for(2 * 86400)
+        self.assertFalse(call("GET", "/v1/status", key=tokyo)[1]["listening"])
+        self.assertEqual(self.week(call, tokyo)["outages"], [])
+        self.server.canary_ok = False
+        self.working_for(600)
+        self.assertEqual([outage["kind"] for outage in self.week(call, tokyo)["outages"]], ["channel"])
+
+    def test_one_failed_round_of_pushes_counts_15_minutes_and_one_phone_among_others_none(self):
+        call = self.serve()
+        key = self.join_and_listen(call)
+        self.working_for(2 * 86400)
+        self.relay.push = lambda handles, alert: [{"status": "sent"}, {"status": "failed", "reason": "apns"}]
+        self.server.fanout.send_round({"d_1": "h1", "d_2": "h2"}, None)
+        self.assertFalse(self.server.fanout.relay_ok)
+        self.relay.push = lambda handles, alert: [{"status": "failed", "reason": "apns"}]
+        self.server.fanout.send_round({"d_2": "h2"}, None)  # its retry alone
+        self.working_for(3600)
+        self.assertEqual(self.week(call, key)["outages"], [])
+        self.server.fanout.send_round({"d_2": "h2"}, None)
+        self.working_for(6 * 3600)
+        self.assertFalse(call("GET", "/v1/status", key=key)[1]["relay_ok"], "now still says it")
+        (outage,) = self.week(call, key)["outages"]
+        self.assertEqual(outage["kind"], "relay")
+        self.assertLessEqual(outage["end"] - outage["start"], 16 * 60)
+
+    def test_a_relay_that_keeps_failing_is_one_long_outage(self):
+        call = self.serve()
+        key = self.join_and_listen(call)
+        self.working_for(2 * 86400)
+        self.relay.push = lambda handles, alert: [{"status": "failed", "reason": "apns"}]
+        for _ in range(12):
+            self.server.fanout.send_round({"d_1": "h1"}, None)
+            self.working_for(600)
+        (outage,) = self.week(call, key)["outages"]
+        self.assertGreaterEqual(self.now - outage["start"], 7200)
+
+    def test_a_real_alert_and_an_answered_canary_prove_the_channel(self):
+        call = self.serve()
+        key = self.join_and_listen(call)
+        self.working_for(600)
+        self.server.start_tail()
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        for mode, expected in (("test", None), ("live", {"at": int(self.now), "by": "alert"})):
+            self.append({"at": self.now, "kind": "push", "identity": "wide1", "alerts": [{**alert, "mode": mode}]})
+            self.server.tail_once()
+            self.assertEqual(self.week(call, key)["proven"], expected)
+        self.now += 3600
+        self.server.canary_override = ["ea.8fae3"]
+        self.server.canary = lambda path, topics, expect: set()
+        self.server.canary_once()
+        self.assertEqual(self.week(call, key)["proven"]["by"], "alert", "a silent canary proves nothing")
+        self.server.canary = lambda path, topics, expect: {"cmid:floods"}
+        self.server.canary_once()
+        self.assertEqual(self.week(call, key)["proven"], {"at": int(self.now), "by": "canary"})
+
+    def test_a_proof_that_cannot_be_written_is_told_and_the_next_alert_still_goes_out(self):
+        with mock.patch.object(self.server.reliability, "write_proof", side_effect=OSError("disk full")):
+            self.server.prove(self.now, "alert")
+            self.server.prove(self.now, "alert")
+        self.assertEqual([text for text, _ in self.notices], ["Servidor compartido: the last proof falla (OSError: disk full)."])
+        self.server.prove(self.now, "alert")
+        self.assertEqual(len(self.notices), 2)
+
     def test_no_login_ever_seen_is_down_since_the_server_started(self):
         self.assertEqual(self.server.state.down_since(self.now + 600), self.now)
 
@@ -1920,14 +2366,14 @@ class LambdaAppTest(unittest.TestCase):
 
     def test_the_tick_runs_each_job_in_order_when_due_and_a_failing_job_is_told_once(self):
         first = self.app.handle({"job": "tick"})
-        self.assertEqual(first["ran"], ["listener runs", "the watch", "the daily wake", "the missed-quake check",
+        self.assertEqual(first["ran"], ["listener runs", "the watch", "the daily wake", "the reliability record", "the missed-quake check",
                                         "the canary", "cells", "positions", "the free-tier meter"])
         self.assertEqual(self.aws.invoked, [("canarito-listener", {"set": "A", "admin": "https://ntfy.example.org/admin-x"}),
                                             ("canarito-server", {"job": "canary"})])
         self.assertEqual(sum("canal de alertas" in text for text in self.notices), 1)  # no login: the channel is down
         self.now += 60
         self.aws.failures = [RuntimeError("throttled")]
-        self.assertEqual(self.app.handle({"job": "tick"})["ran"], ["listener runs", "the watch"])
+        self.assertEqual(self.app.handle({"job": "tick"})["ran"], ["listener runs", "the watch", "the reliability record"])
         self.assertEqual(sum("canal de alertas" in text for text in self.notices), 1, "told once, across invocations")
         self.assertIn("Servidor compartido: listener runs falla (RuntimeError: throttled).", self.notices)
         self.now += 60
@@ -2020,6 +2466,88 @@ class LambdaAppTest(unittest.TestCase):
         self.assertEqual(self.notices[-2:], ["Servidor compartido: la URL del servidor está abierta otra vez.",
                                              "Servidor compartido: la URL del relé está abierta otra vez."])
         self.assertTrue(self.url("GET", "/v1/status", key=key)[1]["covered"])
+
+    def tick_for(self, minutes):
+        for _ in range(minutes):
+            self.now += 60
+            self.table.put({"pk": "LOGIN", "sk": "A#wide1", "cells": [self.topic.cell_token(7.78, -81.42)], "up": True,
+                            "since": self.now - 60, "heard": self.now - 10, "expires": self.now + 3600})
+            self.app.handle({"job": "tick"})
+
+    def week(self, key):
+        return self.url("GET", "/v1/status", key=key)[1]["last_7_days"]
+
+    def test_a_quiet_day_of_ticks_writes_the_record_720_times_and_the_status_reads_it(self):
+        key = self.join()[1]["device_key"]
+        self.tick_for(5)
+        written, put = [], self.table.put
+        self.table.put = lambda item: (written.append((item["pk"], len(json.dumps(item)))), put(item))
+        self.tick_for(1440)
+        sizes = [size for pk, size in written if pk == "RELIABILITY"]
+        self.assertEqual(len(sizes), 720)
+        self.assertLess(max(sizes), 1024, "one write unit each")
+        self.assertNotIn("PROVEN", {pk for pk, _ in written})
+        self.assertEqual((self.week(key)["label"], self.week(key)["percent_up"]), ("stable", 100))
+
+    def test_a_closed_url_alone_is_not_an_outage_and_ticks_that_stopped_are(self):
+        key = self.join()[1]["device_key"]
+        self.tick_for(1500)
+        for name in ("flood-server", "flood-relay"):
+            self.app.handle({"source": "aws.cloudwatch", "detail": {"alarmName": f"mimbre-canarito-{name}", "state": {"value": "ALARM"}}})
+        self.tick_for(120)
+        status = self.url("GET", "/v1/status", key=key)[1]
+        self.assertEqual((status["channel_ok"], status["relay_ok"]), (False, False))
+        self.assertEqual((status["last_7_days"]["label"], status["last_7_days"]["outages"]), ("stable", []))
+        self.now += 1800
+        self.assertEqual([(outage["kind"], outage["end"]) for outage in self.week(key)["outages"]], [("off", None)])
+
+    def test_a_relay_that_reached_nobody_is_remembered_across_invocations_for_15_minutes(self):
+        key = self.join()[1]["device_key"]
+        self.tick_for(1500)
+        self.relay.answers = [appserver.RelayError("503")]
+        self.app.server.fanout.reached_at = 0
+        self.now = self.now - self.now % 86400 + self.app.server.wake_slot(self.table.all_devices()[0]["device_id"]) + 86400
+        self.table.put({"pk": "WAKE", "sk": "-", "woken_until": int(self.now) - 300})
+        self.table.put({"pk": "RELIABILITY", "sk": "-", "version": 1, "record": json.dumps(
+            {"since": int(self.now) - 3 * 86400, "alive": int(self.now), "open": None, "outages": [], "flapping": False})})
+        self.tick_for(1)
+        self.assertTrue(self.table.get("NOTICE", "relay")["silent_at"])
+        self.app.server.fanout.relay_silent_at = None  # another container, with no memory of it
+        self.tick_for(10)
+        self.assertEqual([(outage["kind"], outage["end"]) for outage in self.week(key)["outages"]], [("relay", None)])
+        self.tick_for(60)
+        (outage,) = self.week(key)["outages"]
+        self.assertLessEqual(outage["end"] - outage["start"], 17 * 60)
+        self.assertFalse(self.url("GET", "/v1/status", key=key)[1]["relay_ok"])
+
+    def test_an_alert_from_the_stream_and_the_canary_prove_the_channel(self):
+        key = self.join()[1]["device_key"]
+        self.tick_for(2)
+        self.assertIsNone(self.week(key)["proven"])
+        record, alert = self.alert_record()
+        self.app.handle({"Records": [record]})
+        self.assertEqual(self.week(key)["proven"], {"at": int(alert["origin"] + 1), "by": "alert"})
+
+    def test_a_damaged_record_leaves_the_field_out_of_the_status_and_the_tick_tells_it(self):
+        key = self.join()[1]["device_key"]
+        self.tick_for(2)
+        self.assertIn("last_7_days", self.url("GET", "/v1/status", key=key)[1])
+        for damaged in ("{half a rec", "[]", "{}", '{"since": 1}'):
+            with self.subTest(damaged=damaged):
+                self.table.put({"pk": "RELIABILITY", "sk": "-", "version": 5, "record": damaged})
+                code, status = self.url("GET", "/v1/status", key=key)
+                self.assertEqual((code, status["covered"], "last_7_days" in status), (200, True, False))
+        self.tick_for(1)
+        self.assertTrue(any("the reliability record falla" in text for text in self.notices))
+
+    def test_two_ticks_at_once_do_not_undo_each_other(self):
+        first, second = aws_store.Reliability(self.table), aws_store.Reliability(self.table)
+        self.assertEqual((first.read(), second.read()), (None, None))
+        first.write({"since": 1})
+        second.write({"since": 2})
+        self.assertEqual(second.read(), {"since": 1})
+        second.write({"since": 3})
+        self.assertEqual(first.read(), {"since": 3})
 
     def test_the_stacks_breaker_alarm_names_are_the_default(self):
         alarm = {"source": "aws.cloudwatch", "detail": {"alarmName": "mimbre-canarito-flood-relay", "state": {"value": "ALARM"}}}

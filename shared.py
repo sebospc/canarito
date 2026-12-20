@@ -29,7 +29,7 @@ PUSH_PARALLEL = 30
 TAIL_EVERY_S = 0.2
 WATCH_EVERY_S = 60
 # A login that dropped gets this long to come back before the channel counts as down.
-DOWN_GRACE_S = 300
+DOWN_GRACE_S = appserver.DOWN_GRACE_S
 # The listener writes "alive" once per heartbeat (120 s) while Google answers: two missed ones and a bit.
 LIVE_S = 300
 # Once a day each phone gets a push with no text that wakes the app to read its status (design section 6).
@@ -430,6 +430,8 @@ class Fanout:
         self.decider = topic.Decider([])
         self.places_version = None
         self.relay_ok = True
+        self.relay_silent_at = None  # when a round last reached no phone at all; None once one did
+        self.reached_at = 0  # when a round last reached a phone
         self.last_failure = None
         # What the relay answered, by fixed code: sent, gone and rejected once per phone, a failure once per try.
         self.tally = collections.Counter()
@@ -500,7 +502,7 @@ class Fanout:
     def send_round(self, pending, alert):
         """One try for every phone in pending ({device_id: handle}), in parallel batches. Returns the phones
         still to try. Gone and rejected phones are forgotten."""
-        failure = None
+        failure, any_sent = None, False
         relay = self.relay_loader()
         if relay is None:
             failure = "no relay configured"
@@ -520,6 +522,7 @@ class Fanout:
                     if status in ("sent", "gone", "rejected"):
                         self.tally[status] += 1
                     if status == "sent":
+                        any_sent = True
                         del pending[device_id]
                     elif status in ("gone", "rejected"):
                         # ponytail: no notice per phone here; at this size the admin would drown in them.
@@ -534,6 +537,11 @@ class Fanout:
         else:
             self.notices.clear("relay")
             self.relay_ok = True
+        # One phone's failed push, or the retries for it alone, is no outage of the relay: the others got theirs.
+        now = int(self.clock())
+        if any_sent:
+            self.reached_at = now
+        self.relay_silent_at = now if failure and now - self.reached_at > appserver.ALERT_TTL_S else None
         self.last_failure = failure
         return pending
 
@@ -681,11 +689,13 @@ class Server:
 
     def __init__(self, config_dir, evidence_path, cells_path, relay_loader, send_notice, language="es",
                  max_devices=DEFAULT_MAX_DEVICES, clock=time.time, sleep=time.sleep, retry=None,
-                 canary_places=None, canary=canary_login, world_events=None, devices=None, cells=None):
-        """`devices` and `cells` replace the files with another store of the same methods (aws_store.py)."""
+                 canary_places=None, canary=canary_login, world_events=None, devices=None, cells=None, reliability=None):
+        """`devices`, `cells` and `reliability` replace the files with another store of the same methods (aws_store.py)."""
         self.clock, self.sleep = clock, sleep
         self.devices = devices or Devices(config_dir / "shared-devices.json", max_devices, clock)
         self.cells = cells or Cells(cells_path, clock)
+        self.reliability = reliability or appserver.ReliabilityFiles(config_dir / "shared-reliability.json",
+                                                                     config_dir / "shared-proven.json")
         self.state = ListenerState(clock())
         self.notices = Notices(send_notice, language, clock)
         self.fanout = Fanout(self.devices, relay_loader, self.notices, clock, sleep, retry=retry)
@@ -760,7 +770,9 @@ class Server:
                     if alert.get("origin") is not None and alert.get("lat") is not None:
                         self.received = [seen for seen in self.received if self.clock() - seen["origin"] < 2 * 86400]
                         self.received.append({"origin": alert["origin"], "lat": alert["lat"], "lon": alert["lon"]})
-                    self.fanout.on_alert(alert, entry.get("at") or self.clock())
+                    received = entry.get("at") or self.clock()
+                    self.fanout.on_alert(alert, received)
+                    self.prove(received, "alert")
 
     def watch_once(self):
         now = self.clock()
@@ -770,6 +782,32 @@ class Server:
         else:
             self.notices.clear("channel")
         self.devices.flush()
+
+    def outage(self, now):
+        """(kind, since when) of what keeps alerts from leaving, or None: the rules of docs/app-contract.md section 4d.
+        A missed quake is left out on purpose, as Google may not have alerted."""
+        down = self.state.down_since(now)
+        if down is not None:
+            return "channel", down
+        if not self.canary_ok:
+            return "channel", now
+        silent_at = self.fanout.relay_silent_at
+        if silent_at is not None and now - silent_at <= appserver.PUSH_FAILURE_MEMORY_S:
+            return "relay", silent_at
+        return None
+
+    def record_once(self):
+        now = self.clock()
+        appserver.keep_record(self.reliability, now, self.outage(now))
+
+    def prove(self, at, by):
+        """Never raises: the next alert must go out even when this cannot be written down."""
+        try:
+            appserver.keep_proof(self.reliability, at, by)
+            self.notices.clear("failed:the last proof", "failed")
+        except Exception as failure:  # noqa: BLE001 - whatever the store's failure is, it is told
+            self.notices.problem("failed:the last proof", "failed", what="the last proof",
+                                 error=f"{type(failure).__name__}: {failure}")
 
     def canary_once(self):
         """One canary login to the cells of every known reference at once (brain, cn-31v.10). A crisis ends
@@ -822,6 +860,8 @@ class Server:
             self.notices.note("canary_ended", alert=alert_id, cells=", ".join(references[alert_id]))
         self.canary_ok = True
         self.notices.clear("canary")
+        if arrived:
+            self.prove(now, "canary")
         return bool(arrived)
 
     def missed_once(self):
@@ -856,8 +896,10 @@ class Server:
         listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in live
         channel_ok = self.state.down_since(now) is None and self.canary_ok and self.missed_ok
         up = bool(live)
+        last_7_days = appserver.last_7_days(self.reliability, now)
         return {"receptor": "canarito", "covered": up and listening and channel_ok, "receptor_up": up,
-                "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok}
+                "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok,
+                **({"last_7_days": last_7_days} if last_7_days else {})}
 
     def test_push(self, device):
         alert = {"id": f"test-{secrets.token_hex(4)}", "receptor": "canarito", "test": True,
@@ -883,6 +925,7 @@ class Server:
 
         for what, step, every in (("reading the evidence", self.tail_once, TAIL_EVERY_S),
                                   ("the watch", self.watch_once, WATCH_EVERY_S),
+                                  ("the reliability record", self.record_once, WATCH_EVERY_S),
                                   ("the daily wake", self.wake_once, WAKE_EVERY_S),
                                   ("the canary", self.canary_once, CANARY_EVERY_S),
                                   ("the missed-quake check", self.missed_once, MISSED_EVERY_S),

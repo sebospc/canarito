@@ -62,7 +62,7 @@ EMULATOR_HUNG_AFTER_S = 10 * 60
 FAMILY_AFTER_S = 60 * 60
 # The receptor keeps listening at the last known place, and ntfy still works without the app
 # side, so these are not a loss of coverage.
-NOT_COVERAGE_LOSS = {"location_stale", "location_invalid", "relay", "app_server", "app_server_public"}
+NOT_COVERAGE_LOSS = {"location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability"}
 # A receptor that last showed life longer ago than this was down: it says so when it starts again.
 DOWN_NOTICE_AFTER_S = 2 * 60
 # A dead computer cannot say it is dead. One quiet message every morning means silence is the alarm.
@@ -113,6 +113,8 @@ NOTICES = {
         "app_server_ok": "El servidor de la app responde otra vez.",
         "app_server_public": "El servidor de la app funciona aquí, pero no se alcanza desde {url}: {error}. Los celulares con la app no pueden enviar su posición.",
         "app_server_public_ok": "El servidor de la app se alcanza otra vez desde fuera.",
+        "reliability": "“{name}” no puede anotar qué tan confiable ha sido: {error}. Las alertas no se afectan.",
+        "reliability_ok": "“{name}” volvió a anotar qué tan confiable ha sido.",
         "relay": "Las alertas a los celulares con la app no están saliendo de “{name}”: {error}. Las alertas por ntfy siguen funcionando.",
         "relay_ok": "Las alertas a los celulares con la app de “{name}” vuelven a salir.",
         "device_gone": "El celular “{device}” ya no recibe alertas de “{name}” (borró la app o cambió de servidor). Lo quité de la lista.",
@@ -147,6 +149,8 @@ NOTICES = {
         "app_server_ok": "The app server answers again.",
         "app_server_public": "The app server works here, but is not reachable from {url}: {error}. Phones with the app cannot send their position.",
         "app_server_public_ok": "The app server is reachable from outside again.",
+        "reliability": "“{name}” cannot write down how reliable it has been: {error}. Alerts are not affected.",
+        "reliability_ok": "“{name}” writes down how reliable it has been again.",
         "relay": "Alerts to phones with the app are not leaving “{name}”: {error}. Alerts through ntfy still work.",
         "relay_ok": "Alerts to phones with the app from “{name}” are leaving again.",
         "device_gone": "The phone “{device}” no longer gets alerts from “{name}” (the app was deleted or moved to another server). It was removed from the list.",
@@ -530,8 +534,31 @@ def receptor_language(name):
         return "es"
 
 
+def reliability_files(name):
+    return appserver.ReliabilityFiles(CONFIG_DIR / f"{name}.reliability.json", CONFIG_DIR / f"{name}.proven.json")
+
+
+def keep_reliability(name, health, planned_reboot):
+    """One look at whether an alert could reach this receptor's phones, for the last 7 days of GET /v1/status. A
+    failure here is told, and never stops the receptor."""
+    try:
+        status, now = now_status(name), time.time()
+        problem = ("receptor" if not status["covered"] and not planned_reboot else
+                   "relay" if not status["relay_ok"] else
+                   "maintenance" if not status["covered"] else None)
+        appserver.keep_record(reliability_files(name), now, (problem, now) if problem else None)
+        health.clear("reliability")
+    except Exception as error:  # noqa: BLE001 - whatever it is, the receptor goes on
+        health.problem("reliability", error=f"{type(error).__name__}: {error}")
+
+
 def app_status(name):
-    """What GET /v1/status tells a phone: whether its alerts can arrive right now."""
+    """What GET /v1/status tells a phone: whether its alerts can arrive right now, and how the last 7 days were."""
+    last_7_days = appserver.last_7_days(reliability_files(name), time.time())
+    return {**now_status(name), **({"last_7_days": last_7_days} if last_7_days else {})}
+
+
+def now_status(name):
     try:
         config = json.loads(config_path(name).read_text())
     except (OSError, ValueError):
@@ -973,10 +1000,14 @@ def start_alert_forwarding(config, health):
             return
         if time.time() - alert["sent_at"] > appserver.ALERT_TTL_S:
             log(f"alert {alert['id']} is too old to push; skipped")
-            return
-        threading.Thread(target=appserver.deliver_alert, daemon=True, args=(
-            devices, lambda: appserver.load_relay(CONFIG_DIR), health, name, alert,
-            lambda ok: set_relay_ok(name, ok))).start()
+        else:
+            threading.Thread(target=appserver.deliver_alert, daemon=True, args=(
+                devices, lambda: appserver.load_relay(CONFIG_DIR), health, name, alert,
+                lambda ok: set_relay_ok(name, ok))).start()
+        try:
+            appserver.keep_proof(reliability_files(name), alert["sent_at"], "alert")
+        except OSError as error:
+            health.problem("reliability", error=error)
     threading.Thread(target=follow_topic, daemon=True,
                      args=(config["notify_url"], config.get("notify_token"), forward, True)).start()
 
@@ -1012,6 +1043,8 @@ def run(args):
         reported = {}
     started_at = -RESTART_EVERY_S
     covered = None
+    planned_reboot = False  # from the 18 h reboot until this receptor can get alerts again
+    last_uptime = 0
     follower = None
     if config.get("follow"):
         follower = Follower(lambda: sleep_hosts(config["name"]), home_covered=home_covered,
@@ -1087,7 +1120,7 @@ def run(args):
                 relay_by = follower.near
                 emulator.stop()
                 aea_seen = False
-                covered = False
+                covered = planned_reboot = False
             elif action == "wake":
                 # relay_by stays: the host keeps sending until this receptor can get alerts itself.
                 log(f"awake: {config['name']} left {relay_by}")
@@ -1097,17 +1130,23 @@ def run(args):
             if follower.asleep:
                 down_since = None
                 health.clear("emulator_down")
+                keep_reliability(config["name"], health, planned_reboot)
                 health.tick()
                 time.sleep(IDLE_EVERY_S)
                 continue
 
         uptime = emulator.uptime_s()
+        if uptime is not None:
+            if uptime < last_uptime:
+                aea_seen = False  # a new boot: what the last one had registered is gone
+            last_uptime = uptime
         # Read by following receptors before they sleep on this one.
         now_covered = uptime is not None and aea_seen and provisioned_boot is not None
         if now_covered != covered:
             covered = now_covered
             if covered:
                 relay_by = None
+                planned_reboot = False
             write_status(config["name"], covered=covered, relay_by=relay_by)
         if not covered:
             fallback = fallback_host(config["name"], emulator.position, relay_by)
@@ -1115,6 +1154,7 @@ def run(args):
                 log(f"no coverage here yet; {fallback or 'NO receptor'} sends the alerts meanwhile")
                 relay_by = fallback
                 write_status(config["name"], relay_by=relay_by)
+        keep_reliability(config["name"], health, planned_reboot)
         if uptime is None:
             down_since = down_since or mono
             if mono - down_since > EMULATOR_DOWN_AFTER_S:
@@ -1169,7 +1209,7 @@ def run(args):
                 write_status(config["name"], draining=True)
             if uptime > REBOOT_EVERY_S and safe_to_stop(config["name"]):
                 log("rebooting for a fresh location")
-                emulator.adb("reboot")
+                planned_reboot = emulator.adb("reboot") is not None
                 # Long enough for the guest to drop off adb, so this does not fire twice.
                 time.sleep(IDLE_EVERY_S)
             if provisioned_boot == boot_id:
@@ -1237,7 +1277,8 @@ def remove(args):
     avdmanager = sdk_tool("cmdline-tools", "latest", "bin", "avdmanager")
     subprocess.run([avdmanager, "delete", "avd", "--name", config["avd"]], check=False)
     for path in (config_path(args.name), status_path(args.name), alive_path(args.name), reported_path(args.name),
-                 app_position_path(args.name), relay_ok_path(args.name)):
+                 app_position_path(args.name), relay_ok_path(args.name),
+                 reliability_files(args.name).record_path, reliability_files(args.name).proof_path):
         path.unlink(missing_ok=True)
     print(f"Receptor \"{args.name}\" removed. If a service runs it (systemd canarito@{args.name}), disable it.")
 

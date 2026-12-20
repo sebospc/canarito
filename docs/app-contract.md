@@ -200,6 +200,9 @@ always true. Either one false: the app says "alerts may not arrive", as for `rec
 the relay worked. `following`: the receptor follows phones. `receptor_up` or `relay_ok` false: the
 app says "alerts may not arrive" on the home screen. No answer from the server: "server unreachable".
 
+All of that is about now. A server may add `last_7_days`, how it has done lately (section 4d). The home screen
+always follows the fields above: a good week never hides a problem now.
+
 `POST {server}/v1/test` (Bearer) pushes one test alert to this device only, in the receptor's
 language, with `canarito.test: true`. Answer `204`; `429 slow_down` when asked again within 10 min;
 `502 relay_failed` when the relay did not deliver (the app shows it).
@@ -256,6 +259,74 @@ app wakes, reads `GET /v1/status` and moves its local warning that the server we
 iOS may hold a background push back, and the next one comes 24 h after the last, so the app keeps that
 warning about 30 h ahead, not 24. A wake is not retried: the next day's is the retry, and the app's own
 warning covers a server that sends none. A `gone` answer removes the phone, as for an alert.
+
+### 4d. The last 7 days (every server)
+
+`GET {server}/v1/status` may carry one more field, the same for a shared server and for your own:
+
+```json
+"last_7_days": {
+  "label": "stable", "since": 1791045200, "percent_up": 99.87, "outage_count": 2,
+  "outages": [
+    {"start": 1791648000, "end": null, "kind": "relay", "counted": true},
+    {"start": 1791560000, "end": 1791560540, "kind": "maintenance", "counted": false}
+  ],
+  "proven": {"at": 1791400000, "by": "alert"}
+}
+```
+
+It is absent from an older server, from a demo, and while the server has no record yet. Absent or unreadable means
+unknown: the app shows nothing about the week, and never "stable". Nothing in it is about a phone or a person. On your
+own server it is about the receptor of the phone that asks.
+
+**What an outage is.** A time when the server could not have sent an alert, from 5 minutes on. Shorter ones are not
+recorded. One that is still going on counts and has `end: null`. An outage has one `kind`, its first cause, and lasts
+until nothing is wrong: a computer that was off and then needs 8 minutes to start its receptor had one outage.
+
+| `kind` | Shared server | Your own server |
+|---|---|---|
+| `off` | the server itself did not run: it keeps a last-alive time and records the gap when it is back | `canarito.py run` did not run, or the computer slept |
+| `channel` | a login of the listener has been down more than 5 minutes, none is up, or the canary found every crisis silent | - |
+| `receptor` | - | `covered` is false: the emulator is down or not registered, and no other receptor sends for it |
+| `relay` | a round of pushes that reached no phone, and none was reached in the 3 minutes before | `relay_ok` is false |
+| `maintenance` | - | the receptor's planned reboot, every 18 h, started by `canarito.py run` itself |
+
+Rules that keep the week honest:
+
+- A phone waiting for its new cell (`listening` false) is not an outage.
+- A catalog quake that brought no alert makes `channel_ok` false now and is not an outage: Google may not have alerted.
+- A URL closed by a flood breaker makes `channel_ok` or `relay_ok` false now and is not an outage by itself: alerts still
+  leave by another way. If pushes fail, that is a `relay` outage.
+- On a shared server a failed round of pushes counts for 15 minutes, unless another one fails in that time. **Limit:** a
+  server with few phones pushes a few times a day, so a relay that is down for hours shows only the minutes around each
+  try. `relay_ok` stays false all that time.
+- A `maintenance` of 15 minutes or less is listed with `counted: false`: it is in neither `percent_up` nor the label. Past
+  15 minutes all of it counts. A restart that `run` did not plan is never maintenance, and one with another cause on top
+  takes the kind of that cause.
+
+**Fields.** `since`: when the record starts, epoch seconds; it may be more than 7 days ago. It starts the first time
+nothing is wrong, so the hour an emulator takes to register the first time is not an outage. `percent_up`: of the last 7
+days, or of the time since `since` when that is less; two decimals, rounded down, so 100 means no counted outage at all.
+`outages`: those that touch the last 7 days, newest first, at most 50; `start` may be before the 7 days.
+`outage_count`: how many there are without that limit.
+
+**`label`**, the first that fits:
+
+| `label` | When |
+|---|---|
+| `new` | less than 24 h of record. Never shown as stable, and no other label is given yet |
+| `unstable` | up less than 99 % of the time (in a full week, more than 1 h 40 min of outages) |
+| `intermittent` | 3 or more counted outages in the last 24 h. It stays until 24 h hold 1 or none |
+| `stable` | everything else |
+
+An app that meets a label or a kind it does not know shows it as unknown, never as stable.
+
+**`proven`** is apart from the label: the last time something really came through Google's channel. `by` is `alert` (a
+real earthquake alert was received) or `canary` (a canary login got a running crisis alert, shared server only). `null`:
+not once since the record exists. A server can be `stable` with `proven: null`, which means "no sign of a fault", not
+"seen working"; the app must say the difference.
+
+The numbers are our own choice, not a standard. They are in one place, at the top of `appserver.py`.
 
 ## 5. Relay API
 

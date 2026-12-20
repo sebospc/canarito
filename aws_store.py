@@ -10,6 +10,8 @@ that projects `handle` and `device_id`. The rows this file reads or writes:
     COUNT / -                   n: every phone, for the cap           register, remove
     CELL / <token>              expires: last needed + 7 days         add, refresh
     LOGIN / <set>#<identity>    cells, up, since, heard, expires      the listener (read here only)
+    RELIABILITY / -             record (JSON), version                the tick: on a change, and every 2 minutes
+    PROVEN / -                  at, by                                an alert received, a canary that answered
 
 Rule for every reader: a row with `expires` < now does not exist. TTL deletes only "typically within a few days".
 
@@ -22,6 +24,7 @@ POS rows at n <= 0 stay until the daily tick deletes them (core-2); positions() 
 Numbers are stored as integers only: boto3 hands them back as Decimal, and `plain` turns them into int.
 """
 import decimal
+import json
 import secrets
 import time
 
@@ -162,6 +165,31 @@ class Cells:
     def tokens(self):
         now = self.clock()
         return {row["sk"] for row in self.table.query("CELL") if row["expires"] >= now}
+
+
+class Reliability:
+    """appserver.ReliabilityFiles on two rows. The alert stream and the canary write PROVEN while the tick writes
+    RELIABILITY, so neither undoes the other."""
+
+    def __init__(self, table):
+        self.table, self.version = table, 0
+
+    def read(self):
+        row = self.table.get("RELIABILITY", "-")
+        self.version = row["version"] if row else 0
+        return json.loads(row["record"]) if row else None
+
+    def write(self, record):
+        # Refused when a tick that overlaps this one wrote first: its look is as good, and the next is a minute away.
+        self.table.put_versioned({"pk": "RELIABILITY", "sk": "-", "version": self.version + 1,
+                                  "record": json.dumps(record, separators=(",", ":"))})
+
+    def read_proof(self):
+        row = self.table.get("PROVEN", "-")
+        return {"at": row["at"], "by": row["by"]} if row else None
+
+    def write_proof(self, proof):
+        self.table.put({"pk": "PROVEN", "sk": "-", **proof})
 
 
 def listener_state(table, started, now):

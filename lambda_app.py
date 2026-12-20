@@ -25,6 +25,7 @@ api.canarito.app (forwarder/) it is the one the forwarder passes on, believed on
 
 Rows used here, beside aws_store.py's (all in the one table):
     NOTICE / <key>        since, url            open problems, so each is told once across invocations
+    NOTICE / relay        silent_at             also: when a round of pushes last reached no phone (0: one did since)
     DECIDER / -           quakes (JSON), version
     WAKE / -              woken_until           the daily wake's cursor
     JOB / <what>          last                  when each tick job last ran
@@ -256,12 +257,14 @@ class App:
         self.home.mkdir(parents=True, exist_ok=True)
         server = shared.Server(self.home, None, None, relay_loader, send_notice, language, max_devices, clock, sleep,
                                retry=lambda work: work(), canary=canary, world_events=world_events,
-                               devices=aws_store.Devices(table, max_devices, clock), cells=aws_store.Cells(table, clock))
+                               devices=aws_store.Devices(table, max_devices, clock), cells=aws_store.Cells(table, clock),
+                               reliability=aws_store.Reliability(table))
         # Alerts and wakes: the private push function when there is one; the test push keeps relay_loader.
         server.fanout = TableFanout(table, server.devices, push_loader or relay_loader, server.notices, clock, sleep,
                                     retry=lambda work: work())
         self.server, self.api = server, shared.Api(server, clock)
         self.notices_loaded = set()
+        self.relay_silent_loaded = None
         self.wake_answered = {}  # device id -> when its wake answer was counted, in this container's memory only
 
     # -- state between invocations
@@ -283,6 +286,8 @@ class App:
         self.closed = {row["url"] for row in rows if row["sk"].startswith("breaker:")}
         server.notices.open = set(self.notices_loaded)
         server.fanout.relay_ok = "relay" not in self.notices_loaded
+        self.relay_silent_loaded = next((row.get("silent_at") for row in rows if row["sk"] == "relay"), None) or None
+        server.fanout.relay_silent_at = self.relay_silent_loaded
         server.canary_ok = "canary" not in self.notices_loaded
         server.missed_ok = "missed" not in self.notices_loaded
 
@@ -294,6 +299,10 @@ class App:
                             **({"url": self.breaker_kind(key[8:])} if key.startswith("breaker:") else {})})
         for key in self.notices_loaded - self.server.notices.open:
             self.table.delete("NOTICE", key)
+        silent_at = self.server.fanout.relay_silent_at
+        if "relay" in self.server.notices.open and silent_at != self.relay_silent_loaded:
+            self.table.update("NOTICE", "relay", {"silent_at": silent_at or 0})
+        self.relay_silent_loaded = silent_at
         self.notices_loaded = set(self.server.notices.open)
 
     def guarded(self, what, step):
@@ -392,7 +401,9 @@ class App:
                     continue
                 alert = json.loads(image["alert"]["S"])
                 if alert.get("kind") == "earthquake" and alert.get("mode") == "live":
-                    sent += sum(self.server.fanout.on_alert(alert, float(image["received"]["N"])).values())
+                    received = float(image["received"]["N"])
+                    sent += sum(self.server.fanout.on_alert(alert, received).values())
+                    self.server.prove(received, "alert")
             if self.server.fanout.unreached:
                 # Every group of every alert got its retries first; then the Lambda error is the alarm.
                 raise RuntimeError(f"the push function was throttled or failed until the alerts were 3 minutes "
@@ -435,6 +446,7 @@ class App:
         jobs = (("listener runs", 0, self.start_listener),
                 ("the watch", 0, server.watch_once),
                 ("the daily wake", shared.WAKE_EVERY_S, self.wake),
+                ("the reliability record", 0, server.record_once),  # after the wake, whose pushes try the relay
                 ("the missed-quake check", shared.MISSED_EVERY_S, self.missed),
                 ("the canary", shared.CANARY_EVERY_S, lambda: self.aws.invoke_async(self.own_function, {"job": "canary"})),
                 ("cells", shared.DAY_S, server.refresh_cells),
