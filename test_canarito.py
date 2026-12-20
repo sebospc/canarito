@@ -2367,7 +2367,7 @@ class LambdaAppTest(unittest.TestCase):
     def test_the_tick_runs_each_job_in_order_when_due_and_a_failing_job_is_told_once(self):
         first = self.app.handle({"job": "tick"})
         self.assertEqual(first["ran"], ["listener runs", "the watch", "the daily wake", "the reliability record", "the missed-quake check",
-                                        "the canary", "cells", "positions", "the free-tier meter"])
+                                        "the canary", "the proof check", "cells", "positions", "the free-tier meter"])
         self.assertEqual(self.aws.invoked, [("canarito-listener", {"set": "A", "admin": "https://ntfy.example.org/admin-x"}),
                                             ("canarito-server", {"job": "canary"})])
         self.assertEqual(sum("canal de alertas" in text for text in self.notices), 1)  # no login: the channel is down
@@ -2539,6 +2539,33 @@ class LambdaAppTest(unittest.TestCase):
                 self.assertEqual((code, status["covered"], "last_7_days" in status), (200, True, False))
         self.tick_for(1)
         self.assertTrue(any("the reliability record falla" in text for text in self.notices))
+
+    def test_five_days_with_nothing_proven_is_told_once_to_the_admin_and_not_to_the_phones(self):
+        key = self.join()[1]["device_key"]
+        told = lambda: [text for text in self.notices if "nada prueba" in text or "así que funciona" in text]  # noqa: E731
+        self.tick_for(1)
+        self.now += 5 * 86400 - 120
+        self.tick_for(1)
+        self.assertEqual(told(), [])
+        self.now += 3600
+        self.tick_for(1)
+        self.now += 3600
+        self.tick_for(1)
+        self.assertEqual(told(), ["Servidor compartido: hace 5 días que nada prueba que el canal de alertas funciona. Puede "
+                                  "ser calma o un canal mudo. Los teléfonos no se avisan por esto."])
+        self.assertTrue(self.url("GET", "/v1/status", key=key)[1]["channel_ok"])
+        self.table.put({"pk": "PROVEN", "sk": "-", "at": int(self.now), "by": "witness"})  # as lambda.rs writes it
+        self.now += 3600
+        self.tick_for(1)
+        self.assertEqual(told()[1:], ["Servidor compartido: llegó algo por el canal de alertas, así que funciona."])
+        self.assertEqual(self.week(key)["proven"]["by"], "witness")
+
+    def test_a_proof_row_in_the_stream_reaches_no_phone(self):
+        self.join()
+        record, _ = self.alert_record()
+        record["dynamodb"]["NewImage"]["pk"] = {"S": "PROVEN"}
+        self.assertEqual(self.app.handle({"Records": [record]}), {"phones": 0})
+        self.assertEqual(self.relay.pushes, [])
 
     def test_two_ticks_at_once_do_not_undo_each_other(self):
         first, second = aws_store.Reliability(self.table), aws_store.Reliability(self.table)

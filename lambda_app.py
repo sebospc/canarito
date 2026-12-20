@@ -58,6 +58,9 @@ LEASE_SILENT_S = 180  # a lease whose run has not refreshed `heard` for this lon
 LISTENER_SETS = ("A", "B")
 METER_WARN_SHARE = 0.8  # of the free Lambda requests, as AWS forecasts the month
 DECIDER_TRIES = 5
+# With nothing proven for this long the admin is told: twice the longest silence the test listener had on the same cells.
+UNPROVEN_S = 5 * 86400
+PROOF_CHECK_EVERY_S = 3600
 # The stack's flood breakers (Mimbre, 2026-12-10): every Canarito alarm is named mimbre-canarito-*. A breaker
 # reopens its URL after 5 quiet minutes, and its OK event clears the notice and the status.
 BREAKERS = {"mimbre-canarito-flood-server": "server", "mimbre-canarito-flood-relay": "relay"}
@@ -449,6 +452,7 @@ class App:
                 ("the reliability record", 0, server.record_once),  # after the wake, whose pushes try the relay
                 ("the missed-quake check", shared.MISSED_EVERY_S, self.missed),
                 ("the canary", shared.CANARY_EVERY_S, lambda: self.aws.invoke_async(self.own_function, {"job": "canary"})),
+                ("the proof check", PROOF_CHECK_EVERY_S, self.check_proof),
                 ("cells", shared.DAY_S, server.refresh_cells),
                 ("positions", shared.DAY_S, self.recount_positions),
                 ("the free-tier meter", shared.DAY_S, self.meter))
@@ -523,6 +527,16 @@ class App:
             if row["expires"] >= now and alert.get("origin") is not None and alert.get("lat") is not None:
                 self.server.received.append({"origin": alert["origin"], "lat": alert["lat"], "lon": alert["lon"]})
         return self.server.missed_once()
+
+    def check_proof(self):
+        """The listener's witness login should prove the channel every few days. Calm and a silent channel look the same
+        from here, so this goes to the admin and never to the phones."""
+        proof = self.server.reliability.read_proof()
+        silent_s = self.clock() - (proof["at"] if proof else self.server.started)
+        if silent_s >= UNPROVEN_S:
+            self.server.notices.problem("unproven", days=int(silent_s // shared.DAY_S))
+        else:
+            self.server.notices.clear("unproven")
 
     def crisis_reference(self, now):
         """shared.CrisisReference from the LOGINLOG rows of the last two days (one partition per UTC date)."""

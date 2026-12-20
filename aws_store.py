@@ -11,7 +11,8 @@ that projects `handle` and `device_id`. The rows this file reads or writes:
     CELL / <token>              expires: last needed + 7 days         add, refresh
     LOGIN / <set>#<identity>    cells, up, since, heard, expires      the listener (read here only)
     RELIABILITY / -             record (JSON), version                the tick: on a change, and every 2 minutes
-    PROVEN / -                  at, by                                an alert received, a canary that answered
+    PROVEN / -                  at, by                                an alert received, a canary that answered, the witness
+    SETTING / witness-off       (none: the row itself)                the owner, by hand; read by the listener
 
 Rule for every reader: a row with `expires` < now does not exist. TTL deletes only "typically within a few days".
 

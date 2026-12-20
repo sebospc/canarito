@@ -501,3 +501,79 @@ fn the_end_of_a_run_waits_only_for_logins_that_have_not_closed() {
     assert_eq!(unclosed, vec!["id2".to_string()]);
     assert!(started.elapsed() >= Duration::from_millis(200), "it waits for id2 until the end");
 }
+
+// ---------------------------------------------------------------- the witness
+
+fn login_named(name: &str, test: &str, last_checkin: f64) -> (Listener, std::path::PathBuf) {
+    let folder = std::env::temp_dir().join(format!("canarito-{test}-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&folder).ok();
+    let evidence = Arc::new(Evidence::new(folder.join("evidence.jsonl")).unwrap());
+    let identity = Identity { last_checkin, checkin_interval_s: 172_800, ..identity(7, 8) };
+    std::fs::write(folder.join(format!("{name}.identity.json")), identity.to_json().to_string()).unwrap();
+    let (events, _inbox) = std::sync::mpsc::channel();
+    (Listener::for_cells(name, &["8e443".into()], evidence, &folder, Arc::new(std::sync::atomic::AtomicBool::new(false)), events), folder)
+}
+
+fn kinds(folder: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("evidence.jsonl")).unwrap_or_default().lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["kind"].as_str().unwrap().to_string()).collect()
+}
+
+/// A test build has no way to Google, so the new identity a phone's login asks for fails; the witness asks for none.
+#[test]
+fn a_refused_witness_stops_and_asks_for_no_identity_while_a_phones_login_goes_on() {
+    let refused = || -> crate::mcs::Failure { Box::new(crate::mcs::LoginRefused("login refused, code 1".into())) };
+    let (mut phone, folder) = login_named("id1", "refused", crate::mcs::now());
+    assert!(phone.goes_on_after(&refused()));
+    assert_eq!(kinds(&folder), ["login_refused", "identity_failed"]);
+    let (mut witness, folder) = login_named("witness", "refused", crate::mcs::now() - 3600.0);
+    assert!(!witness.goes_on_after(&refused()));
+    assert_eq!(kinds(&folder), ["login_refused"]);
+    assert_eq!(Identity::load(&folder.join("witness.identity.json")).unwrap().android_id, 7, "kept: the next run tries it again");
+}
+
+#[test]
+fn a_witness_refused_with_a_day_old_identity_forgets_it() {
+    let (mut witness, folder) = login_named("witness", "forgets", crate::mcs::now() - 86_401.0);
+    assert!(!witness.goes_on_after(&(Box::new(crate::mcs::LoginRefused("code 1".into())) as crate::mcs::Failure)));
+    assert_eq!(kinds(&folder), ["login_refused", "identity_forgotten"]);
+    assert!(Identity::load(&folder.join("witness.identity.json")).unwrap().is_empty());
+}
+
+#[test]
+fn a_witness_tries_again_only_after_a_connection_that_held() {
+    let (mut witness, _) = login_named("witness", "again", crate::mcs::now());
+    assert!(!witness.goes_on_after(&"no MCS port answered".into()));
+    let closed = || -> crate::mcs::Failure { "the push server sent Close".into() };
+    witness.connected_at = Some(std::time::Instant::now());
+    assert!(!witness.goes_on_after(&closed()), "accepted and closed at once: not to insist");
+    witness.connected_at = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(61));
+    assert!(witness.goes_on_after(&closed()));
+    let (mut phone, _) = login_named("id1", "again", crate::mcs::now());
+    assert!(phone.goes_on_after(&"no MCS port answered".into()));
+}
+
+#[test]
+fn the_pool_is_settled_with_no_phones_or_when_every_login_answered() {
+    let mut pool = Pool::new(50, NEVER, Vec::new(), 0);
+    assert!(!pool.settled(), "cells.txt not read yet: unknown is not no phones");
+    pool.set_cells(BTreeSet::new(), 0.0);
+    assert!(pool.settled());
+    let started = starts(&pool.set_cells(cells(&[&medellin()]), 1.0));
+    assert!(!pool.settled());
+    pool.on_event(Event::LoggedIn(started[0].0.clone()));
+    assert!(pool.settled());
+    pool.set_cells(cells(&[&medellin(), &next_to_medellin()]), 2.0);
+    assert!(!pool.settled(), "a cell waits for its batch");
+}
+
+/// Its name on a phone's login would make the sink drop that phone's alerts.
+#[test]
+fn a_closed_or_lost_witness_never_becomes_a_phones_login() {
+    let mut pool = Pool::new(50, NEVER, Vec::new(), 0);
+    for event in [Event::LoggedIn("witness".into()), Event::Closed("witness".into()), Event::Lost("witness".into())] {
+        assert!(pool.on_event(event).is_empty());
+    }
+    assert!(pool.spares.is_empty());
+    assert_eq!(starts(&pool.set_cells(cells(&[&medellin()]), 0.0))[0].0, "id1");
+}

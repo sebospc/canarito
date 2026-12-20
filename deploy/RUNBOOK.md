@@ -463,3 +463,36 @@ until somebody deletes it in the dashboard (SSL/TLS, Edge Certificates); left th
 down, delete `~/.canarito-demo`, start again.
 
 Its calls count in the account's 100,000 a day (section 8, Limits).
+
+## 11. The witness: proving that Google's channel works
+
+Each listener run starts one more login, `witness`, once the phones' logins are in. It listens to 50 busy cities
+(`client/src/witness_cells.txt`). Whatever arrives there writes the row `PROVEN`, at most once an hour, and nothing else: no
+phone gets its alerts, and its failures warn no phone. `/v1/status` shows the last proof in `last_7_days.proven`. After 5
+days with none, the admin link says so.
+
+**Switch it off, with no new build.** One row does it. It counts from the next listener run, 30 minutes at most:
+
+    aws dynamodb put-item --table-name canarito-server --region us-east-1 --profile $OWNER \
+      --item '{"pk":{"S":"SETTING"},"sk":{"S":"witness-off"}}'
+
+The next run's first log line then says `0 witness cells`. To switch it on again, delete the row:
+
+    aws dynamodb delete-item --table-name canarito-server --region us-east-1 --profile $OWNER \
+      --key '{"pk":{"S":"SETTING"},"sk":{"S":"witness-off"}}'
+
+Faster, if Google starts refusing the phones' logins too: upload the previous `listener.zip` (section 2). A run already
+going keeps its code and its witness until it ends.
+
+**The first live run is the first test of 50 cities in one login from an AWS address.** Watch it for an hour:
+
+    aws logs tail /aws/lambda/canarito-listener --since 1h --follow --region us-east-1 --profile $OWNER \
+      | grep -E 'witness|login_refused|identity_failed'
+
+- `witness: logged in` once per run: fine.
+- `witness: login_refused`, or `witness: disconnected` within a minute of its login: it stops by itself until the next run,
+  which tries once more. It asks for a new identity at most once a day per set. The same in every run: switch it off.
+- `login_refused` on an `id` login, which is a phone's: switch the witness off at once.
+
+Then compare with the test listener on the owner's PC, which listens to the same cells: a push there on `wide` should appear
+here as a `witness:` line within about a minute. One there and not here is the first sign of a deaf server.

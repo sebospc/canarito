@@ -14,7 +14,7 @@
 //! so this function needs no SSM call and no secret in its environment. It is never logged.
 
 use crate::dynamo::{Condition, Dynamo, Item, Table};
-use crate::listener::{log, save_private, Evidence};
+use crate::listener::{log, save_private, Evidence, WITNESS};
 use crate::mcs::{http, https_post, now, Failure, Result};
 use crate::sigv4::{civil, Credentials};
 use serde_json::{json, Value};
@@ -40,6 +40,8 @@ const REFERENCE_WINDOW_S: f64 = 2.0 * 86400.0;
 const DOWN_KINDS: [&str; 3] = ["disconnected", "login_refused", "identity_failed"];
 const CRISIS_KINDS: [&str; 2] = ["sos_alert", "public_alert"];
 const CANARY_WAIT_S: f64 = 60.0;
+/// A running crisis comes again at every login: one proof an hour is enough.
+const PROVEN_EVERY_S: f64 = 3600.0;
 /// Evidence kinds the admin hears of, once each per run.
 const NOTICE_KINDS: [&str; 5] = ["login_refused", "identity_failed", "spare_failed", "cells_failed", "undecodable"];
 const RUNTIME: &str = "2018-06-01/runtime";
@@ -207,7 +209,11 @@ fn listen(table: &Arc<dyn Table>, admin: Option<&str>, base: &Path, set: &str, r
     let cells_path = home.join("cells.txt");
     let cells = write_cells(table.as_ref(), &cells_path, started, None)?;
     let identities = load_identities(table.as_ref(), set, &home)?;
-    log(&format!("set {set}: {} cells, {identities} identities from the table", cells.len()));
+    let (witness, switch_error) = match witness_cells(table.as_ref()) {
+        Ok(witness) => (witness, None),
+        Err(error) => (Vec::new(), Some(format!("no witness in this run, its switch could not be read: {error}"))),
+    };
+    log(&format!("set {set}: {} cells, {identities} identities from the table, {} witness cells", cells.len(), witness.len()));
     let evidence = Arc::new(Evidence::new(home.join("evidence.jsonl"))?);
     let start = Instant::now();
     let stop = Arc::new(AtomicBool::new(false));
@@ -220,7 +226,8 @@ fn listen(table: &Arc<dyn Table>, admin: Option<&str>, base: &Path, set: &str, r
         std::thread::Builder::new().name("sink".into()).spawn(move || {
             let mut sink = Sink::new(&set);
             let mut reader = LineReader::new(evidence_path);
-            let mut pending: Vec<Write> = Vec::new();
+            // From here, so a slow admin link never holds up the phones' logins.
+            let mut pending: Vec<Write> = switch_error.and_then(|error| sink.notice("witness switch", &error)).into_iter().collect();
             let mut last_refresh = Instant::now();
             let mut cells = cells;
             loop {
@@ -260,7 +267,7 @@ fn listen(table: &Arc<dyn Table>, admin: Option<&str>, base: &Path, set: &str, r
     let stop_at = start + left.saturating_sub(STOP_BEFORE);
     let exit_at = start + left.saturating_sub(EXIT_BEFORE);
     crate::pool::run_shared(home.join("cells.txt"), TOPICS_PER_IDENTITY, crate::DEFRAG_HOUR_UTC, &home, evidence,
-                            Some(stop_at), Some(exit_at), stop.clone());
+                            Some(stop_at), Some(exit_at), stop.clone(), witness);
     done.store(true, Ordering::Relaxed);
     let (lines, writes, unwritten) = sink.join().map_err(|_| "the sink thread panicked")?;
     if unwritten > 0 {
@@ -289,6 +296,15 @@ pub fn live(rows: Vec<Item>, now: f64) -> impl Iterator<Item = Item> {
     rows.into_iter().filter(move |row| row.get("expires").and_then(Value::as_f64).is_none_or(|expires| expires >= now))
 }
 
+/// The witness's cells, or none when the row SETTING / witness-off exists: that row switches it off from the next run
+/// on, with no new build (deploy/RUNBOOK.md section 11).
+pub fn witness_cells(table: &dyn Table) -> Result<Vec<String>> {
+    if table.query("SETTING")?.iter().any(|row| row.get("sk").is_some_and(|sk| sk == "witness-off")) {
+        return Ok(Vec::new());
+    }
+    Ok(include_str!("witness_cells.txt").lines().filter(|line| !line.starts_with('#')).map(String::from).collect())
+}
+
 fn load_identities(table: &dyn Table, set: &str, home: &Path) -> Result<usize> {
     let mut count = 0;
     for row in table.query(&format!("ID#{set}"))? {
@@ -306,7 +322,7 @@ fn load_identities(table: &dyn Table, set: &str, home: &Path) -> Result<usize> {
 }
 
 fn valid_identity_name(name: &str) -> bool {
-    name.strip_prefix("id").is_some_and(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
+    name == WITNESS || name.strip_prefix("id").is_some_and(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
 }
 
 /// What one evidence line asks of the table and the admin link.
@@ -343,13 +359,16 @@ pub struct Sink {
     logins: BTreeMap<String, Login>,
     last_login: BTreeMap<String, LoginLog>,
     noticed: BTreeSet<String>,
+    /// When the witness last wrote the PROVEN row.
+    proven_at: f64,
     pub lines: u64,
     pub writes: u64,
 }
 
 impl Sink {
     pub fn new(set: &str) -> Sink {
-        Sink { set: set.into(), logins: BTreeMap::new(), last_login: BTreeMap::new(), noticed: BTreeSet::new(), lines: 0, writes: 0 }
+        Sink { set: set.into(), logins: BTreeMap::new(), last_login: BTreeMap::new(), noticed: BTreeSet::new(),
+               proven_at: 0.0, lines: 0, writes: 0 }
     }
 
     fn login_row(&self, name: &str, login: &Login, at: f64) -> Item {
@@ -373,6 +392,9 @@ impl Sink {
         let kind = line.get("kind").and_then(Value::as_str).unwrap_or("");
         let at = line.get("at").and_then(Value::as_f64).unwrap_or(0.0);
         let name = line.get("identity").and_then(Value::as_str).unwrap_or("").to_string();
+        if name == WITNESS {
+            return self.see_witness(kind, line, at);
+        }
         let mut writes = Vec::new();
         if NOTICE_KINDS.contains(&kind) {
             let error = line.get("error").and_then(Value::as_str).unwrap_or("");
@@ -417,6 +439,32 @@ impl Sink {
             writes.extend(self.push(line, &name, at));
         }
         writes
+    }
+
+    /// The witness proves the channel and nothing else. No ALERT row: that is what starts the fan-out to the phones. No
+    /// LOGIN row: its failure would make every phone say that alerts may not arrive. No LOGINLOG row: the canary
+    /// would take its 50 cells for a phone's.
+    /// Its refused logins and lost connections go to the log only; the admin link hears of a forgotten identity (at
+    /// most one a day per set), and lambda_app.py tells when nothing proved the channel for days.
+    fn see_witness(&mut self, kind: &str, line: &Value, at: f64) -> Vec<Write> {
+        let live = |alert: &Value| alert["mode"] == "live";
+        match kind {
+            "checkin" => vec![Write::Identity(WITNESS.into())],
+            "identity_forgotten" => {
+                let notice = self.notice("witness refused", "Google refused the witness login; the next run asks for a new identity");
+                std::iter::once(Write::Identity(WITNESS.into())).chain(notice).collect()
+            }
+            "undecodable" => {
+                let error = line.get("error").and_then(Value::as_str).unwrap_or("");
+                self.notice("witness undecodable", &format!("{WITNESS}: {kind}: {error}")).into_iter().collect()
+            }
+            "push" if at - self.proven_at >= PROVEN_EVERY_S
+                && line.get("alerts").and_then(Value::as_array).is_some_and(|alerts| alerts.iter().any(live)) => {
+                self.proven_at = at;
+                vec![Write::Put(object(json!({"pk": "PROVEN", "sk": "-", "at": at as u64, "by": WITNESS})))]
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn push(&mut self, line: &Value, name: &str, at: f64) -> Vec<Write> {

@@ -4,7 +4,7 @@
 //!
 //! `Pool` decides and does no I/O, so every rule is tested without a socket; `run_shared` carries it out.
 
-use crate::listener::{log, Evidence, Listener};
+use crate::listener::{log, Evidence, Listener, WITNESS};
 use crate::mcs::{checkin, now, Identity};
 use crate::s2::{cell_center, distance_km};
 use serde_json::json;
@@ -62,6 +62,8 @@ pub struct Pool {
     per_identity: usize,
     defrag_hour: u64,
     desired: BTreeSet<String>,
+    /// cells.txt was read at least once, so an empty `desired` means no phones.
+    cells_known: bool,
     logins: BTreeMap<String, Login>,
     pub spares: VecDeque<String>,
     pending: BTreeSet<String>,
@@ -80,7 +82,7 @@ pub struct Pool {
 impl Pool {
     /// `identities`: names already checked in on disk, reused before any new checkin.
     pub fn new(per_identity: usize, defrag_hour: u64, identities: Vec<String>, next_number: u64) -> Pool {
-        Pool { per_identity: per_identity.max(1), defrag_hour, desired: BTreeSet::new(), logins: BTreeMap::new(),
+        Pool { per_identity: per_identity.max(1), defrag_hour, desired: BTreeSet::new(), cells_known: false, logins: BTreeMap::new(),
                spares: identities.into(), pending: BTreeSet::new(), pending_since: None, urgent: false,
                retiring: Vec::new(), replacements: BTreeSet::new(), retiring_since: 0.0, refilling: false, last_refill: None,
                last_defrag_day: None, next_number }
@@ -89,6 +91,11 @@ impl Pool {
     /// The cells logins are listening to, or will once they answer.
     pub fn covered(&self) -> BTreeSet<String> {
         self.logins.values().flat_map(|login| login.cells.iter().cloned()).collect()
+    }
+
+    /// Every cell a phone needs is on a login that answered; true with no phones. The witness waits for this.
+    pub fn settled(&self) -> bool {
+        self.cells_known && self.pending.is_empty() && self.logins.values().all(|login| login.up)
     }
 
     fn take_identity(&mut self) -> String {
@@ -126,6 +133,7 @@ impl Pool {
         }
         // Cells that left stay on their login until the defrag: dropping one would mean a new login now.
         self.desired = desired;
+        self.cells_known = true;
         self.tick(now)
     }
 
@@ -237,6 +245,8 @@ impl Pool {
                 }
                 self.close_retired()
             }
+            // Never a spare: a phone's login under this name would have its alerts dropped by the sink.
+            Event::Closed(name) if name == WITNESS => Vec::new(),
             // Its thread is gone, so the identity is free again: no checkin needed to reuse it.
             Event::Closed(name) => {
                 self.spares.push_back(name);
@@ -332,9 +342,11 @@ fn known_identities(home: &Path) -> (Vec<String>, u64) {
 }
 
 /// Runs until `stop_at` or `stop_now` (the Lambda lost its lease), or for ever without either; then retires every
-/// login and waits for its "closed" line until `exit_at`.
+/// login and waits for its "closed" line until `exit_at`. `witness`: the cells of the witness login, empty for none. It
+/// starts once, when every phone's cell is heard.
+#[allow(clippy::too_many_arguments)]
 pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, home: &Path, evidence: Arc<Evidence>,
-                  stop_at: Option<Instant>, exit_at: Option<Instant>, stop_now: Arc<AtomicBool>) {
+                  stop_at: Option<Instant>, exit_at: Option<Instant>, stop_now: Arc<AtomicBool>, mut witness: Vec<String>) {
     let (identities, highest) = known_identities(home);
     let mut pool = Pool::new(per_identity, defrag_hour, identities, highest);
     let mut cells = CellsFile::new(cells_path);
@@ -368,6 +380,9 @@ pub fn run_shared(cells_path: PathBuf, per_identity: usize, defrag_hour: u64, ho
             actions.extend(pool.on_event(event));
         }
         actions.extend(pool.tick(now()));
+        if !witness.is_empty() && pool.settled() {
+            actions.push(Action::Start { name: WITNESS.into(), cells: std::mem::take(&mut witness) });
+        }
         for action in actions {
             carry_out(action, home, &evidence, &events, &mut stops);
         }

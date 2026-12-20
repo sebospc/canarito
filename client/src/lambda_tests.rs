@@ -2,7 +2,7 @@
 //! conditions, the sink's rules, the Runtime API, and a whole run on a table in memory.
 
 use crate::dynamo::{from_attributes, to_attributes, Condition, Item, Table};
-use crate::lambda::{invoke, is_live_earthquake, live, metric_line, next_invocation, utc_date, Invocation, LineReader, Sink, Write};
+use crate::lambda::{invoke, is_live_earthquake, live, metric_line, next_invocation, utc_date, witness_cells, Invocation, LineReader, Sink, Write};
 use crate::mcs::{now, Result};
 use crate::sigv4::{amz_date, sign, Credentials};
 use serde_json::{json, Value};
@@ -269,6 +269,8 @@ fn an_answer_without_an_id_is_not_an_invocation() {
 #[derive(Default)]
 struct FakeTable {
     rows: Mutex<BTreeMap<(String, String), Item>>,
+    /// Reading this partition fails.
+    broken_pk: Option<&'static str>,
 }
 
 fn key(item: &Item) -> (String, String) {
@@ -296,6 +298,9 @@ impl Table for FakeTable {
     }
 
     fn query(&self, pk: &str) -> Result<Vec<Item>> {
+        if self.broken_pk == Some(pk) {
+            return Err("throttled".into());
+        }
         Ok(self.rows.lock().unwrap().iter().filter(|((row_pk, _), _)| row_pk == pk).map(|(_, row)| row.clone()).collect())
     }
 }
@@ -382,4 +387,117 @@ fn a_run_ends_before_its_deadline_and_releases_its_lease() {
     assert_eq!(result["lease_lost"], false);
     assert!(fake.query("LEASE").unwrap().is_empty(), "released");
     std::fs::remove_dir_all(home).ok();
+}
+
+// ---------------------------------------------------------------- the witness
+
+fn quake_push(at: f64, name: &str, mode: &str) -> Value {
+    json!({"at": at, "kind": "push", "identity": name, "sha": "aa",
+           "alerts": [{"id": "8fae3-2026-12-08T19:51:42.677Z", "kind": "earthquake", "mode": mode, "magnitude": 4.45}]})
+}
+
+#[test]
+fn the_witness_writes_a_proof_and_never_an_alert_a_login_or_a_login_log() {
+    let mut sink = Sink::new("A");
+    assert!(login(&mut sink, "witness", 10_000.0).is_empty());
+    for kind in ["alive", "disconnected", "login_refused", "identity_failed", "closed"] {
+        assert!(sink.see(&json!({"at": 10_001.0, "kind": kind, "identity": "witness", "error": "x"})).is_empty(), "{kind}");
+    }
+    assert!(sink.see(&quake_push(10_002.0, "witness", "test")).is_empty(), "a test alert proves nothing");
+    assert!(sink.see(&json!({"at": 10_002.0, "kind": "push", "identity": "witness", "alerts": []})).is_empty());
+    let proof = |at: u64| vec![Write::Put(item(json!({"pk": "PROVEN", "sk": "-", "at": at, "by": "witness"})))];
+    assert_eq!(sink.see(&crisis_push(10_003.7, "witness", "aa")), proof(10_003));
+    assert!(sink.see(&quake_push(10_004.0, "witness", "live")).is_empty(), "one proof an hour");
+    assert_eq!(sink.see(&quake_push(13_604.0, "witness", "live")), proof(13_604));
+    // The same quake on a phone's login is still its alert.
+    login(&mut sink, "id1", 13_604.0);
+    assert!(sink.see(&quake_push(13_605.0, "id1", "live")).iter().any(|write| matches!(write, Write::PutNew(row) if row["pk"] == "ALERT")));
+}
+
+#[test]
+fn a_witness_failure_never_uses_up_the_notice_of_a_phones_login() {
+    let mut sink = Sink::new("A");
+    let forgotten = sink.see(&json!({"at": 1.0, "kind": "identity_forgotten", "identity": "witness"}));
+    assert!(matches!(&forgotten[..], [Write::Identity(name), Write::Notice(_)] if name == "witness"));
+    sink.see(&json!({"at": 1.0, "kind": "login_refused", "identity": "witness", "error": "x"}));
+    assert!(matches!(&sink.see(&json!({"at": 1.0, "kind": "undecodable", "identity": "witness", "error": "x"}))[..], [Write::Notice(_)]));
+    for kind in ["login_refused", "undecodable"] {
+        let told = sink.see(&json!({"at": 2.0, "kind": kind, "identity": "id1", "error": "code 1"}));
+        assert!(told.iter().any(|write| matches!(write, Write::Notice(_))), "{kind}");
+    }
+    assert_eq!(sink.see(&json!({"at": 3.0, "kind": "checkin", "identity": "witness"})), vec![Write::Identity("witness".into())]);
+}
+
+#[test]
+fn the_witness_has_50_cells_unless_its_row_says_off() {
+    let fake = FakeTable::default();
+    let cells = witness_cells(&fake).unwrap();
+    assert_eq!(cells.len(), 50);
+    assert!(cells.iter().all(|cell| crate::s2::cell_center(cell).is_some()), "{cells:?}");
+    fake.put(&item(json!({"pk": "SETTING", "sk": "witness-off"})), None).unwrap();
+    assert!(witness_cells(&fake).unwrap().is_empty());
+}
+
+/// A whole run, ended by taking its lease after 3 s; the kinds of evidence each login left, in order.
+fn kinds_by_login(test: &str, fake: FakeTable, rows: &[Value]) -> (BTreeMap<String, Vec<String>>, Arc<FakeTable>) {
+    let fake = Arc::new(fake);
+    let identity = crate::mcs::Identity { android_id: 1, security_token: 2, ..Default::default() }.to_json().to_string();
+    for name in ["id1", "id2", "id3", "witness"] {
+        fake.put(&item(json!({"pk": "ID#W", "sk": name, "identity": identity})), None).unwrap();
+    }
+    for row in rows {
+        fake.put(&item(row.clone()), None).unwrap();
+    }
+    let thief = {
+        let fake = fake.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let mut lease = fake.query("LEASE").unwrap().remove(0);
+            lease.insert("run_id".into(), json!("thief"));
+            fake.put(&lease, None).unwrap();
+        })
+    };
+    let (table, home): (Arc<dyn Table>, _) = (fake.clone(), base(test));
+    let deadline_ms = ((now() + 900.0) * 1000.0) as u64;
+    invoke(&table, &home, &Invocation { request_id: test.into(), deadline_ms, event: json!({"set": "W"}) }).unwrap();
+    thief.join().unwrap();
+    let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in std::fs::read_to_string(home.join("W/evidence.jsonl")).unwrap().lines() {
+        let line: Value = serde_json::from_str(line).unwrap();
+        if let Some(name) = line["identity"].as_str() {
+            kinds.entry(name.into()).or_default().push(line["kind"].as_str().unwrap().into());
+        }
+    }
+    std::fs::remove_dir_all(home).ok();
+    (kinds, fake)
+}
+
+/// Nothing answers in a test build, so the witness's one try fails: it ends there and does not insist.
+#[test]
+fn a_run_with_no_phones_starts_the_witness_and_it_tries_once() {
+    let (kinds, fake) = kinds_by_login("witness-alone", FakeTable::default(), &[]);
+    assert_eq!(kinds["witness"], ["disconnected", "closed"]);
+    for pk in ["LOGIN", "ALERT", "PROVEN"] {
+        assert!(fake.query(pk).unwrap().is_empty(), "{pk}");
+    }
+    assert!(!fake.rows.lock().unwrap().keys().any(|(pk, _)| pk.starts_with("LOGINLOG")));
+}
+
+#[test]
+fn the_witness_waits_for_the_phones_logins_and_its_row_keeps_it_off() {
+    let phone = json!({"pk": "CELL", "sk": "8fd0d", "expires": now() + 86400.0});
+    let (kinds, _) = kinds_by_login("witness-waits", FakeTable::default(), &[phone]);
+    assert!(kinds["id1"].contains(&"disconnected".to_string()), "{kinds:?}");
+    assert!(!kinds.contains_key("witness"), "the phone's login never answered: {kinds:?}");
+    let (kinds, _) = kinds_by_login("witness-off", FakeTable::default(), &[json!({"pk": "SETTING", "sk": "witness-off"})]);
+    assert!(!kinds.contains_key("witness"), "{kinds:?}");
+}
+
+/// Its switch may say off, so unknown means off. No phones here: with one, the witness would wait for it anyway.
+#[test]
+fn a_run_whose_witness_switch_cannot_be_read_goes_on_without_it() {
+    let broken = || FakeTable { broken_pk: Some("SETTING"), ..Default::default() };
+    assert!(witness_cells(&broken()).is_err());
+    let (kinds, _) = kinds_by_login("witness-unread", broken(), &[]);
+    assert!(!kinds.contains_key("witness"), "{kinds:?}");
 }

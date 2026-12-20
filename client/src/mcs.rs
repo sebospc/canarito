@@ -15,8 +15,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub type Failure = Box<dyn Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Failure>;
 
-const CHECKIN_URL: &str = "https://android.clients.google.com/checkin";
-const MCS_HOST: &str = "mtalk.google.com";
+// A test never reaches Google: nothing answers at these addresses on this computer.
+const CHECKIN_URL: &str = if cfg!(test) { "https://127.0.0.1/checkin" } else { "https://android.clients.google.com/checkin" };
+const MCS_HOST: &str = if cfg!(test) { "127.0.0.1" } else { "mtalk.google.com" };
 const MCS_PORTS: [u16; 2] = [5228, 443]; // 443 for networks that block 5228, as Chrome does
 pub const MCS_VERSION: u8 = 41;
 pub const TAG_PING: u8 = 0;

@@ -21,6 +21,13 @@ use std::time::{Duration, Instant};
 /// A refused login gets a new identity. More than this a day means something else is wrong.
 const NEW_IDENTITIES_PER_DAY: usize = 3;
 const SEEN_PAYLOADS: usize = 512;
+/// The cloud listener's login that only proves Google's channel works: cities with frequent alerts, and no phone's
+/// cells. The sink keeps its alerts away from the phones by this name.
+pub const WITNESS: &str = "witness";
+/// A refused witness asks for a new identity at most this often.
+const WITNESS_IDENTITY_S: f64 = 86400.0;
+/// A witness connection that Google closes sooner than this counts as a login that failed.
+const WITNESS_STEADY: Duration = Duration::from_secs(60);
 
 pub fn log(message: &str) {
     let seconds = now() as u64;
@@ -86,6 +93,8 @@ pub struct Listener {
     // ponytail: linear scan of 512 hashes per push; a HashSet if pushes ever come by the thousand.
     seen: VecDeque<String>,
     new_identities: VecDeque<f64>,
+    /// When Google answered the current session's login.
+    pub connected_at: Option<Instant>,
     /// Shared mode: set by the pool to retire this login; the pool hears of logins and closes here.
     stop: Option<Arc<AtomicBool>>,
     events: Option<Sender<Event>>,
@@ -100,7 +109,7 @@ impl Listener {
         });
         let topics = places.iter().map(|place| format!("ea.{}", place.cell)).collect();
         Listener { name: name.into(), places, evidence, notify_url, identity_path, identity, topics,
-                   seen: VecDeque::new(), new_identities: VecDeque::new(), stop: None, events: None }
+                   seen: VecDeque::new(), new_identities: VecDeque::new(), connected_at: None, stop: None, events: None }
     }
 
     /// A login of the shared server: cells with no place names, retired by the pool through `stop`.
@@ -156,11 +165,13 @@ impl Listener {
     }
 
     fn session(&mut self, connection: &mut Connection) -> Result<(), Failure> {
+        self.connected_at = None;
         if self.identity.is_empty() || self.identity.checkin_due() {
             self.refresh_identity(false)?;
         }
         *connection = Connection::new(self.identity.clone(), self.topics.clone());
         connection.connect()?;
+        self.connected_at = Some(Instant::now());
         log(&format!("{}: logged in, listening to {}", self.name, self.topics.join(", ")));
         self.evidence.write("login", json!({"identity": self.name, "topics": self.topics}));
         self.tell(Event::LoggedIn(self.name.clone()));
@@ -191,15 +202,10 @@ impl Listener {
             if self.stopped() {
                 break;
             }
-            if let Err(failure) = outcome {
-                if failure.is::<LoginRefused>() {
-                    self.report("login_refused", &failure);
-                    if let Err(failure) = self.refresh_identity(true) {
-                        self.report("identity_failed", &failure);
-                    }
-                } else {
-                    self.report("disconnected", &failure);
-                }
+            if outcome.is_err_and(|failure| !self.goes_on_after(&failure)) {
+                // It ends on purpose: without this, LostLine would report a thread that broke.
+                self.stop.iter().for_each(|stop| stop.store(true, Ordering::Relaxed));
+                break;
             }
             backoff = if started.elapsed() >= Duration::from_secs(60) { 3.0 } else { (backoff * 2.0).min(60.0) };
             let wake = Instant::now() + Duration::from_secs_f64(backoff + jitter(backoff / 2.0));
@@ -208,6 +214,32 @@ impl Listener {
             }
         }
         self.finish();
+    }
+
+    /// Whether this login tries again. The witness does only when a connection that held for a minute dropped.
+    /// Anything else ends it until the next run, so Google never sees it insist from the address the phones' logins use.
+    pub fn goes_on_after(&mut self, failure: &Failure) -> bool {
+        let refused = failure.is::<LoginRefused>();
+        self.report(if refused { "login_refused" } else { "disconnected" }, failure);
+        if self.name == WITNESS {
+            if refused && now() - self.identity.last_checkin >= WITNESS_IDENTITY_S {
+                self.forget_identity();
+            }
+            return self.connected_at.is_some_and(|since| since.elapsed() >= WITNESS_STEADY);
+        }
+        if refused && let Err(failure) = self.refresh_identity(true) {
+            self.report("identity_failed", &failure);
+        }
+        true
+    }
+
+    /// The next run finds an empty identity and checks in a new one.
+    fn forget_identity(&mut self) {
+        self.identity = Identity::default();
+        match save_private(&self.identity_path, &self.identity.to_json()) {
+            Ok(()) => self.evidence.write("identity_forgotten", json!({"identity": self.name})),
+            Err(error) => self.report("identity_failed", &error.into()),
+        }
     }
 
     /// One "alive" line per heartbeat while the server keeps answering, so a reader of the evidence can

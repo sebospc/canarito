@@ -162,7 +162,7 @@ fn listen(options: ListenOptions) -> Result<(), String> {
     if let Some(cells) = options.cells {
         pool::run_shared(cells, options.topics_per_identity.unwrap_or(SHARED_TOPICS_PER_IDENTITY),
                          options.defrag_hour.unwrap_or(DEFRAG_HOUR_UTC), &home, evidence, stop_at, exit_at,
-                         Arc::new(AtomicBool::new(false)));
+                         Arc::new(AtomicBool::new(false)), Vec::new());
         return Ok(());
     }
     let stop = Arc::new(AtomicBool::new(false));
