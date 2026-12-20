@@ -71,7 +71,7 @@ One `ButtonStyle` pair (`CanaritoButtonStyle`: filled and outlined) with a press
 Surface fill, 14 pt radius, 16 pt padding. Used for the server line and for warnings. Never nested.
 
 ### Navigation
-A single home screen. Sheets for pairing details and settings. System navigation bar in sheets. No tab bar: there is one thing to look at.
+A single home screen. Sheets for pairing details, settings and the server's last 7 days. That last one starts with what happens now, in home's words, and its bar has a symbol for each day and a sentence under it. System navigation bar in sheets. No tab bar: there is one thing to look at.
 
 ### Icons
 SF Symbols only, drawn at the surrounding text size. The bird is the single custom image.

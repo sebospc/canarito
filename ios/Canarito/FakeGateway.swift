@@ -15,6 +15,12 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var joinedAt = Date.distantPast
     private static var isListening: Bool { Date() >= joinedAt + UserDefaults.standard.double(forKey: "listensAfter") }
 
+    /// `-gatewayWeek YES`: the status says how the last 7 days went, as a server with a record does.
+    private static var week: String {
+        guard UserDefaults.standard.bool(forKey: "gatewayWeek") else { return "" }
+        return #","last_7_days":{"label":"stable","since":1,"percent_up":100,"outage_count":0,"outages":[],"proven":null}"#
+    }
+
     static func answer(method: String, path: String) -> (status: Int, body: String) {
         switch (method, path) {
         case ("POST", "/v1/handles"): (200, #"{"handle":"fake-handle"}"#)
@@ -23,7 +29,7 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         case ("PUT", "/v1/device"), ("DELETE", "/v1/device"), ("POST", "/v1/position"), ("POST", "/v1/test"): (204, "")
         case ("GET", "/v1/status") where !isListening:
             (200, #"{"receptor":"canarito","covered":false,"receptor_up":true,"relay_ok":true,"following":true,"listening":false,"channel_ok":true}"#)
-        case ("GET", "/v1/status"): (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true}"#)
+        case ("GET", "/v1/status"): (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true\#(week)}"#)
         default: (404, #"{"error":"bad_request"}"#)
         }
     }

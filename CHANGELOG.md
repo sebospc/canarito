@@ -7,6 +7,12 @@ Two numbers look alike here. **0.1 and 0.2 are versions of the iPhone app**, as 
 has no version of its own: `git pull` gives you the latest, and its changes are listed under the app version
 they came with.
 
+## Next app version (not released yet)
+
+### Added
+
+- The server card on home says how the server's last 7 days went: stable, intermittent or unstable. Tap it to see each day, the latest outages with their cause, and when an alert last came through. A problem now always goes first. It needs a server that keeps this record, the Canarito server or your own after a `git pull`. With an older one the card stays as it was.
+
 ## 0.2.1 (not released yet)
 
 ### Fixed

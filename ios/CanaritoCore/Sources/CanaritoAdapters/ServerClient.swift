@@ -55,11 +55,13 @@ public struct ServerClient: CanaritoService {
         struct Answer: Decodable {
             let receptor: String, covered: Bool, receptor_up: Bool, relay_ok: Bool, following: Bool
             let listening: Bool?, channel_ok: Bool?
+            let last_7_days: Lenient<WeekAnswer>?
         }
         let answer: Answer = try await send(.get, pairing.server, "/v1/status", body: Optional<RoundedPosition>.none, key: deviceKey)
         return ServerStatus(receptor: answer.receptor, covered: answer.covered, receptorUp: answer.receptor_up,
                             relayOK: answer.relay_ok, following: answer.following,
-                            listening: answer.listening, channelOK: answer.channel_ok)
+                            listening: answer.listening, channelOK: answer.channel_ok,
+                            week: answer.last_7_days?.value?.week)
     }
 
     public func requestTestAlert(pairing: Pairing, deviceKey: String) async throws(TestAlertFailure) {
@@ -69,6 +71,36 @@ public struct ServerClient: CanaritoService {
             throw .tooSoon
         } catch {
             throw .failed(error)
+        }
+    }
+
+    /// Whatever is wrong inside, the answer around it is still read.
+    private struct Lenient<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: any Decoder) { value = try? Value(from: decoder) }
+    }
+
+    /// `last_7_days` (4d). Read whole or not at all: half a week could look better than it was.
+    private struct WeekAnswer: Decodable {
+        struct Outage: Decodable { let start: Double, end: Double?, kind: String, counted: Bool }
+        struct Proof: Decodable { let at: Double, by: String }
+        let label: String, since: Double, outage_count: Int, outages: [Outage], proven: Proof?
+
+        var week: ServerWeek? {
+            let possibleTimes = 0..<4_102_444_800.0 // up to 2100: anything else is not a date to put on a screen
+            guard possibleTimes.contains(since), possibleTimes.contains(proven?.at ?? 0), outages.allSatisfy({ outage in
+                let end = outage.end ?? outage.start
+                return possibleTimes.contains(outage.start) && possibleTimes.contains(end) && end >= outage.start
+            }) else { return nil }
+            let readOutages = outages.map { outage in
+                ServerWeek.Outage(start: Date(timeIntervalSince1970: outage.start), end: outage.end.map { Date(timeIntervalSince1970: $0) },
+                                  cause: ServerWeek.Cause(rawValue: outage.kind) ?? .unknown, isCounted: outage.counted)
+            }
+            let proof = proven.map { proven in
+                ServerWeek.Proof(at: Date(timeIntervalSince1970: proven.at), source: ServerWeek.Proof.Source(rawValue: proven.by) ?? .unknown)
+            }
+            return ServerWeek(label: ServerWeek.Label(rawValue: label) ?? .unknown, since: Date(timeIntervalSince1970: since),
+                              outages: readOutages, outageCount: outage_count, proof: proof)
         }
     }
 

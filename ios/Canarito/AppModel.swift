@@ -134,6 +134,12 @@ final class AppModel {
                                               wantsOwnServer: wantsOwnServer, wantsShared: wantsShared, sharedFull: sharedFull))
     }
 
+    /// How the server's last 7 days went, with the time of the answer that said it. nil: nothing is known about them.
+    var week: (days: ServerWeek, asOf: Date)? {
+        guard case .ok(let answer, let at) = status, let week = answer.week else { return nil }
+        return (week, at)
+    }
+
     var isOnShared: Bool { sharedServer?.isServer(of: pairing) == true }
 
     var locationNotice: LocationNotice? { HomeState.locationNotice(location: locationAccess, status: status) }

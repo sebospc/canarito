@@ -1,6 +1,57 @@
 {
   "sourceLanguage": "es",
   "strings": {
+    "%lld con cortes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld con cortes"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld with outages"
+          }
+        }
+      }
+    },
+    "%lld sin cortes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sin cortes"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld with no outage"
+          }
+        }
+      }
+    },
+    "%lld sin datos completos": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sin datos completos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld without complete data"
+          }
+        }
+      }
+    },
     "A tu servidor: tu posición redondeada a 1 km, al vincularlo y cuando te mueves, el nombre genérico del dispositivo, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.": {
       "extractionState": "manual",
       "localizations": {
@@ -120,6 +171,23 @@
         }
       }
     },
+    "Abre cómo le fue al servidor en los últimos 7 días": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre cómo le fue al servidor en los últimos 7 días"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens how the server did in the last 7 days"
+          }
+        }
+      }
+    },
     "Abre los ajustes del servidor": {
       "extractionState": "manual",
       "localizations": {
@@ -184,6 +252,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turn on notifications"
+          }
+        }
+      }
+    },
+    "Ahora": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
           }
         }
       }
@@ -511,6 +596,23 @@
         }
       }
     },
+    "Causa desconocida": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Causa desconocida"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown cause"
+          }
+        }
+      }
+    },
     "Cerrar": {
       "extractionState": "manual",
       "localizations": {
@@ -647,6 +749,23 @@
         }
       }
     },
+    "Cortes y reinicios que no están en la lista: %lld.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes y reinicios que no están en la lista: %lld."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outages and restarts not in the list: %lld."
+          }
+        }
+      }
+    },
     "Cuando el receptor de tu servidor recibe una alerta temprana de sismo, tu iPhone suena. Para eso te pide permiso de notificaciones: puedes decir que no y activarlo después.": {
       "extractionState": "manual",
       "localizations": {
@@ -715,6 +834,23 @@
         }
       }
     },
+    "De los últimos 7 días, %@. El de la derecha es el más reciente.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De los últimos 7 días, %@. El de la derecha es el más reciente."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Of the last 7 days, %@. The one on the right is the latest."
+          }
+        }
+      }
+    },
     "Dejarás de recibir avisos de este servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -728,6 +864,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "You will stop receiving alerts from this server."
+          }
+        }
+      }
+    },
+    "Desconocido": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconocido"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
           }
         }
       }
@@ -783,6 +936,40 @@
         }
       }
     },
+    "Duró %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duró %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It lasted %@."
+          }
+        }
+      }
+    },
+    "Duró al menos %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duró al menos %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It lasted at least %@."
+          }
+        }
+      }
+    },
     "El %@ aceptaste la política del %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -834,6 +1021,23 @@
         }
       }
     },
+    "El receptor no podía recibir alertas": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El receptor no podía recibir alertas"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The receptor could not receive alerts"
+          }
+        }
+      }
+    },
     "El receptor que te cubre está apagado. Avisa a quien administra el servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -847,6 +1051,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "The receptor that covers you is off. Tell whoever runs the server."
+          }
+        }
+      }
+    },
+    "El registro empieza el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El registro empieza el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The record starts on %@."
           }
         }
       }
@@ -1055,6 +1276,74 @@
         }
       }
     },
+    "El servidor dio una respuesta que esta versión de la app no conoce.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor dio una respuesta que esta versión de la app no conoce."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server gave an answer that this version of the app does not know."
+          }
+        }
+      }
+    },
+    "El servidor estuvo apagado o en reposo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor estuvo apagado o en reposo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server was off or asleep"
+          }
+        }
+      }
+    },
+    "El servidor no lograba enviar avisos": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor no lograba enviar avisos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not send alerts"
+          }
+        }
+      }
+    },
+    "El servidor no recibía alertas": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor no recibía alertas"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server was not receiving alerts"
+          }
+        }
+      }
+    },
     "El servidor no sabe dónde estás": {
       "extractionState": "manual",
       "localizations": {
@@ -1085,6 +1374,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "The server refused the link (%@)."
+          }
+        }
+      }
+    },
+    "El servidor recibió algo por su canal de alertas. Fue el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor recibió algo por su canal de alertas. Fue el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server received something through its alert channel. It was on %@."
+          }
+        }
+      }
+    },
+    "El servidor recibió una alerta de sismo real. Fue el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor recibió una alerta de sismo real. Fue el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server received a real earthquake alert. It was on %@."
           }
         }
       }
@@ -1276,6 +1599,23 @@
         }
       }
     },
+    "Estable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estable"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable"
+          }
+        }
+      }
+    },
     "Estado": {
       "extractionState": "manual",
       "localizations": {
@@ -1289,6 +1629,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Status"
+          }
+        }
+      }
+    },
+    "Estado del servidor": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado del servidor"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server status"
           }
         }
       }
@@ -1429,6 +1786,40 @@
         }
       }
     },
+    "Inestable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inestable"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unstable"
+          }
+        }
+      }
+    },
+    "Intermitente": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intermitente"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intermittent"
+          }
+        }
+      }
+    },
     "Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela.": {
       "extractionState": "manual",
       "localizations": {
@@ -1565,6 +1956,23 @@
         }
       }
     },
+    "Mantenimiento: reinicio programado del receptor": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenimiento: reinicio programado del receptor"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenance: planned restart of the receptor"
+          }
+        }
+      }
+    },
     "Muchos iPhone se unieron desde tu red en la última hora. Vuelve a intentarlo más tarde.": {
       "extractionState": "manual",
       "localizations": {
@@ -1599,6 +2007,23 @@
         }
       }
     },
+    "No hay cortes registrados.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay cortes registrados."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No outages recorded."
+          }
+        }
+      }
+    },
     "No hay cámara disponible.": {
       "extractionState": "manual",
       "localizations": {
@@ -1612,6 +2037,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "No camera available."
+          }
+        }
+      }
+    },
+    "No hay señales de falla, pero una alerta real todavía no lo ha demostrado.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay señales de falla, pero una alerta real todavía no lo ha demostrado."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sign of a fault, but not proven yet by a real alert."
           }
         }
       }
@@ -1701,6 +2143,23 @@
         }
       }
     },
+    "No sabemos cómo le fue al servidor en los últimos 7 días.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sabemos cómo le fue al servidor en los últimos 7 días."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We do not know how the server did in the last 7 days."
+          }
+        }
+      }
+    },
     "No se pudo enviar. Revisa tu servidor.": {
       "extractionState": "manual",
       "localizations": {
@@ -1731,6 +2190,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "It could not be sent. Try again in 10 minutes."
+          }
+        }
+      }
+    },
+    "Nuevo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
           }
         }
       }
@@ -1833,6 +2309,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "To know where to warn you, Canarito sends the server your position rounded to 1 km, at the start and when you move. Your exact position never leaves the iPhone."
+          }
+        }
+      }
+    },
+    "Pasó demasiado tiempo sin poder enviar avisos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasó demasiado tiempo sin poder enviar avisos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It spent too much time without being able to send alerts."
           }
         }
       }
@@ -1956,6 +2449,23 @@
         }
       }
     },
+    "Problema ahora": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problema ahora"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problem now"
+          }
+        }
+      }
+    },
     "Prueba: no hay sismo": {
       "extractionState": "manual",
       "localizations": {
@@ -1969,6 +2479,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Test: no earthquake"
+          }
+        }
+      }
+    },
+    "Pudo enviar avisos casi todo el tiempo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pudo enviar avisos casi todo el tiempo."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It could send alerts almost all the time."
           }
         }
       }
@@ -2126,6 +2653,74 @@
         }
       }
     },
+    "Semana desconocida": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana desconocida"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown week"
+          }
+        }
+      }
+    },
+    "Semana estable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana estable"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable week"
+          }
+        }
+      }
+    },
+    "Semana inestable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana inestable"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unstable week"
+          }
+        }
+      }
+    },
+    "Semana intermitente": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana intermitente"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intermittent week"
+          }
+        }
+      }
+    },
     "Servidor": {
       "extractionState": "manual",
       "localizations": {
@@ -2156,6 +2751,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Canarito server"
+          }
+        }
+      }
+    },
+    "Servidor nuevo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servidor nuevo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New server"
           }
         }
       }
@@ -2207,6 +2819,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "If you travel, Canarito will not know"
+          }
+        }
+      }
+    },
+    "Sigue ahora. Lleva %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue ahora. Lleva %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still going on. %@ so far."
           }
         }
       }
@@ -2483,6 +3112,23 @@
         }
       }
     },
+    "Tiene menos de un día de registro. Todavía no sabemos cómo se comporta.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiene menos de un día de registro. Todavía no sabemos cómo se comporta."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It has less than a day of record. We do not know yet how it behaves."
+          }
+        }
+      }
+    },
     "Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.": {
       "extractionState": "manual",
       "localizations": {
@@ -2632,6 +3278,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your earthquake alerts may not arrive"
+          }
+        }
+      }
+    },
+    "Tuvo varios cortes en poco tiempo. En un corte no puede enviar avisos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuvo varios cortes en poco tiempo. En un corte no puede enviar avisos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It had several outages in a short time. During an outage it cannot send alerts."
+          }
+        }
+      }
+    },
+    "Una alerta real todavía no ha demostrado que las alertas llegan al servidor.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una alerta real todavía no ha demostrado que las alertas llegan al servidor."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A real alert has not proven yet that alerts reach the server."
+          }
+        }
+      }
+    },
+    "Una conexión de prueba del servidor recibió una alerta, que puede no ser de sismo. Fue el %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una conexión de prueba del servidor recibió una alerta, que puede no ser de sismo. Fue el %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A test connection of the server received an alert, which may not be about an earthquake. It was on %@."
           }
         }
       }
@@ -2870,6 +3567,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Link this iPhone to this server?"
+          }
+        }
+      }
+    },
+    "Última alerta recibida": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última alerta recibida"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last alert received"
+          }
+        }
+      }
+    },
+    "Últimos 7 días": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Últimos 7 días"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 7 days"
+          }
+        }
+      }
+    },
+    "Últimos cortes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Últimos cortes"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest outages"
           }
         }
       }

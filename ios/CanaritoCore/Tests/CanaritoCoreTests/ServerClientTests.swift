@@ -138,6 +138,60 @@ final class ServerClientTests: XCTestCase {
         XCTAssertFalse(status.isHealthy)
     }
 
+    private func statusWith(week: String) async throws -> ServerStatus {
+        let client = client { _ in (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true,"last_7_days":\#(week)}"#) }
+        return try await client.status(pairing: pairing, deviceKey: "K")
+    }
+
+    // cn-ijv, app-contract 4d: the example there
+    func testTheLastSevenDaysAreRead() async throws {
+        let status = try await statusWith(week: """
+            {"label": "stable", "since": 1791045200, "percent_up": 99.87, "outage_count": 2,
+             "outages": [{"start": 1791648000, "end": null, "kind": "relay", "counted": true},
+                         {"start": 1791560000, "end": 1791560540, "kind": "maintenance", "counted": false}],
+             "proven": {"at": 1791400000, "by": "alert"}}
+            """)
+        let outages = [ServerWeek.Outage(start: Date(timeIntervalSince1970: 1_791_648_000), end: nil, cause: .relay, isCounted: true),
+                       ServerWeek.Outage(start: Date(timeIntervalSince1970: 1_791_560_000), end: Date(timeIntervalSince1970: 1_791_560_540),
+                                         cause: .maintenance, isCounted: false)]
+        XCTAssertEqual(status.week, ServerWeek(label: .stable, since: Date(timeIntervalSince1970: 1_791_045_200), outages: outages, outageCount: 2,
+                                               proof: ServerWeek.Proof(at: Date(timeIntervalSince1970: 1_791_400_000), source: .alert)))
+    }
+
+    func testWordsFromANewerServerReadAsUnknown() async throws {
+        let status = try await statusWith(week: """
+            {"label": "superb", "since": 1, "outage_count": 1, "outages": [{"start": 1, "end": 2, "kind": "gremlins", "counted": true}],
+             "proven": {"at": 3, "by": "oracle"}}
+            """)
+        XCTAssertEqual(status.week?.label, .unknown)
+        XCTAssertEqual(status.week?.outages.first?.cause, .unknown)
+        XCTAssertEqual(status.week?.proof?.source, .unknown)
+    }
+
+    func testEveryKnownProofIsRead() async throws {
+        for (word, source) in [("alert", ServerWeek.Proof.Source.alert), ("canary", .canary), ("witness", .witness)] {
+            let status = try await statusWith(week: #"{"label":"stable","since":1,"outage_count":0,"outages":[],"proven":{"at":3,"by":"\#(word)"}}"#)
+            XCTAssertEqual(status.week?.proof?.source, source, word)
+        }
+    }
+
+    /// The week is extra: whatever is wrong in it, the status around it is read, and no week is shown.
+    func testAMalformedWeekNeverBreaksTheStatus() async throws {
+        let broken = ["null", "7", #""stable""#, "[]", "{}", #"{"label":"stable"}"#,
+                      #"{"label":"stable","since":"x","outage_count":0,"outages":[],"proven":null}"#,
+                      #"{"label":"stable","since":1e300,"outage_count":0,"outages":[],"proven":null}"#,
+                      #"{"label":"stable","since":-5,"outage_count":0,"outages":[],"proven":null}"#,
+                      #"{"label":"stable","since":1,"outage_count":1,"outages":[{"start":5}],"proven":null}"#,
+                      #"{"label":"stable","since":1,"outage_count":1,"outages":[{"start":5,"end":4,"kind":"off","counted":true}],"proven":null}"#,
+                      #"{"label":"stable","since":1,"outage_count":0,"outages":[],"proven":{"at":1e300,"by":"alert"}}"#,
+                      #"{"label":"stable","since":1,"outage_count":0,"outages":[],"proven":7}"#]
+        for week in broken {
+            let status = try await statusWith(week: week)
+            XCTAssertNil(status.week, week)
+            XCTAssertTrue(status.covered, week)
+        }
+    }
+
     func testAnUnreadableStatusIsRejectedNotTrusted() async {
         let client = client { _ in (200, "{}") }
         do { _ = try await client.status(pairing: pairing, deviceKey: "K"); XCTFail("expected failure") } catch {

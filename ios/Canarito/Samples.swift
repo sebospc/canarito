@@ -66,6 +66,30 @@ enum Samples {
         }
     }
 
+    /// `-week <name>` next to `-state`: a made-up week for the server card and its screen.
+    static var week: (days: ServerWeek, asOf: Date)? {
+        let hour: TimeInterval = 60 * 60, day = 24 * hour
+        func outage(_ ago: TimeInterval, _ length: TimeInterval?, _ cause: ServerWeek.Cause, counted: Bool = true) -> ServerWeek.Outage {
+            ServerWeek.Outage(start: sentAt - ago, end: length.map { sentAt - ago + $0 }, cause: cause, isCounted: counted)
+        }
+        func week(_ label: ServerWeek.Label, days: Double = 30, _ outages: [ServerWeek.Outage] = [], count: Int = 0, proof: ServerWeek.Proof? = nil) -> ServerWeek {
+            ServerWeek(label: label, since: sentAt - days * day, outages: outages, outageCount: count, proof: proof)
+        }
+        // Only an own server has a receptor to restart.
+        let restart = isShared ? [] : [outage(3 * hour, 540, .maintenance, counted: false)]
+        let sample: ServerWeek? = switch UserDefaults.standard.string(forKey: "week") {
+        case "stable": week(.stable, restart)
+        case "proven": week(.stable, proof: ServerWeek.Proof(at: sentAt - 2 * day, source: .alert))
+        case "canary": week(.stable, proof: ServerWeek.Proof(at: sentAt - hour, source: .canary))
+        case "intermittent": week(.intermittent, [outage(hour, 600, .channel), outage(6 * hour, 900, .relay), outage(20 * hour, 420, .off)])
+        case "unstable": week(.unstable, [outage(2 * hour, nil, .relay)] + restart + [outage(30 * hour, 26 * hour, .off), outage(4 * day, 2 * hour, .relay)], count: 60)
+        case "new": week(.new, days: 0.2)
+        case "unknown": week(.unknown, days: 3, [outage(hour, 600, .unknown)])
+        default: nil
+        }
+        return sample.map { ($0, sentAt) }
+    }
+
     static var showsSetup: SetupScreen? {
         switch name {
         case "intro": .intro
@@ -87,6 +111,7 @@ enum Samples {
     }
     static var showsNotificationsOff: Bool { name == "notifications-off" }
     static var opensSettings: Bool { UserDefaults.standard.string(forKey: "sheet") == "settings" }
+    static var opensWeek: Bool { UserDefaults.standard.string(forKey: "sheet") == "week" }
     static var pairing: Pairing? {
         if isShared, let sharedServer { return sharedServer.pairing(DeviceCredentials(deviceID: "d_1", deviceKey: "k")) }
         return name == nil ? nil : Pairing(server: URL(string: "https://canarito.example.org")!, relay: URL(string: "https://relay.example.org")!,
@@ -99,11 +124,13 @@ enum Samples {
     static let sharedServer: SharedServer? = nil
     static let isShared = false
     static let state: HomeState? = nil
+    static let week: (days: ServerWeek, asOf: Date)? = nil
     static let showsSetup: SetupScreen? = nil
     static let startsOnAfterScreen = false
     static let locationNotice: LocationNotice? = nil
     static let showsNotificationsOff = false
     static let opensSettings = false
+    static let opensWeek = false
     static let pairing: Pairing? = nil
     #endif
 }

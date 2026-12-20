@@ -4,10 +4,13 @@ import SwiftUI
 struct RootView: View {
     let model: AppModel
     @State private var showingSettings = false
+    @State private var showingWeek = false
     @Environment(\.appMotion) private var motion
 
     var body: some View {
         let state = Samples.state ?? model.state
+        let week = Samples.state != nil ? Samples.week : model.week
+        let hasServerProblem = state.isServerProblem(lastAnswer: Samples.state != nil ? .unknown : model.status)
         Group {
             if case .alert(let alert) = state {
                 AlertView(alert: alert, now: model.now, playsSound: !model.alertCameFromTap, startsOnAfterScreen: Samples.startsOnAfterScreen, onClose: model.dismissAlert)
@@ -26,17 +29,23 @@ struct RootView: View {
             } else {
                 HomeView(model: model, state: state, locationNotice: Samples.state != nil ? Samples.locationNotice : model.locationNotice,
                          showsNotificationsOff: Samples.state != nil ? Samples.showsNotificationsOff : model.notifications == .denied,
-                         onShowSettings: { showingSettings = true })
+                         week: week?.days, hasServerProblem: hasServerProblem, onShowWeek: { showingWeek = true }, onShowSettings: { showingSettings = true })
             }
         }
         .animation(motion.stateChange, value: state)
         .animation(motion.stateChange, value: model.setupScreen)
         .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
+        .sheet(isPresented: $showingWeek) { ServerWeekView(state: state, receptor: Look.receptor(of: model), week: week, hasServerProblem: hasServerProblem) }
         // An alert must not open behind Settings: the test alert is sent from there, and with notifications
         // off there is no banner on top to see it by.
-        .onChange(of: state) { _, newState in if case .alert = newState { showingSettings = false } }
+        .onChange(of: state) { _, newState in if case .alert = newState { showingSettings = false; showingWeek = false } }
         // A sheet presented in the first frame is dropped by SwiftUI: wait one beat (screenshots only).
-        .task { if Samples.opensSettings { try? await Task.sleep(for: .milliseconds(600)); showingSettings = true } }
+        .task {
+            guard Samples.opensSettings || Samples.opensWeek else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            showingSettings = Samples.opensSettings
+            showingWeek = Samples.opensWeek
+        }
         .background(Brand.page.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }

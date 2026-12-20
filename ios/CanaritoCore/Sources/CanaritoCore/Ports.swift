@@ -33,9 +33,11 @@ public struct ServerStatus: Equatable, Sendable {
     public let listening: Bool?
     /// Shared server only: the listener's logins are up and its canary and missed-quake checks pass.
     public let channelOK: Bool?
+    /// nil from an older server, with no record yet, or when the answer cannot be read. Never part of `isHealthy`.
+    public let week: ServerWeek?
 
     public init(receptor: String, covered: Bool, receptorUp: Bool, relayOK: Bool, following: Bool,
-                listening: Bool? = nil, channelOK: Bool? = nil) {
+                listening: Bool? = nil, channelOK: Bool? = nil, week: ServerWeek? = nil) {
         self.receptor = receptor
         self.covered = covered
         self.receptorUp = receptorUp
@@ -43,6 +45,7 @@ public struct ServerStatus: Equatable, Sendable {
         self.following = following
         self.listening = listening
         self.channelOK = channelOK
+        self.week = week
     }
 
     /// Everything that lets an alert reach this phone is fine. Anything less warns now (design §6).
