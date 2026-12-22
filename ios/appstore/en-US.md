@@ -42,7 +42,7 @@ Canarito is not an official system. Alerts can arrive late, not arrive, or arriv
 The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
 
 ## What's New [4000]
-Connecting to the Canarito server fails less, and when it does fail the app tells you why, next to the button. It asks for your location again if your iPhone has no answer saved, and gives it more time to find where you are, for example indoors. Right after you connect, the app says that the server is starting to listen to your area, instead of showing a warning.
+Connecting to the Canarito server fails less, and when it does fail the app tells you why, next to the button. It asks for your location again if your iPhone has no answer saved, and gives it more time to find where you are, for example indoors. Right after you connect, the app says that the server is starting to listen to your area, instead of showing a warning. When you come back to the app, it says "Checking" until the server answers, instead of saying it cannot reach the server.
 
 ## Support URL
 https://canarito.app/en/support/
