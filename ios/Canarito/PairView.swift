@@ -37,7 +37,6 @@ struct PairView: View {
                     Text("En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece.").font(.body)
                     QRScanner(height: dynamicTypeSize.isAccessibilitySize ? 200 : 300) { problem = model.receive(link: $0) }
                         .clipShape(.rect(cornerRadius: Brand.radius))
-                        .accessibilityHidden(true)
                     Text("¿No puedes escanear? Pega el enlace que muestra el servidor.").font(.subheadline).foregroundStyle(Brand.textSecondary)
                     TextField("", text: $pastedLink, prompt: Text(verbatim: "canarito://pair?…").foregroundStyle(Brand.textSecondary))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -109,7 +108,7 @@ private struct QRScanner: View {
             } else if AVCaptureDevice.default(for: .video) == nil {
                 note("camera.fill", "No hay cámara disponible.")
             } else {
-                ScannerRepresentable(onCode: onCode).frame(height: height)
+                ScannerRepresentable(onCode: onCode).frame(height: height).accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, minHeight: height)
@@ -121,8 +120,9 @@ private struct QRScanner: View {
 
     private func note(_ symbol: String, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.title)
+            Image(systemName: symbol).font(.title).accessibilityHidden(true)
             Text(text).font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("cameraNote")
         }
         .foregroundStyle(Brand.textSecondary).padding()
     }
