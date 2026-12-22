@@ -12,6 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # Raise once this version is on the App Store: Apple takes no more builds for it.
     MARKETING_VERSION: "0.2.1"
     # Raise on every TestFlight upload: App Store Connect refuses a build number it has seen.
     CURRENT_PROJECT_VERSION: "10"
