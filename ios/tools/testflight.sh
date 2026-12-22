@@ -31,6 +31,7 @@ unzip -q "$W/out/Canarito.ipa" -d "$W/ipa"
 ENT=$(codesign -d --entitlements - "$W/ipa/Payload/Canarito.app" 2>&1)
 echo "$ENT" | grep -A2 'aps-environment' | grep -q '\[String\] production' || { echo "STOP: aps-environment is not production"; exit 1; }
 echo "$ENT" | grep -q 'usernotifications.time-sensitive' || { echo "STOP: time-sensitive missing"; exit 1; }
+tools/check_no_ddp.sh "$W/ipa/Payload/Canarito.app"
 echo "entitlements ok"
 
 sed -i '' 's#<string>export</string>#<string>upload</string>#' "$W/export.plist"

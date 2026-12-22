@@ -1,0 +1,17 @@
+# The app with the agent-ddp library, for the simulator only. ios/tools/ddp_app.sh turns it into a project of its own in
+# a build folder. Canarito.xcodeproj, which TestFlight archives, never names the library: that is what keeps it out.
+include:
+  - project.yml
+name: CanaritoDDP
+packages:
+  AgentDDP:
+    url: https://github.com/bandada-labs/agent-ddp.git
+    exactVersion: 0.7.0
+targets:
+  Canarito:
+    dependencies:
+      - package: AgentDDP
+    settings:
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG DDP"

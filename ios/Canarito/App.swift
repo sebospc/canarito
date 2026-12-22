@@ -1,4 +1,7 @@
 import BackgroundTasks
+#if DDP
+import AgentDDP
+#endif
 import CanaritoAdapters
 import CanaritoCore
 import SwiftUI
@@ -27,6 +30,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DDP
+        AgentDDP.start()
+        #endif
         UNUserNotificationCenter.current().delegate = self
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppModel.refreshTaskIdentifier, using: nil) { task in
             let work = Task { @MainActor in
