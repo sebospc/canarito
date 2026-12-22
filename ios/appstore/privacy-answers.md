@@ -29,4 +29,5 @@ nothing extra.
 - Privacy policy URL: https://canarito.app/privacy (source: `site/build.py`, served by devops, cn-6g7).
 - Encryption export: uses only HTTPS from the system (standard exempt). `ITSAppUsesNonExemptEncryption` is set to NO in project.yml.
 - Age rating: 4+. Content rights: no third-party content, except the UNGRD safety text and
-  pictograms quoted with source on the alert screen (owner to confirm the right to show them).
+  pictograms quoted with source on the alert screen, which an English iPhone shows with Canarito's translation
+  above the quote (owner to confirm the right to show them).

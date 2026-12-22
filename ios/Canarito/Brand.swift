@@ -42,9 +42,17 @@ enum Brand {
         }
     }
 
-    /// "Fuente: UNGRD, *Guía de preparativos ante sismo*, ..." with the guide's title in italics.
+    /// Canarito's translation of the guide's words into the phone's language, looked up by the quote itself
+    /// (translations_en.py, GUIDE_EN). nil in Spanish: there the quote shows alone, as before (cn-kku).
+    static func translation(_ quote: String) -> String? {
+        let words = Bundle.main.localizedString(forKey: quote, value: quote, table: nil)
+        return words == quote ? nil : words
+    }
+
+    /// "Fuente: UNGRD, *Guía de preparativos ante sismo*, ..." with the guide's title in italics. In English it also says
+    /// that the translation is Canarito's.
     static func sourceLine(_ source: String) -> Text {
-        var text = AttributedString(source)
+        var text = AttributedString(translation(source) ?? source)
         if let title = text.range(of: "Guía de preparativos ante sismo") { text[title].font = .caption.italic() }
         return Text(text)
     }

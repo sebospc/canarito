@@ -298,3 +298,20 @@ PUSH_KEYS = {
     "TEST_BODY": ("Prueba de Canarito. Si ves esto, las alertas llegan a tu iPhone.",
                   "Canarito test. If you see this, alerts reach your iPhone."),
 }
+
+# The UNGRD guide's words (CanaritoCore GuideText): quote -> Canarito's translation, plain and faithful, nothing added.
+# On an English iPhone the translation goes first and the quote under it, small (cn-kku). The app looks them up by
+# the quote at run time, so the compiler never lists them: they always ship, like the push keys.
+GUIDE_EN = {
+    "¡Mantén la calma! Busca protección. Adopta una posición de seguridad.": "Stay calm! Find cover. Get into a safe position.",
+    "Una vez ha cesado el movimiento telúrico, tómate un momento para verificar tu estado de salud y para evaluar tu condición física.":
+        "Once the shaking has stopped, take a moment to check your health and to assess your physical condition.",
+    "Identifica y sigue la ruta de evacuación de forma segura, procurando cerrar los suministros de agua, luz y gas al salir.":
+        "Find and follow the evacuation route safely, and try to shut off the water, electricity and gas when you leave.",
+    "Ten en cuenta que se suelen presentar réplicas e incluso pueden ocurrir nuevos eventos que superen en magnitud al evento inicial.":
+        "Keep in mind that aftershocks are common, and new events larger in magnitude than the first one may even happen.",
+    "Fuente: UNGRD, Guía de preparativos ante sismo, 1.ª ed., noviembre de 2024.":
+        "Source: UNGRD, Guía de preparativos ante sismo, 1st ed., November 2024. Translation by Canarito.",
+    "Fuente: UNGRD, Guía de preparativos ante sismo, 1.ª ed., noviembre de 2024. Sigue al SGC y a la UNGRD.":
+        "Source: UNGRD, Guía de preparativos ante sismo, 1st ed., November 2024. Translation by Canarito. Follow the SGC and the UNGRD.",
+}

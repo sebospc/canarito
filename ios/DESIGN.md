@@ -48,7 +48,7 @@ Defined once in `Brand.swift`. Raw hex appears nowhere else.
 - **Caption** (system caption): source lines, never below 11 pt.
 
 ### Named Rules
-**The Real Words Rule.** The alert text is shown as written: an own server sends it, and for the Canarito server it is the app's own string for the key that arrives (docs/app-contract.md 4b). The app adds no advice of its own except the quoted guide line.
+**The Real Words Rule.** The alert text is shown as written: an own server sends it, and for the Canarito server it is the app's own string for the key that arrives (docs/app-contract.md 4b). The app adds no advice of its own except the quoted guide line, which an English iPhone shows in Canarito's translation with the quote under it.
 
 ## Layout
 

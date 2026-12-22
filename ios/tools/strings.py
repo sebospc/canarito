@@ -4,14 +4,15 @@
 Keys come from the compiler: build once, then run `python3 tools/strings.py <derived-data>`. With no
 argument the keys are those of translations_en.py: a PC with no Xcode can add strings, and the next run
 with derived data checks them against the code (a key the code no longer uses shows as UNUSED there).
-English lives in tools/translations_en.py, with the alert keys of a shared server (PUSH_KEYS). A key without English fails the run: a screen in
+English lives in tools/translations_en.py, with the alert keys of a shared server (PUSH_KEYS) and the UNGRD guide's words
+(GUIDE_EN), which the app looks up by the quote. A key without English fails the run: a screen in
 Spanish on an English phone is a bug, and the alert text is the one place it must never happen.
 """
 import json, pathlib, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from translations_en import EN, INFO_PLIST, PUSH_KEYS  # noqa: E402
+from translations_en import EN, GUIDE_EN, INFO_PLIST, PUSH_KEYS  # noqa: E402
 
 
 def extracted_keys(derived_data):
@@ -35,8 +36,8 @@ def entry(es, en):
 
 
 def catalog(source, translations):
-    """App strings, whose key is the Spanish, plus the push keys, which are not in the code."""
-    pairs = {key: (key, translations[key]) for key in source} | PUSH_KEYS
+    """App strings, whose key is the Spanish, plus the push keys and the guide's words, which are not in the code."""
+    pairs = {key: (key, translations[key]) for key in source} | PUSH_KEYS | {quote: (quote, en) for quote, en in GUIDE_EN.items()}
     strings = {key: entry(*pairs[key]) for key in sorted(pairs)}
     return {"sourceLanguage": "es", "strings": strings, "version": "1.0"}
 

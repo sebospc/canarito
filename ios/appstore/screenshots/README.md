@@ -9,8 +9,8 @@ data of `Canarito/Samples.swift`. The app is on the Canarito server, except in s
 
 - Never use the consent screen or the settings of a phone on the Canarito server: they show the operator's
   phone number. So settings is the one of a phone with an own server (canarito.example.org, receptor casa).
-- The alert screen quotes the UNGRD guide in Spanish in both languages: it is Colombian safety
-  text, shown verbatim on purpose.
+- The alert screen quotes the UNGRD guide word for word in Spanish. In English, Canarito's translation goes
+  first and the Spanish quote under it, small (cn-kku): an en-US alert picture taken before that shows only Spanish.
 
 ## Retake
 

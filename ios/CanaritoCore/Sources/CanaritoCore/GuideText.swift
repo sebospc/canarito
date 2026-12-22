@@ -1,6 +1,7 @@
 /// Safety words quoted from UNGRD (Colombia), "Guía de preparativos ante sismo", 1.ª ed., noviembre
-/// de 2024. Word for word, never shortened, adapted or translated: shown with `Text(verbatim:)`.
-/// A new edition of the guide changes text, pictograms and citation together.
+/// de 2024. Word for word, never shortened or adapted: shown with `Text(verbatim:)`. On an English iPhone Canarito's
+/// translation goes first and the quote under it, small (cn-kku). The translations are in translations_en.py, GUIDE_EN.
+/// A new edition of the guide changes text, pictograms, citation and translations together.
 public enum GuideText {
     /// Three step headings joined (pp. 32, 33): protection comes before the posture on purpose.
     public static let protectiveLine = "¡Mantén la calma! Busca protección. Adopta una posición de seguridad."

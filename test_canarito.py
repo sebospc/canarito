@@ -4045,7 +4045,7 @@ class PushKeysTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("translations_en", Path(__file__).parent / "ios" / "tools" / "translations_en.py")
         translations = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(translations)
-        self.push_keys = translations.PUSH_KEYS
+        self.push_keys, self.guide_en = translations.PUSH_KEYS, translations.GUIDE_EN
 
     def test_keys_and_text_match_app_contract_4b(self):
         contract = (Path(__file__).parent / "docs" / "app-contract.md").read_text()
@@ -4059,6 +4059,17 @@ class PushKeysTest(unittest.TestCase):
         for key, (es, en) in self.push_keys.items():
             self.assertEqual(catalog[key]["localizations"]["es"]["stringUnit"]["value"], es)
             self.assertEqual(catalog[key]["localizations"]["en"]["stringUnit"]["value"], en)
+
+    def test_every_quote_of_the_guide_has_canaritos_english_in_the_app_catalog(self):
+        swift = (Path(__file__).parent / "ios/CanaritoCore/Sources/CanaritoCore/GuideText.swift").read_text()
+        quotes = {}
+        for name, value in re.findall(r"public static let (\w+) = (.+)", swift):
+            quotes[name] = "".join(quotes.get(part, part.strip('"')) for part in value.split(" + "))
+        self.assertEqual(set(quotes.values()), self.guide_en.keys(), "a new edition of the guide needs its translation")
+        catalog = json.loads((Path(__file__).parent / "ios" / "Canarito" / "Localizable.xcstrings").read_text())["strings"]
+        for quote, en in self.guide_en.items():
+            self.assertEqual(catalog[quote]["localizations"]["es"]["stringUnit"]["value"], quote)
+            self.assertEqual(catalog[quote]["localizations"]["en"]["stringUnit"]["value"], en)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ the two in Settings. Everything that changed is in the [changelog](CHANGELOG.md)
   </tr>
 </table>
 
-<p align="center"><sub>Screens of the app with sample data. The safety text on the alert is from Colombia's UNGRD guide, shown as written.</sub></p>
+<p align="center"><sub>Screens of the app with sample data. The safety text on the alert is from Colombia's UNGRD guide: in English, Canarito's translation, with the original Spanish under it.</sub></p>
 
 It is free and open source. It works only where Google sends earthquake alerts. It is not official and it can fail:
 read [what can go wrong](#what-can-go-wrong).

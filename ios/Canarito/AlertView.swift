@@ -93,9 +93,9 @@ struct AlertView: View {
             // ScreenWithFooter's layout, with a choice of column: inside its ScrollView no height is known to choose by.
             painted(VStack(spacing: 0) {
                 ViewThatFits(in: .vertical) {
-                    // Clipped as the scroll view clips: the picture's bleed stays inside the column, as before.
-                    alertColumn(pictureFirst: true).padding(.top, 50)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
+                    columnInRoom(withQuote: true)
+                    // In English, the Spanish quote goes before the picture would go under its floor.
+                    columnInRoom(withQuote: false)
                     ScrollView { alertColumn(pictureFirst: false).padding(.top, 50).frame(maxWidth: .infinity, alignment: .leading) }
                         .scrollBounceBehavior(.basedOnSize)
                 }
@@ -105,11 +105,17 @@ struct AlertView: View {
         }
     }
 
+    /// Clipped as the scroll view clips: the picture's bleed stays inside the column, as before.
+    private func columnInRoom(withQuote: Bool) -> some View {
+        alertColumn(pictureFirst: true, withQuote: withQuote).padding(.top, 50)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
+    }
+
     /// Smaller than this the drawing no longer reads as a person under a table.
     private static let pictureFloor: CGFloat = 90
 
     /// The texts keep their whole height (fixedSize), so in a column with no room to spare only the picture gives way.
-    private func alertColumn(pictureFirst: Bool) -> some View {
+    private func alertColumn(pictureFirst: Bool, withQuote: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if screen.kind == .drill {
                 Text("Simulacro: no es un sismo real").font(.subheadline.weight(.bold)).foregroundStyle(Brand.canary)
@@ -128,9 +134,10 @@ struct AlertView: View {
                 Self.pictogram(.safetyPosition, bleed: true).frame(minHeight: Self.pictureFloor, idealHeight: Self.pictureFloor)
                     .padding(.top, 22).padding(.bottom, 18)
             }
-            Text(verbatim: GuideText.protectiveLine).displayTitle(size: 20, relativeTo: .title3)
+            protectiveLine.displayTitle(size: 20, relativeTo: .title3)
                 .padding(.top, pictureFirst ? 0 : 22).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("protectiveLine")
+            if withQuote { protectiveQuote }
             if pictureFirst {
                 elapsedInRoomLeft
             } else {
@@ -138,6 +145,16 @@ struct AlertView: View {
                 Self.pictogram(.safetyPosition, bleed: true).padding(.top, 18).padding(.bottom, 10)
                 elapsed
             }
+        }
+    }
+
+    /// The guide's line in the phone's language: in Spanish the quote itself.
+    private var protectiveLine: Text { Text(verbatim: Brand.translation(GuideText.protectiveLine) ?? GuideText.protectiveLine) }
+
+    /// In English, the UNGRD quote under Canarito's translation.
+    @ViewBuilder private var protectiveQuote: some View {
+        if Brand.translation(GuideText.protectiveLine) != nil {
+            SpanishQuote(text: GuideText.protectiveLine, color: Brand.onCanarySecondary).padding(.top, 4)
         }
     }
 
@@ -188,8 +205,10 @@ struct AlertView: View {
             Text("Aviso de prueba").displayTitle(size: 20, relativeTo: .title3).accessibilityIdentifier("alertTitle")
                 .accessibilityAddTraits(.isHeader)
             Self.pictogram(.safetyPosition, bleed: true).padding(.top, 22).padding(.bottom, 18)
-            Text(verbatim: GuideText.protectiveLine).displayTitle(size: 20, relativeTo: .title3).padding(.bottom, 10)
+            protectiveLine.displayTitle(size: 20, relativeTo: .title3)
+            protectiveQuote
             Text("Así sonará un aviso de sismo. Esto es solo una prueba.").font(.body).foregroundStyle(Brand.onCanarySecondary)
+                .padding(.top, 10)
         } buttons: {
             Button("Cerrar", action: onClose)
                 .buttonStyle(.canarito(background: Brand.onCanary, foreground: Brand.canary))
@@ -305,11 +324,30 @@ private struct GuideRow: View {
         layout {
             Brand.image(pictogram).resizable().scaledToFit().frame(width: size, height: size)
                 .accessibilityLabel(Brand.description(pictogram))
-            Text(verbatim: pictogram.guideText).font(.callout)
+            if let translation = Brand.translation(pictogram.guideText) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: translation).font(.callout)
+                    SpanishQuote(text: pictogram.guideText, color: Brand.textSecondary)
+                }
+            } else {
+                Text(verbatim: pictogram.guideText).font(.callout)
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Brand.surface, in: .rect(cornerRadius: Brand.radius))
+    }
+}
+
+/// The UNGRD quote in Spanish, small, under Canarito's translation (cn-kku). VoiceOver leaves it out: it says again the
+/// words just read, in another language, and an alert has no time to spare. The source line names the original.
+private struct SpanishQuote: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(verbatim: text).font(.footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
     }
 }
 
