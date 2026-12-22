@@ -575,11 +575,11 @@ def keep_reliability(name, health, planned_reboot):
     """One look at whether an alert could reach this receptor's phones, for the last 7 days of GET /v1/status. A
     failure here is told, and never stops the receptor."""
     try:
-        (status, hearing), now = status_and_hearing(name), time.time()
-        # `hearing`, not `covered`: a country where Google does not alert is no outage of this server.
-        problem = ("receptor" if not hearing and not planned_reboot else
+        status, now = now_status(name), time.time()
+        # `listening`, not `covered`: a country where Google does not alert is no outage of this server.
+        problem = ("receptor" if not status["listening"] and not planned_reboot else
                    "relay" if not status["relay_ok"] else
-                   "maintenance" if not hearing else None)
+                   "maintenance" if not status["listening"] else None)
         appserver.keep_record(reliability_files(name), now, (problem, now) if problem else None)
         health.clear("reliability")
     except Exception as error:  # noqa: BLE001 - whatever it is, the receptor goes on
@@ -592,34 +592,31 @@ def app_status(name):
     return {**now_status(name), **({"last_7_days": last_7_days} if last_7_days else {})}
 
 
-def now_status(name):
-    return status_and_hearing(name)[0]
-
-
 def alerts_at_receptor(name):
     """catalogs.google_alerts_at for the place where a receptor is now."""
     position = receptor_position(name)
     return catalogs.google_alerts_at(*position) if position else "unknown"
 
 
-def status_and_hearing(name):
-    """(the status for a phone, whether this receptor or the one that sends for it hears Google now). `covered` needs
-    both that and a country where Google alerts."""
+def now_status(name):
+    """The status for a phone. `listening`: this receptor, or the one that sends for it, hears Google now. `covered` needs
+    that and a country where Google alerts."""
     try:
         config = json.loads(config_path(name).read_text())
     except (OSError, ValueError):
-        return {"receptor": name, "covered": False, "alerts_here": "unknown", "receptor_up": False, "relay_ok": True,
-                "following": False}, False
+        return {"receptor": name, "covered": False, "alerts_here": "unknown", "listening": False, "receptor_up": False,
+                "relay_ok": True, "following": False}
     status = read_status(name)
     try:
         up = time.time() - float(alive_path(name).read_text()) <= DOWN_NOTICE_AFTER_S
     except (OSError, ValueError):
         up = False
     helped = bool(status.get("relay_by")) and home_covered(status["relay_by"])
-    hearing = up and (status.get("covered") is True or helped)
+    listening = up and (status.get("covered") is True or helped)
     alerts_here = alerts_at_receptor(name)
-    return {"receptor": name, "covered": hearing and alerts_here == "yes", "alerts_here": alerts_here, "receptor_up": up,
-            "relay_ok": not relay_ok_path(name).exists(), "following": bool(config.get("follow"))}, hearing
+    return {"receptor": name, "covered": listening and alerts_here == "yes", "alerts_here": alerts_here,
+            "listening": listening, "receptor_up": up, "relay_ok": not relay_ok_path(name).exists(),
+            "following": bool(config.get("follow"))}
 
 
 def tell_alerts_here(health, lat, lon):

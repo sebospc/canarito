@@ -185,11 +185,13 @@ The server sends an alert to the relay when its receptor posts one to the recept
 `GET {server}/v1/status` (Bearer) answers `200`:
 
 ```json
-{"receptor": "sebastian", "covered": true, "alerts_here": "yes", "receptor_up": true, "relay_ok": true, "following": false}
+{"receptor": "sebastian", "covered": true, "alerts_here": "yes", "listening": true, "receptor_up": true, "relay_ok": true, "following": false}
 ```
 
-A shared server adds `"listening"` (the level-8 cell of this phone's position is in a live login of its
-listener) and `"channel_ok"` (no login of its listener has been down more than 5 minutes, at least
+`listening`: on an own server, this phone's receptor, or another one sending for it, hears Google now. An older one
+leaves it out. On a shared server, the level-8 cell of this phone's position is in a live login of its listener.
+
+A shared server adds `"channel_ok"` (no login of its listener has been down more than 5 minutes, at least
 one is up, the last canary login did not find every running crisis it knows silent at once (it needs two or
 more for that; one silent crisis is taken as ended and only the admin is told), and no catalog quake of the last 6 hours that
 should have reached a phone is missing). `covered` there is `receptor_up`, `listening`, `channel_ok` and `alerts_here` `"yes"` together, and `following` is
@@ -217,6 +219,8 @@ Near a border neither side wins: the outlines are not exact and the position is 
 say "Alerts on" there. At sea the nearest land decides. An alert is never held back because of this field: if Google sends
 one for that area, it goes out as always. It is not an outage either, so it never counts in `last_7_days`. An app that does
 not know the field reads `covered` false and says that alerts may not arrive.
+
+A real failure goes before `"unknown"`: with `listening` or `channel_ok` false the app says that, not the border.
 
 All of that is about now. A server may add `last_7_days`, how it has done lately (section 4d). The home screen
 always follows the fields above: a good week never hides a problem now.

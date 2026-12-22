@@ -652,14 +652,27 @@ class AppTest(unittest.TestCase):
         call = self.serve()
         key = self.pair_phone()["device_key"]
         self.assertEqual(call("GET", "/v1/status", key=key)[1],
-                         {"receptor": "sebastian", "covered": False, "alerts_here": "yes", "receptor_up": False, "relay_ok": True,
-                          "following": True})
+                         {"receptor": "sebastian", "covered": False, "alerts_here": "yes", "listening": False, "receptor_up": False,
+                          "relay_ok": True, "following": True})
         canarito.alive_path("sebastian").write_text(str(time.time()))
         canarito.write_status("sebastian", covered=True)
         canarito.set_relay_ok("sebastian", False)
         self.assertEqual(call("GET", "/v1/status", key=key)[1],
-                         {"receptor": "sebastian", "covered": True, "alerts_here": "yes", "receptor_up": True, "relay_ok": False,
-                          "following": True})
+                         {"receptor": "sebastian", "covered": True, "alerts_here": "yes", "listening": True, "receptor_up": True,
+                          "relay_ok": False, "following": True})
+
+    def test_at_a_border_a_receptor_that_does_not_hear_says_so_and_one_that_hears_does_not(self):
+        call = self.serve()
+        key = self.pair_phone()["device_key"]
+        config = {**CONFIG, "name": "sebastian", "avd": "x", "lat": 42.33, "lon": -83.05}  # Detroit
+        (self.config_dir / "sebastian.json").write_text(json.dumps(config))
+        canarito.alive_path("sebastian").write_text(str(time.time()))
+        for hears in (False, True):
+            with self.subTest(hears=hears):
+                canarito.write_status("sebastian", covered=hears)
+                status = call("GET", "/v1/status", key=key)[1]
+                self.assertEqual({field: status[field] for field in ("alerts_here", "listening", "receptor_up", "covered")},
+                                 {"alerts_here": "unknown", "listening": hears, "receptor_up": True, "covered": False})
 
     def test_a_phone_can_change_its_token_and_leave(self):
         call = self.serve()
