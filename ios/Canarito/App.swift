@@ -62,9 +62,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         if SilenceWarning.isWake(userInfo: userInfo) {
-            #if DDP
-            MainActor.assumeIsolated { wakePushes += 1 }
-            #endif
             // The shared server's daily wake (app-contract 4c): read the status, move the silence warning.
             nonisolated(unsafe) let done = completionHandler
             Task { @MainActor in
@@ -104,18 +101,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     #if DDP
-    @MainActor private var wakePushes = 0
-
-    /// What ddp cannot do from outside, for tools/ddp_run.py: a status read that starts in the background fails, or iOS
-    /// ends a background refresh early.
+    /// What ddp cannot do from outside, for tools/ddp_run.py: a wake push that arrives with the app in the
+    /// background and whose status read fails late, or a background refresh that iOS ends early.
     nonisolated func addDdpCommands() {
-        AgentDDP.command("fail-next-background-status") { _ in
-            await self.failNextBackgroundStatus()
+        AgentDDP.command("wake-with-failing-read") { _ in
+            await self.wakeWithFailingRead()
             return true
         }
         AgentDDP.state("failed-while-open", get: { FakeGateway.failedWhileOpen })
         AgentDDP.state("failing-read-began-away", get: { FakeGateway.failingReadBeganAway })
-        AgentDDP.command("wake-pushes") { _ in await self.wakePushes }
         AgentDDP.command("cut-next-background-refresh") { params in
             let limit = params["after"] as? Double ?? 2
             await self.cutNextBackgroundRefresh(after: limit)
@@ -123,13 +117,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// Set only once the app is away: a read of the open app that is still starting must not take the failure.
-    private func failNextBackgroundStatus() {
+    /// The next time the app is left, the daily wake (app-contract 4c) comes in the way iOS hands it over, and its read fails.
+    /// The simulator does not deliver a push to an app in the background. The failure is planned in the same step as the
+    /// wake, so no read of the open app takes it.
+    private func wakeWithFailingRead() {
         let runningTime = UIApplication.shared.beginBackgroundTask()
         Task {
             await untilLeft()
             FakeGateway.failsNextStatus = true
-            UIApplication.shared.endBackgroundTask(runningTime)
+            let wake: [AnyHashable: Any] = ["aps": ["content-available": 1], "canarito": ["v": 1, "wake": true]]
+            application(UIApplication.shared, didReceiveRemoteNotification: wake) { _ in
+                UIApplication.shared.endBackgroundTask(runningTime)
+            }
         }
     }
 

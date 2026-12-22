@@ -40,8 +40,6 @@ START_TRIES, NOT_STARTED = 4, "No such process"
 COVERED, UNREACHABLE = "Avisos activos", "No llegamos al servidor"
 # The fake server inside the app, slow enough to come back or be cut before its answer.
 FAKE_SERVER = ["-fakeGateway", "YES", "-fakeToken", "YES", "-sharedServer", "YES", "-fakePosition", "YES", "-statusDelay", "8"]
-# docs/app-contract.md 4c, plus a title: simctl refuses a silent push ("Notification has no user visible content").
-WAKE = {"aps": {"content-available": 1, "alert": {"title": "ddp"}}, "canarito": {"v": 1, "wake": True}}
 
 
 class Broken(Exception):
@@ -164,18 +162,16 @@ def join(ddp: Ddp, device: str) -> None:
 
 
 def old_read(ddp: Ddp, device: str) -> None:
-    """cn-31v.53: a wake push reads the status in the background, and that read fails after the person is back."""
-    payload = ddp.folder / "wake.json"
-    payload.write_text(json.dumps(WAKE))
-    ddp.must("run", "fail-next-background-status")
-    with ddp.away(7):
-        time.sleep(3)  # leaving takes a moment, and the push must find the app in the background
-        ddp.must("push", str(payload), "--device", device, "--app", APP)
-    # The old read fails about 11 s after leaving and the new one answers about 15 s after it.
+    """cn-31v.53: a wake reads the status in the background, and that read fails after the person is back. The app hands
+    the wake to itself: this proves nothing about iOS delivering the push."""
+    ddp.must("run", "wake-with-failing-read")
+    with ddp.away(5):
+        pass
+    # The old read fails about 8 s after leaving and the new one answers about 13 s after it.
     showed_error = ddp.shows(UNREACHABLE, 12)
-    # With no read from the wake push, the open app's own read takes the failure, and then an error on home is right.
+    # Had the open app's own read taken the failure, an error on home would be right.
     if ddp.must("state", "get", "failing-read-began-away", "--json").strip() != "true":
-        raise Broken(f"the wake push started no read: {ddp.must('run', 'wake-pushes').strip()[:80]} wake pushes reached the app")
+        raise Broken("the wake started no read in the background")
     if showed_error:
         raise NotProved("a read from before coming back put an error on home")
     if not ddp.shows(COVERED, 5):
@@ -206,7 +202,7 @@ FLOWS = {"old-background-read": old_read, "cut-background-read": cut_read}
 def flow(ddp: Ddp, name: str) -> int:
     device = None
     try:
-        device = up(ddp, "--keep", "store")  # push is one of the services ddp leaves off
+        device = up(ddp)
         join(ddp, device)
         FLOWS[name](ddp, device)
         ddp.picture(name)
@@ -221,10 +217,10 @@ def flow(ddp: Ddp, name: str) -> int:
     return 1
 
 
-def up(ddp: Ddp, *more: str) -> str:
+def up(ddp: Ddp) -> str:
     """simctl often starts no process for an app installed a moment before. The simulator is good then: the same app starts
     there a moment later, while a new `up` fails again (seen on 2026-12-22, with `--keep store`)."""
-    done = ddp.run("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, *more, "--json")
+    done = ddp.run("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, "--json")
     device = next(iter(re.findall(r'"device": *"([^"]+)"', done.stdout)), None)
     for attempt in range(1, START_TRIES + 1):
         if not (device and done.returncode and NOT_STARTED in done.stderr + done.stdout):
