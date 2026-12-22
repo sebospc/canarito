@@ -28,6 +28,7 @@ they came with.
 - In Spanish with a very large text size, the server's last 7 days keep a number with its unit: "Duró 10 minutos" no longer splits after "10".
 - On the screen to link your own server, the note about the camera is no longer cut with a large text size. The box grows with it. VoiceOver reads that note now: before, it never said that the camera is not allowed.
 - The clock at the top of the yellow alert screen can be read now, also on a test alert. With the Canarito server, the sentence and the badge show the same number, written the way your phone's region writes it, such as M5,4. On your own server the sentence is the receptor's own text and still uses a dot.
+- On a small iPhone such as an SE, the alert screen shows the title, the sentence, the safety advice and Close without scrolling. The picture gets smaller when there is no room for all of it. The space between the lines of the alert screens is smaller on every iPhone, so the drill alert fits too. When even a small picture does not fit, and at the largest text sizes, the safety advice comes before the picture.
 
 ## 0.2.1 (not released yet)
 

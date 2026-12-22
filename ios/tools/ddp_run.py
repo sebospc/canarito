@@ -37,8 +37,14 @@ SCREENS = {
 # only=narrow, or only=narrow-NAME: the same screens as wide as the narrowest iPhone of iOS 26. Not its height nor its safe areas.
 NARROW, NARROW_ARGUMENTS = "narrow", ["-testWidth", "375"]
 NARROW_SCREENS = [f"{NARROW}-{name}" for name in SCREENS]
+# An iPhone SE's screen, 375 x 667 with its status bar and no bottom area, framed inside the simulator's (cn-5fl).
+SE, SE_ARGUMENTS = "se", ["-testWidth", "375", "-testHeight", "667"]
+SE_SCREENS = [f"{SE}-{name}" for name in SCREENS]
+VARIANTS = {NARROW: NARROW_ARGUMENTS, SE: SE_ARGUMENTS}
 LANGUAGES = ("es", "en")
 SIZES = {"default": "default", "largest": "largest"}
+# Only when asked for: the sizes between the default and the accessibility ones.
+MORE_SIZES = {"xl": "extra-large", "xxl": "extra-extra-large", "xxxl": "extra-extra-extra-large"}
 PAGES = 12
 START_TRIES, NOT_STARTED = 4, "No such process"
 COVERED, UNREACHABLE = "Avisos activos", "No llegamos al servidor"
@@ -135,9 +141,10 @@ def launch_arguments(own: list, language: str) -> list:
 
 def look_at(ddp: Ddp, device: str, name: str, language: str, size: str) -> int:
     """Pages down until nothing moves; a picture and the checks of each page. Returns how many findings."""
-    sample = name.removeprefix(f"{NARROW}-")
+    variant = next((variant for variant in VARIANTS if name.startswith(f"{variant}-")), None)
+    sample = name.removeprefix(f"{variant}-") if variant else name
     own, shown = SCREENS[sample]
-    width = [] if name == sample else NARROW_ARGUMENTS
+    width = VARIANTS[variant] if variant else []
     ddp.must("launch", device, "--app", APP, *launch_arguments((own or ["-state", sample]) + width, language))
     ddp.wait_in_tree(shown, language)
     count, before = 0, None
@@ -282,14 +289,14 @@ def down(ddp: Ddp, device) -> None:
 def screens(ddp: Ddp, only: dict) -> int:
     names, sizes, languages = ([only[key]] if key in only else list(every) for key, every in
                                (("only", SCREENS), ("size", SIZES), ("lang", LANGUAGES)))
-    if names == [NARROW]:
-        names = NARROW_SCREENS
+    if names[0] in VARIANTS:
+        names = [f"{names[0]}-{name}" for name in SCREENS]
     device, broken, count = None, 0, 0
     try:
         device = up(ddp)
         ddp.must("permission", "grant", "camera", "--device", device, "--app", APP)
         for size in sizes:
-            ddp.must("set", "text-size", SIZES[size], "--device", device)
+            ddp.must("set", "text-size", {**SIZES, **MORE_SIZES}[size], "--device", device)
             for language in languages:
                 for name in names:
                     try:
@@ -335,10 +342,10 @@ def main(words: list) -> int:
     only = dict(word.split("=", 1) for word in words[3:] if "=" in word)
     if only.get("only") in FLOWS and len(words) == 4:
         return flow(ddp, only["only"])
-    known = {"only": [*SCREENS, NARROW, *NARROW_SCREENS], "size": SIZES, "lang": LANGUAGES}
+    known = {"only": [*SCREENS, NARROW, *NARROW_SCREENS, SE, *SE_SCREENS], "size": {**SIZES, **MORE_SIZES}, "lang": LANGUAGES}
     wrong = [word for word in words[3:] if "=" not in word or word.split("=", 1)[0] not in known or word.split("=", 1)[1] not in known[word.split("=", 1)[0]]]
     if wrong:
-        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}, all of them also as {NARROW}-NAME, or {NARROW} for all; the flows, with only= alone, {', '.join(FLOWS)}")
+        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}, all of them also as {NARROW}-NAME or {SE}-NAME, or {NARROW} or {SE} for all; sizes {', '.join({**SIZES, **MORE_SIZES})}; the flows, with only= alone, {', '.join(FLOWS)}")
         return 2
     return screens(ddp, only)
 

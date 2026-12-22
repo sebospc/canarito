@@ -27,10 +27,18 @@ struct CanaritoApp: App {
 extension View {
     /// `-testWidth 375` in the build for agent-ddp: the screen laid out as wide as a narrower iPhone's, centered. Only the
     /// width: the height, the safe areas and iOS's own screens stay those of the simulator.
+    /// `-testHeight 667` beside it: as high as an iPhone SE's screen, with its 20 pt status bar as a margin on top and no
+    /// area at the bottom, centered away from the simulator's own safe areas (cn-5fl). It does not prove: an SE's real safe
+    /// areas and status bar, iOS's own screens and sheets, the home button, fonts as that device draws them, a keyboard.
     @ViewBuilder func atTestWidth() -> some View {
         #if DDP
         let width = UserDefaults.standard.double(forKey: "testWidth")
-        if width > 0 { frame(width: width) } else { self }
+        let height = UserDefaults.standard.double(forKey: "testHeight")
+        if width > 0 || height > 0 {
+            frame(width: width > 0 ? width : nil, height: height > 0 ? height - 20 : nil).padding(.top, height > 0 ? 20 : 0)
+        } else {
+            self
+        }
         #else
         self
         #endif

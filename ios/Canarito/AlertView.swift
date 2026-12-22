@@ -61,42 +61,104 @@ struct AlertView: View {
     private func screenLayout<Content: View, Buttons: View>(background: Color, foreground: Color, scheme: ColorScheme, topPadding: CGFloat,
                                                             @ViewBuilder content: () -> Content,
                                                             @ViewBuilder buttons: () -> Buttons) -> some View {
-        ScreenWithFooter {
-            content().padding(.top, topPadding)
+        // One VStack, so the space is given once at the top: on the bare views it landed on each of them (cn-5fl).
+        painted(ScreenWithFooter {
+            VStack(alignment: .leading, spacing: 0) { content() }.padding(.top, topPadding)
         } footer: {
             buttons()
-        }
-        .foregroundStyle(foreground)
-        .padding(.horizontal, 24).padding(.bottom, 30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(background.ignoresSafeArea())
-        // The status bar follows the screen's own color, not the phone's setting.
-        .preferredColorScheme(scheme)
+        }, background: background, foreground: foreground, scheme: scheme)
     }
 
-    private var alertScreen: some View {
-        screenLayout(background: Brand.canary, foreground: Brand.onCanary, scheme: .light, topPadding: 50) {
+    private func painted(_ page: some View, background: Color, foreground: Color, scheme: ColorScheme) -> some View {
+        page
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 24).padding(.bottom, 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background.ignoresSafeArea())
+            // The status bar follows the screen's own color, not the phone's setting.
+            .preferredColorScheme(scheme)
+    }
+
+    /// Alert and drill: the title, the sentence, the safety line and Cerrar on the screen without scrolling, as far as the
+    /// height goes (cn-5fl). The picture gives way: as tall as the room left, down to `pictureFloor`. With less room, and at
+    /// accessibility sizes, the screen scrolls with the safety line before the picture.
+    @ViewBuilder private var alertScreen: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            screenLayout(background: Brand.canary, foreground: Brand.onCanary, scheme: .light, topPadding: 50) {
+                alertColumn(pictureFirst: false)
+            } buttons: {
+                closeButton
+            }
+        } else {
+            // ScreenWithFooter's layout, with a choice of column: inside its ScrollView no height is known to choose by.
+            painted(VStack(spacing: 0) {
+                ViewThatFits(in: .vertical) {
+                    // Clipped as the scroll view clips: the picture's bleed stays inside the column, as before.
+                    alertColumn(pictureFirst: true).padding(.top, 50)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
+                    ScrollView { alertColumn(pictureFirst: false).padding(.top, 50).frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+                .clearOfStatusBar()
+                closeButton.fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+            }, background: Brand.canary, foreground: Brand.onCanary, scheme: .light)
+        }
+    }
+
+    /// Smaller than this the drawing no longer reads as a person under a table.
+    private static let pictureFloor: CGFloat = 90
+
+    /// The texts keep their whole height (fixedSize), so in a column with no room to spare only the picture gives way.
+    private func alertColumn(pictureFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if screen.kind == .drill {
                 Text("Simulacro: no es un sismo real").font(.subheadline.weight(.bold)).foregroundStyle(Brand.canary)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Brand.onCanary, in: .rect(cornerRadius: 10)).padding(.bottom, 10)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("drillBand")
             }
-            AlertTitleRow(title: screen.title, magnitude: screen.magnitudeText)
-            Text(verbatim: screen.body).font(.title3).padding(.top, 12).accessibilityIdentifier("alertBody")
-            if screen.showsProtectiveLine {
-                Self.pictogram(.safetyPosition, bleed: true).padding(.top, 22).padding(.bottom, 18)
-                Text(verbatim: GuideText.protectiveLine).displayTitle(size: 20, relativeTo: .title3)
-                    .accessibilityIdentifier("protectiveLine").padding(.bottom, 10)
+            AlertTitleRow(title: screen.title, magnitude: screen.magnitudeText).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: screen.body).font(.title3).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("alertBody")
+            if pictureFirst {
+                // Its ideal height is the floor's, so the column counts as fitting when the picture fits at the floor; laid
+                // out, it takes the room left, up to its whole size.
+                Self.pictogram(.safetyPosition, bleed: true).frame(minHeight: Self.pictureFloor, idealHeight: Self.pictureFloor)
+                    .padding(.top, 22).padding(.bottom, 18)
             }
-            elapsedLine.font(.body).foregroundStyle(Brand.onCanarySecondary).padding(.top, screen.showsProtectiveLine ? 0 : 18)
-                .accessibilityIdentifier("alertElapsed")
-        } buttons: {
-            Button("Cerrar") { if screen.showsAfterSteps { showingAfter = true } else { onClose() } }
-                .buttonStyle(.canarito(background: Brand.onCanary, foreground: Brand.canary))
-                .accessibilityIdentifier("close")
+            Text(verbatim: GuideText.protectiveLine).displayTitle(size: 20, relativeTo: .title3)
+                .padding(.top, pictureFirst ? 0 : 22).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("protectiveLine")
+            if pictureFirst {
+                elapsedInRoomLeft
+            } else {
+                // What to do first, the picture of it after: also the order VoiceOver reads.
+                Self.pictogram(.safetyPosition, bleed: true).padding(.top, 18).padding(.bottom, 10)
+                elapsed
+            }
         }
+    }
+
+    private var elapsed: some View {
+        elapsedLine.font(.body).foregroundStyle(Brand.onCanarySecondary).accessibilityIdentifier("alertElapsed")
+    }
+
+    /// "Ocurrió hace" is nothing to do: it never counts in what has to fit, and shows whole in the room left over, or not.
+    private var elapsedInRoomLeft: some View {
+        ViewThatFits(in: .vertical) {
+            elapsed.padding(.top, 10)
+            Color.clear.frame(height: 0)
+        }
+        .frame(idealHeight: 0)
+        .layoutPriority(-1)
+    }
+
+    private var closeButton: some View {
+        Button("Cerrar") { if screen.showsAfterSteps { showingAfter = true } else { onClose() } }
+            .buttonStyle(.canarito(background: Brand.onCanary, foreground: Brand.canary))
+            .accessibilityIdentifier("close")
     }
 
     private var lateScreen: some View {

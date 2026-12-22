@@ -87,6 +87,14 @@ class DdpRunTest(unittest.TestCase):
         self.run_it("screens", "only=settings", "lang=es", "size=default")
         self.assertNotIn("-testWidth", " ".join(self.calls()))
 
+    def test_an_se_screen_is_the_same_sample_at_an_se_s_width_and_height_and_any_size_can_be_asked(self):
+        code, said, shots = self.run_it("screens", "only=se-settings", "lang=es", "size=xxxl")
+        self.assertEqual((0, ["se-settings-es-xxxl-1.png"]), (code, shots), said)
+        (launch,) = [call for call in self.calls() if call.startswith("launch")]
+        self.assertIn("--arg -sheet --arg settings --arg -testWidth --arg 375 --arg -testHeight --arg 667", launch)
+        self.assertIn("set text-size extra-extra-extra-large --device SIM-1", self.calls())
+        self.assertEqual(2, self.run_it("screens", "only=se-consent")[0])
+
     def test_narrow_alone_is_every_screen_and_never_the_operator_s(self):
         self.assertEqual(len(ddp_run.SCREENS), len(ddp_run.NARROW_SCREENS))
         self.assertEqual(2, self.run_it("screens", "only=narrow-consent")[0])
