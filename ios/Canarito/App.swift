@@ -62,6 +62,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         if SilenceWarning.isWake(userInfo: userInfo) {
+            #if DDP
+            MainActor.assumeIsolated { wakePushes += 1 }
+            #endif
             // The shared server's daily wake (app-contract 4c): read the status, move the silence warning.
             nonisolated(unsafe) let done = completionHandler
             Task { @MainActor in
@@ -101,6 +104,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     #if DDP
+    @MainActor private var wakePushes = 0
+
     /// What ddp cannot do from outside, for tools/ddp_run.py: a status read that starts in the background fails, or iOS
     /// ends a background refresh early.
     nonisolated func addDdpCommands() {
@@ -109,6 +114,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             return true
         }
         AgentDDP.state("failed-while-open", get: { FakeGateway.failedWhileOpen })
+        AgentDDP.state("failing-read-began-away", get: { FakeGateway.failingReadBeganAway })
+        AgentDDP.command("wake-pushes") { _ in await self.wakePushes }
         AgentDDP.command("cut-next-background-refresh") { params in
             let limit = params["after"] as? Double ?? 2
             await self.cutNextBackgroundRefresh(after: limit)

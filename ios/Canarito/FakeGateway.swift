@@ -16,6 +16,8 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
 
     /// The next status read fails, however late its answer comes.
     nonisolated(unsafe) static var failsNextStatus = false
+    /// The read that took it had started with the app in the background, as the one of a wake push does.
+    nonisolated(unsafe) static var failingReadBeganAway = false
     /// That failure reached the app while it was in front.
     nonisolated(unsafe) static var failedWhileOpen = false
 
@@ -53,7 +55,10 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         let isStatus = url.path == "/v1/status"
         let delay = isStatus ? UserDefaults.standard.double(forKey: "statusDelay") : 0
         let fails = isStatus && Self.failsNextStatus
-        if fails { Self.failsNextStatus = false }
+        if fails {
+            Self.failsNextStatus = false
+            Task { @MainActor in Self.failingReadBeganAway = UIApplication.shared.applicationState == .background }
+        }
         guard delay > 0 else { return answer(url, fails: fails) }
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { self.answer(url, fails: fails) }
     }

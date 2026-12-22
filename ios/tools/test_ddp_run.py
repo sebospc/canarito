@@ -18,11 +18,17 @@ with open(here / "calls", "a") as calls: calls.write(" ".join(words) + "\\n")
 if words[0] in (here / "fails").read_text().split(): sys.exit("no such thing")
 late = here / "late"  # what shows only once the state was read
 if words[0] == "state" and late.exists(): (here / "shows").write_text((here / "shows").read_text() + late.read_text())
-if words[0] == "wait" and words[1] == "text" and words[2] not in (here / "shows").read_text(): print('{"error": "x", "code": "timeout"}'); sys.exit(1)
-if words[0] == "state": print((here / "failed").read_text())
+if words[0] == "wait" and words[1] == "text" and (words[2] not in (here / "shows").read_text() or words[2] == "No llegamos al servidor"):  # as ddp 0.7.0, which misses some
+    print('{"error": "x", "code": "timeout"}'); sys.exit(1)
+if words[0] == "state": print((here / ("away" if words[2] == "failing-read-began-away" else "failed")).read_text())
+if words[:2] == ["run", "wake-pushes"]: print(0)
 if words[0] == "prefs" and "background" in (here / "calls").read_text(): print((here / "prefs").read_text())
 if words[0] == "up": print(json.dumps({"platform": "ios", "device": "SIM-1"}))
-if words[0] == "tree": print((here / "tree").read_text())
+cold = here / "cold"  # how many more times the app does not start
+if words[0] in ("up", "launch") and cold.exists() and int(cold.read_text()): cold.write_text(str(int(cold.read_text()) - 1)); sys.exit("could not start: No such process")
+if words[0] == "tree":
+    tree = json.loads((here / "tree").read_text()); shows = (here / "shows").read_text()
+    print(json.dumps({"elements": tree["elements"] + ([{"label": shows, "frame": [0, 0, 1, 1]}] if shows else [])}))
 if words[0] == "check": print(json.dumps({"check": "all", "ok": False, "lines": ["SMALL TARGET close"]})); sys.exit(1)
 if words[0] == "screenshot": pathlib.Path(words[1]).write_bytes(b"png")
 """
@@ -39,9 +45,12 @@ class DdpRunTest(unittest.TestCase):
         self.fails()
         self.app()
         self.screen("Avisos activos")
-        self.enterContext(mock.patch.object(ddp_run.time, "sleep"))
+        clock = [0.0]  # only sleeping takes time
+        self.enterContext(mock.patch.object(ddp_run.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)))
+        self.enterContext(mock.patch.object(ddp_run.time, "monotonic", lambda: clock[0]))
 
-    def app(self, shows="Avisos activos, Qué se envía", prefs="", failed="true"):
+    def app(self, shows="Avisos activos, Qué se envía", prefs="", failed="true", away="true"):
+        (self.build / "away").write_text(away)
         (self.build / "failed").write_text(failed)
         (self.build / "shows").write_text(shows)
         (self.build / "prefs").write_text(prefs)
@@ -50,7 +59,7 @@ class DdpRunTest(unittest.TestCase):
         (self.build / "fails").write_text(" ".join(commands))
 
     def screen(self, *labels):
-        (self.build / "tree").write_text(json.dumps({"elements": [{"label": label, "frame": [0, 0, 1, 1]} for label in labels]}))
+        (self.build / "tree").write_text(json.dumps({"elements": [{"id": "state", "label": label, "frame": [0, 0, 1, 1]} for label in labels]}))
 
     def run_it(self, *words):
         said = io.StringIO()
@@ -71,13 +80,14 @@ class DdpRunTest(unittest.TestCase):
     def test_a_phone_number_on_screen_means_no_picture(self):
         for text in ("Correo a@b.co, teléfono +57 300 123 4567.", "Email a@b.co, phone (300) 123-4567.", "3001234567", "teléfono"):
             with self.subTest(text=text):
-                self.screen("Ajustes", text)
+                self.screen("Qué se envía", text)
                 for words in (("screens", "only=settings", "lang=es", "size=default"), ("do", "screenshot", "x")):
                     code, said, shots = self.run_it(*words)
                     self.assertEqual((1, []), (code, shots))
                     self.assertIn("phone number", said)
 
     def test_a_screen_that_cannot_be_read_means_no_picture(self):
+        self.app(shows="")
         self.screen()
         self.assertEqual((1, []), self.run_it("do", "screenshot", "x")[::2])
         self.fails("tree")
@@ -87,8 +97,27 @@ class DdpRunTest(unittest.TestCase):
         self.screen("Sismo M5.4 cerca de tu zona", "Desde el 22 de diciembre de 2026, 04:56", "99.98 %")
         self.assertEqual((0, ["x.png"]), self.run_it("do", "screenshot", "x")[::2])
 
+    def test_an_app_that_does_not_start_at_first_gets_another_try_and_no_simulator_stays(self):
+        for cold, code, starts in ((0, 0, 0), (3, 0, 3), (4, 0, 4), (5, 1, 4)):
+            with self.subTest(cold=cold):
+                (self.build / "calls").write_text("")
+                (self.build / "cold").write_text(str(cold))
+                self.assertEqual(code, self.run_it("screens", "only=covered", "lang=es", "size=default")[0])
+                calls = self.calls()
+                self.assertEqual(starts, calls.count("launch SIM-1 --app app.canarito"))
+                self.assertEqual((1, "down SIM-1"), (sum(call.startswith("up ") for call in calls), calls[-1]))
+
+    def test_a_screen_that_never_comes_is_not_looked_at(self):
+        code, said, shots = self.run_it("screens", "only=alert", "lang=es", "size=default")
+        self.assertEqual((1, []), (code, shots))
+        self.assertIn("close is not in the tree", said)
+
+    def test_the_wake_push_has_something_to_show(self):
+        self.assertTrue(ddp_run.WAKE["aps"]["alert"])
+        self.assertEqual((1, True), (ddp_run.WAKE["aps"]["content-available"], ddp_run.WAKE["canarito"]["wake"]))
+
     def test_a_broken_step_is_not_a_clean_pass_and_the_simulator_goes(self):
-        self.fails("wait")
+        self.fails("launch")
         code, said, _ = self.run_it("screens", "only=covered", "lang=es", "size=default")
         self.assertEqual(1, code)
         self.assertIn("RESULT: 0 findings, 1 screens not looked at", said)
@@ -109,6 +138,20 @@ class DdpRunTest(unittest.TestCase):
         code, said, _ = self.run_it("screens", "only=old-background-read")
         self.assertEqual((1, True), (code, "RESULT: NOT PROVED" in said), said)
         self.assertEqual("down SIM-1", self.calls()[-1])
+
+    def test_a_wake_push_that_started_no_read_says_nothing_about_the_app(self):
+        for shows in ("Avisos activos No llegamos al servidor", "Avisos activos"):
+            with self.subTest(shows=shows):
+                self.app(shows=shows, away="false")
+                code, said, _ = self.run_it("screens", "only=old-background-read")
+                self.assertEqual((1, True), (code, "RESULT: BROKEN" in said and "0 wake pushes" in said), said)
+
+    def test_a_home_with_nothing_on_it_proves_nothing(self):
+        ddp = ddp_run.Ddp(self.build, self.out)
+        self.app(shows="")
+        self.screen()
+        with self.assertRaises(ddp_run.Broken):
+            ddp.shows(ddp_run.UNREACHABLE, 1)
 
     def test_an_error_that_shows_at_the_last_moment_is_seen(self):
         (self.build / "late").write_text("No llegamos al servidor")
@@ -132,7 +175,7 @@ class DdpRunTest(unittest.TestCase):
         self.assertEqual((1, True), (code, "RESULT: NOT PROVED" in said), said)
 
     def test_a_flow_with_a_broken_step_proves_nothing(self):
-        for step in ("up", "tap", "wait", "run", "background", "push", "state", "screenshot"):
+        for step in ("up", "tap", "wait", "run", "background", "push", "tree", "state", "screenshot"):
             with self.subTest(step=step):
                 self.fails(step)
                 code, said, _ = self.run_it("screens", "only=old-background-read")

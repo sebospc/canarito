@@ -36,10 +36,12 @@ SCREENS = {
 LANGUAGES = ("es", "en")
 SIZES = {"default": "default", "largest": "largest"}
 PAGES = 12
+START_TRIES, NOT_STARTED = 4, "No such process"
 COVERED, UNREACHABLE = "Avisos activos", "No llegamos al servidor"
 # The fake server inside the app, slow enough to come back or be cut before its answer.
 FAKE_SERVER = ["-fakeGateway", "YES", "-fakeToken", "YES", "-sharedServer", "YES", "-fakePosition", "YES", "-statusDelay", "8"]
-WAKE = {"aps": {"content-available": 1}, "canarito": {"v": 1, "wake": True}}  # docs/app-contract.md 4c
+# docs/app-contract.md 4c, plus a title: simctl refuses a silent push ("Notification has no user visible content").
+WAKE = {"aps": {"content-available": 1, "alert": {"title": "ddp"}}, "canarito": {"v": 1, "wake": True}}
 
 
 class Broken(Exception):
@@ -66,11 +68,21 @@ class Ddp:
         return done.stdout
 
     def shows(self, text: str, seconds: int) -> bool:
-        """Waits for the text. Only ddp's own "timeout" means that it did not show: any other end is a broken step."""
-        done = self.run("wait", "text", text, "--timeout", f"{seconds}s", "--json")
-        if done.returncode and '"timeout"' not in done.stdout + done.stderr:
-            raise Broken(f"ddp wait text {text}: exit {done.returncode}: {(done.stderr + done.stdout).strip()[:600]}")
-        return not done.returncode
+        """Whether the text comes within `seconds`. From the tree: `ddp wait` can miss a text that is on screen, and a missed
+        error would read as a proof. A tree that cannot be read, or holds nothing, is a broken step."""
+        return self.comes(lambda element: text in element.get("label", ""), seconds)
+
+    def comes(self, is_it, seconds: int) -> bool:
+        end = time.monotonic() + seconds
+        while True:
+            elements = self.elements()
+            if not elements:
+                raise Broken("the tree holds nothing, so it says nothing about the screen")
+            if any(map(is_it, elements)):
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.2)
 
     @contextlib.contextmanager
     def away(self, seconds: int):
@@ -86,6 +98,13 @@ class Ddp:
 
     def elements(self) -> list:
         return json.loads(self.must("tree", "--json"))["elements"]
+
+    def wait_in_tree(self, wanted, language: str, seconds: int = 20) -> None:
+        """`ddp wait` sees only what is drawn, so not what large text pushes below the screen. The tree has it all."""
+        found = (self.shows(wanted[language], seconds) if isinstance(wanted, dict) else
+                 self.comes(lambda element: element.get("id") == wanted, seconds))
+        if not found:
+            raise Broken(f"{wanted} is not in the tree after {seconds} s")
 
     def picture(self, name: str) -> None:
         """No text read means no picture: an empty tree says nothing about what is on screen."""
@@ -116,7 +135,7 @@ def look_at(ddp: Ddp, device: str, name: str, language: str, size: str) -> int:
     """Pages down until nothing moves; a picture and the checks of each page. Returns how many findings."""
     own, shown = SCREENS[name]
     ddp.must("launch", device, "--app", APP, *launch_arguments(own or ["-state", name], language))
-    ddp.must("wait", *(("text", shown[language]) if isinstance(shown, dict) else ("id", shown)), "--timeout", "20s")
+    ddp.wait_in_tree(shown, language)
     count, before = 0, None
     for page in range(1, PAGES + 1):
         now = [(element.get("label"), element.get("frame")) for element in ddp.elements()]
@@ -152,9 +171,12 @@ def old_read(ddp: Ddp, device: str) -> None:
     with ddp.away(7):
         time.sleep(3)  # leaving takes a moment, and the push must find the app in the background
         ddp.must("push", str(payload), "--device", device, "--app", APP)
-    # The old read fails about 11 s after leaving and the new one answers about 15 s after it. With no wake read, the new
-    # one would take the failure and show it here.
-    if ddp.shows(UNREACHABLE, 12):
+    # The old read fails about 11 s after leaving and the new one answers about 15 s after it.
+    showed_error = ddp.shows(UNREACHABLE, 12)
+    # With no read from the wake push, the open app's own read takes the failure, and then an error on home is right.
+    if ddp.must("state", "get", "failing-read-began-away", "--json").strip() != "true":
+        raise Broken(f"the wake push started no read: {ddp.must('run', 'wake-pushes').strip()[:80]} wake pushes reached the app")
+    if showed_error:
         raise NotProved("a read from before coming back put an error on home")
     if not ddp.shows(COVERED, 5):
         raise NotProved("home lost its state")
@@ -200,7 +222,20 @@ def flow(ddp: Ddp, name: str) -> int:
 
 
 def up(ddp: Ddp, *more: str) -> str:
-    return json.loads(ddp.must("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, *more, "--json").splitlines()[-1])["device"]
+    """simctl often starts no process for an app installed a moment before. The simulator is good then: the same app starts
+    there a moment later, while a new `up` fails again (seen on 2026-12-22, with `--keep store`)."""
+    done = ddp.run("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, *more, "--json")
+    device = next(iter(re.findall(r'"device": *"([^"]+)"', done.stdout)), None)
+    for attempt in range(1, START_TRIES + 1):
+        if not (device and done.returncode and NOT_STARTED in done.stderr + done.stdout):
+            break
+        print(f"up: the app did not start, try {attempt} of {START_TRIES} on the same simulator", flush=True)
+        time.sleep(2)
+        done = ddp.run("launch", device, "--app", APP)
+    if device and not done.returncode:
+        return device
+    down(ddp, device)
+    raise Broken(f"ddp up: exit {done.returncode}: {(done.stderr + done.stdout).strip()[:600]}")
 
 
 def down(ddp: Ddp, device) -> None:
