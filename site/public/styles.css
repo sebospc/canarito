@@ -30,6 +30,8 @@ header{display:flex;align-items:center;justify-content:space-between;padding:20p
 .caveat{font-size:15px;color:var(--sub)}
 /* Touch screens keep :hover after a tap. */
 @media (hover:hover){.lang:hover{background:var(--surf)}.button:hover{opacity:.88}}
+/* Forced colors drop backgrounds and shadows, so there the buttons get a real edge, as .lang has. */
+@media (forced-colors:active){.button{border:1px solid}}
 .trio{display:flex;gap:32px;align-items:flex-end;justify-content:center;flex-wrap:wrap;margin-top:56px}
 
 /* The phone and the laptop: drawn in CSS so the alert text stays real text. */
