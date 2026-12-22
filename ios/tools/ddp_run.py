@@ -2,7 +2,10 @@
 
     ddp_run.py BUILD OUT screens [only=NAME] [size=SIZE] [lang=es|en]   every sample screen: a picture, and what ddp's checks say
     ddp_run.py BUILD OUT screens only=FLOW                             one of FLOWS: joins the fake server and proves one rule
-    ddp_run.py BUILD OUT do COMMAND [ARGS...]                          one ddp command, for an agent looking around
+    ddp_run.py BUILD OUT do COMMAND [ARGS...] [--session NAME]         one ddp command, for an agent looking around
+
+The screens and flows have a ddp session of their own in each run. Commands by hand share one, so give yours a NAME, the same one
+from `up` to `down`, when somebody else may look at the same time.
 
 Pictures go to OUT/shots. One is taken only after the text on screen was read and holds no phone number: the consent
 screen and the shared server's Settings show the operator's.
@@ -61,9 +64,10 @@ class NotProved(Exception):
 
 
 class Ddp:
-    def __init__(self, build: pathlib.Path, out: pathlib.Path):
-        self.binary, self.app, self.shots = build / "ddp", build / "Canarito.app", out / "shots"
-        self.folder = build / "session"  # ddp keeps its session in the folder it runs in
+    def __init__(self, build: pathlib.Path, out: pathlib.Path, folder: pathlib.Path):
+        """ddp keeps its session, which simulator its commands go to, in the `folder` it runs in. Two jobs in one folder read each
+        other's screens."""
+        self.binary, self.app, self.shots, self.folder = build / "ddp", build / "Canarito.app", out / "shots", folder
         self.folder.mkdir(parents=True, exist_ok=True)
 
     def run(self, *words: str) -> subprocess.CompletedProcess:
@@ -328,17 +332,29 @@ def do(ddp: Ddp, words: list) -> int:
     return done.returncode
 
 
+def without_session(words: list) -> tuple:
+    """The words without `--session NAME`, and the name: here it is a folder, so that `screenshot` and its phone check use it too."""
+    if "--session" not in words:
+        return words, "shared"
+    at = words.index("--session")
+    return words[:at] + words[at + 2:], re.sub(r"[^A-Za-z0-9_-]", "_", "".join(words[at + 1:at + 2])) or "shared"
+
+
 def main(words: list) -> int:
+    words, name = without_session(words) if words[2:3] == ["do"] else (words, "")
     if len(words) < 3 or words[2] not in ("screens", "do") or (words[2] == "do" and len(words) < 4):
         print(__doc__)
         return 2
-    ddp = Ddp(pathlib.Path(words[0]).resolve(), pathlib.Path(words[1]).resolve())
+    build, out = pathlib.Path(words[0]).resolve(), pathlib.Path(words[1]).resolve()
     if words[2] == "do":
+        # Each command by hand is a run of its own, so it cannot use the run's folder: the next one would not find the simulator.
+        ddp = Ddp(build, out, build / "sessions" / name)
         try:
             return do(ddp, words[3:])
         except Broken as problem:
             print(f"BROKEN {problem}")
             return 1
+    ddp = Ddp(build, out, out / "session")
     only = dict(word.split("=", 1) for word in words[3:] if "=" in word)
     if only.get("only") in FLOWS and len(words) == 4:
         return flow(ddp, only["only"])

@@ -15,6 +15,7 @@ STAND_IN = """#!/usr/bin/env python3
 import json, pathlib, sys
 here = pathlib.Path(__file__).parent; words = sys.argv[1:]
 with open(here / "calls", "a") as calls: calls.write(" ".join(words) + "\\n")
+with open(here / "folders", "a") as folders: folders.write(str(pathlib.Path.cwd()) + "\\n")
 if words[0] in (here / "fails").read_text().split(): sys.exit("no such thing")
 late = here / "late"  # what shows only once the state was read
 if words[0] == "state" and late.exists(): (here / "shows").write_text((here / "shows").read_text() + late.read_text())
@@ -102,6 +103,29 @@ class DdpRunTest(unittest.TestCase):
             self.run_it("screens", "only=narrow", "lang=en", "size=default")
         self.assertEqual(ddp_run.NARROW_SCREENS, [call.args[2] for call in looked.call_args_list])
 
+    def folders(self, *words, out="out"):
+        """The folders, so the ddp sessions, that the ddp commands of one run used."""
+        (self.build / "folders").unlink(missing_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ddp_run.main([str(self.build), str(self.out.with_name(out)), *words])
+        return set((self.build / "folders").read_text().split())
+
+    def test_no_two_jobs_share_a_ddp_session(self):
+        jobs = [self.folders(*words, out=f"run-{number}") for number, words in enumerate((
+            ("screens", "only=covered", "lang=es", "size=default"), ("screens", "only=covered", "lang=es", "size=default"),
+            ("screens", "only=old-background-read"), ("do", "tree")))]
+        self.assertEqual([1, 1, 1, 1], [len(used) for used in jobs], "one job, one session")
+        self.assertEqual(4, len(set.union(*jobs)))
+
+    def test_commands_by_hand_keep_their_session_from_run_to_run(self):
+        shared = self.folders("do", "up", "--platform", "ios", out="run-1")
+        self.assertEqual(shared, self.folders("do", "tree", out="run-2"))
+        mine = self.folders("do", "up", "--session", "mine", "--platform", "ios", out="run-3")
+        self.assertEqual(mine, self.folders("do", "screenshot", "home", "--session", "mine", out="run-4"))
+        self.assertNotEqual(shared, mine)
+        self.assertEqual(self.build / "sessions" / "___mine", pathlib.Path(*self.folders("do", "tree", "--session", "../mine")))
+        self.assertNotIn("--session", " ".join(self.calls()))
+
     def test_a_phone_number_on_screen_means_no_picture(self):
         for text in ("Correo a@b.co, teléfono +57 300 123 4567.", "Email a@b.co, phone (300) 123-4567.", "3001234567", "teléfono"):
             with self.subTest(text=text):
@@ -168,7 +192,7 @@ class DdpRunTest(unittest.TestCase):
                 self.assertEqual((1, True), (code, "RESULT: BROKEN" in said and "started no read" in said), said)
 
     def test_a_home_with_nothing_on_it_proves_nothing(self):
-        ddp = ddp_run.Ddp(self.build, self.out)
+        ddp = ddp_run.Ddp(self.build, self.out, self.out / "session")
         self.app(shows="")
         self.screen()
         with self.assertRaises(ddp_run.Broken):
