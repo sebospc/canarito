@@ -4,12 +4,18 @@ Every catalog turns its feed into the same event: {"id", "source", "time" (epoch
 "lon", "mag"}. To add a national catalog, write one fetch function and add it to CATALOGS
 with the area it covers; receptors inside that area use it on their own.
 """
+import array
+import bisect
+import functools
 import json
 import math
+import sys
 import time
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 # Google's alert radius by its own magnitude estimate, measured on 1,279 real alerts
 # (Allen et al. 2025). Below M4.5 Google does not alert.
@@ -31,7 +37,9 @@ SETTLE_S = 10 * 60
 LOOK_BACK_S = 24 * 3600
 # "Where the Android Earthquake Alerts System is active", with Google's spelling:
 # https://support.google.com/android/answer/9319337?hl=en read on 2026-12-22, 214 entries. "You will only receive
-# alerts in supported countries." Google changes it (98 entries until October 2026): read it again before a new test.
+# alerts in supported countries." Google changes it (98 entries until October 2026): read it again before a new test,
+# before each app release, and when a country is said to have joined. After a change run tools/alert_areas.py: the server
+# tells phones "covered" from that table, not from these names.
 GOOGLE_ALERT_COUNTRIES = frozenset(" ".join("""
 Afghanistan; Albania; Algeria; American Samoa; Andorra; Angola; Anguilla; Antigua and Barbuda; Argentina; Armenia;
 Aruba; Australia; Austria; Azerbaijan; Bahamas; Bangladesh; Barbados; Belgium; Belize; Benin; Bermuda; Bhutan;
@@ -58,8 +66,14 @@ Emirates; United Kingdom; United States Minor Outlying Islands; United States of
 Vanuatu; Venezuela; Vietnam; Virgin Islands, British; Virgin Islands, U.S.; Wallis and Futuna; Zambia; Zimbabwe
 """.split()).split("; "))
 # Checked one by one as absent from that page the same day. Any other name is unknown, a misspelled one too.
-GOOGLE_NO_ALERT_COUNTRIES = frozenset({"Canada", "China", "Indonesia", "Japan", "Mexico", "North Korea", "Russia",
-                                       "South Korea", "Taiwan"})
+GOOGLE_NO_ALERT_COUNTRIES = frozenset({
+    "Bahrain", "Belarus", "Canada", "China", "Hong Kong", "Indonesia", "Ireland", "Japan", "Kuwait", "Macau", "Mexico",
+    "Morocco", "Nauru", "North Korea", "Qatar", "Russia", "South Korea", "Sudan", "Syria", "Taiwan", "Tuvalu",
+    "Western Sahara", "Yemen"})
+# The two lists on a map, made by tools/alert_areas.py: run it again when a list changes.
+ALERT_AREAS_PATH = Path(__file__).with_name("google_alert_areas.bin")
+AREA_YES, AREA_NO, AREA_UNKNOWN = 0, 1, 2
+AREA_LEVELS = 15  # squares of 360 / 2^15 degrees, about 1.2 km
 # Two catalogs reporting one quake.
 SAME_QUAKE_S = 60
 SAME_QUAKE_KM = 100
@@ -85,6 +99,33 @@ def google_alerts_in(country):
     if country in GOOGLE_ALERT_COUNTRIES:
         return True
     return False if country in GOOGLE_NO_ALERT_COUNTRIES else None
+
+
+@functools.lru_cache(maxsize=1)
+def alert_areas():
+    """The table as sorted numbers: where a run of squares starts on the curve below, and in the last two bits its answer."""
+    planes = zlib.decompress(ALERT_AREAS_PATH.read_bytes())
+    count = len(planes) // 4
+    data = bytearray(len(planes))
+    for n in range(4):
+        data[n::4] = planes[n * count:(n + 1) * count]
+    table = array.array("I", bytes(data))
+    if sys.byteorder == "big":
+        table.byteswap()
+    return table
+
+
+def google_alerts_at(lat, lon):
+    """"yes", "no" or "unknown": whether Google says that it sends earthquake alerts where this point is. Unknown near a
+    border between both, at the open sea, and in the places that Google's page does not settle."""
+    side = 1 << AREA_LEVELS
+    x = int((lon + 180) % 360 / 360 * side)
+    y = min(int((lat + 90) / 360 * side), side // 2 - 1)
+    square = 0
+    for bit in range(AREA_LEVELS - 1, -1, -1):  # the bits of x and y in turns: near squares get near numbers
+        square = square << 2 | (y >> bit & 1) << 1 | (x >> bit & 1)
+    table = alert_areas()
+    return ("yes", "no", "unknown")[table[bisect.bisect_right(table, square << 2 | 3) - 1] & 3]
 
 
 def km_between(lat1, lon1, lat2, lon2):

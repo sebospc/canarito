@@ -27,7 +27,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # canarito-server and canarito-jobs (python3.13, handler lambda_app.handler): lambda_app and what it imports.
 # catalogs is imported lazily by shared (the missed-quake check) and topic (the canary's world events).
-SERVER = ("lambda_app.py", "shared.py", "aws_store.py", "appserver.py", "topic.py", "catalogs.py")
+SERVER = ("lambda_app.py", "shared.py", "aws_store.py", "appserver.py", "topic.py", "catalogs.py",
+          "google_alert_areas.bin")
 # canarito-relay (nodejs22.x, handler handler.handler). The AWS SDK v3 comes with the runtime.
 RELAY = ("relay/handler.js", "relay/apns.js")
 
@@ -51,6 +52,8 @@ sys.meta_path.insert(0, NoAwsSdk())
 import lambda_app
 assert callable(lambda_app.handler) and lambda_app.APP is None
 assert lambda_app.__file__.startswith(sys.argv[1]), lambda_app.__file__
+import catalogs
+assert [catalogs.google_alerts_at(*at) for at in ((4.71, -74.07), (35.68, 139.69))] == ["yes", "no"]
 print("server ok")
 """
 

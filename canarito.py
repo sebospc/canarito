@@ -61,8 +61,8 @@ EMULATOR_HUNG_AFTER_S = 10 * 60
 # The family hears about a problem only when coverage is gone this long; the admin hears at once.
 FAMILY_AFTER_S = 60 * 60
 # The receptor keeps listening at the last known place, and ntfy still works without the app
-# side, so these are not a loss of coverage.
-NOT_COVERAGE_LOSS = {"location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability"}
+# side, so these are not a loss of coverage. A country without Google's alerts never had any.
+NOT_COVERAGE_LOSS = {"no_alerts_here", "alerts_here_unknown", "location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability"}
 # A receptor that last showed life longer ago than this was down: it says so when it starts again.
 DOWN_NOTICE_AFTER_S = 2 * 60
 # A dead computer cannot say it is dead. One quiet message every morning means silence is the alarm.
@@ -124,6 +124,12 @@ NOTICES = {
         "daily_covered": "{name}: cubierto",
         "daily_relayed": "{name}: cubierto por el receptor de {host}",
         "daily_uncovered": "{name}: SIN COBERTURA",
+        "daily_no_alerts": "{name}: SIN ALERTAS, Google no envía alertas de sismo en este país",
+        "daily_alerts_unknown": "{name}: no se sabe si Google envía alertas de sismo en ese lugar",
+        "no_alerts_here": "Google no envía alertas de sismo en el país donde está “{name}”, así que no le llegarán. Los celulares con la app ven que no tienen cobertura.",
+        "no_alerts_here_ok": "“{name}” ya no está en un país sin alertas de sismo de Google.",
+        "alerts_here_unknown": "No se sabe si Google envía alertas de sismo donde está “{name}”: está junto a una frontera, en el mar o en un lugar que la lista de Google no aclara. Los celulares con la app ven que no tienen cobertura. Si llega una alerta, se envía igual.",
+        "alerts_here_unknown_ok": "“{name}” ya no está en un lugar donde no se sabe si Google envía alertas de sismo.",
         "daily_silent": "{name}: NO RESPONDE desde las {since}",
         "app_server": "El servidor de la app (canarito.py serve) no responde en este computador: {error}. Los celulares con la app no pueden emparejarse ni enviar su posición. Las alertas por ntfy siguen.",
         "app_server_ok": "El servidor de la app responde otra vez.",
@@ -163,6 +169,12 @@ NOTICES = {
         "daily_covered": "{name}: covered",
         "daily_relayed": "{name}: covered by {host}'s receptor",
         "daily_uncovered": "{name}: NO COVERAGE",
+        "daily_no_alerts": "{name}: NO ALERTS, Google does not send earthquake alerts in this country",
+        "daily_alerts_unknown": "{name}: not known if Google sends earthquake alerts in that place",
+        "no_alerts_here": "Google does not send earthquake alerts in the country where “{name}” is, so it will not get them. Phones with the app see that they are not covered.",
+        "no_alerts_here_ok": "“{name}” is no longer in a country without Google's earthquake alerts.",
+        "alerts_here_unknown": "It is not known if Google sends earthquake alerts where “{name}” is: it is next to a border, at sea, or in a place that Google's list does not settle. Phones with the app see that they are not covered. If an alert comes, it is sent all the same.",
+        "alerts_here_unknown_ok": "“{name}” is no longer in a place where it is not known if Google sends earthquake alerts.",
         "daily_silent": "{name}: NOT ANSWERING since {since}",
         "app_server": "The app server (canarito.py serve) does not answer on this computer: {error}. Phones with the app cannot pair or send their position. Alerts through ntfy still work.",
         "app_server_ok": "The app server answers again.",
@@ -339,6 +351,8 @@ def check_missed(config, emulator, health, reported, lat, lon):
     evidence = emulator.adb("exec-out", "run-as", PACKAGE, "cat", "files/notification-evidence.jsonl", timeout=60)
     if evidence is None:
         return
+    if catalogs.google_alerts_at(lat, lon) == "no":
+        return  # nothing to miss: the admin was told once that no alert comes here
     names = config.get("catalogs") or catalogs.catalogs_for(lat, lon)
     events, failed = catalogs.fetch_events(lat, lon, names, time.time())
     for failure in failed:
@@ -561,10 +575,11 @@ def keep_reliability(name, health, planned_reboot):
     """One look at whether an alert could reach this receptor's phones, for the last 7 days of GET /v1/status. A
     failure here is told, and never stops the receptor."""
     try:
-        status, now = now_status(name), time.time()
-        problem = ("receptor" if not status["covered"] and not planned_reboot else
+        (status, hearing), now = status_and_hearing(name), time.time()
+        # `hearing`, not `covered`: a country where Google does not alert is no outage of this server.
+        problem = ("receptor" if not hearing and not planned_reboot else
                    "relay" if not status["relay_ok"] else
-                   "maintenance" if not status["covered"] else None)
+                   "maintenance" if not hearing else None)
         appserver.keep_record(reliability_files(name), now, (problem, now) if problem else None)
         health.clear("reliability")
     except Exception as error:  # noqa: BLE001 - whatever it is, the receptor goes on
@@ -578,18 +593,54 @@ def app_status(name):
 
 
 def now_status(name):
+    return status_and_hearing(name)[0]
+
+
+def alerts_at_receptor(name):
+    """catalogs.google_alerts_at for the place where a receptor is now."""
+    position = receptor_position(name)
+    return catalogs.google_alerts_at(*position) if position else "unknown"
+
+
+def status_and_hearing(name):
+    """(the status for a phone, whether this receptor or the one that sends for it hears Google now). `covered` needs
+    both that and a country where Google alerts."""
     try:
         config = json.loads(config_path(name).read_text())
     except (OSError, ValueError):
-        return {"receptor": name, "covered": False, "receptor_up": False, "relay_ok": True, "following": False}
+        return {"receptor": name, "covered": False, "alerts_here": "unknown", "receptor_up": False, "relay_ok": True,
+                "following": False}, False
     status = read_status(name)
     try:
         up = time.time() - float(alive_path(name).read_text()) <= DOWN_NOTICE_AFTER_S
     except (OSError, ValueError):
         up = False
     helped = bool(status.get("relay_by")) and home_covered(status["relay_by"])
-    return {"receptor": name, "covered": up and (status.get("covered") is True or helped), "receptor_up": up,
-            "relay_ok": not relay_ok_path(name).exists(), "following": bool(config.get("follow"))}
+    hearing = up and (status.get("covered") is True or helped)
+    alerts_here = alerts_at_receptor(name)
+    return {"receptor": name, "covered": hearing and alerts_here == "yes", "alerts_here": alerts_here, "receptor_up": up,
+            "relay_ok": not relay_ok_path(name).exists(), "following": bool(config.get("follow"))}, hearing
+
+
+def tell_alerts_here(health, lat, lon):
+    """Tells the admin once when the receptor is where Google does not alert, or where that is not known."""
+    alerts_here = catalogs.google_alerts_at(lat, lon)
+    for answer, key in (("no", "no_alerts_here"), ("unknown", "alerts_here_unknown")):
+        if alerts_here == answer:
+            health.problem(key)
+        else:
+            health.clear(key)
+
+
+def country_note(lat, lon):
+    """What setup says about the place, or nothing when Google alerts there."""
+    return {"yes": "", "no": """
+WARNING: Google does not send earthquake alerts in this country, so this receptor will not get any there.
+The phones will read that they are not covered. The list of countries: https://support.google.com/android/answer/9319337
+""", "unknown": """
+WARNING: it is not known if Google sends earthquake alerts in this place. It is next to a border, at sea, or in a place that
+Google's list does not settle. The phones will read that they are not covered. An alert that comes is sent all the same.
+"""}[catalogs.google_alerts_at(lat, lon)]
 
 
 def fallback_host(my_name, my_position, current):
@@ -646,6 +697,8 @@ def daily_lines(texts, names, now):
             alive = 0
         if now - alive > DOWN_NOTICE_AFTER_S:
             lines.append(texts["daily_silent"].format(name=name, since=clock_time(alive) if alive else "?"))
+        elif (alerts_here := alerts_at_receptor(name)) != "yes":
+            lines.append(texts["daily_no_alerts" if alerts_here == "no" else "daily_alerts_unknown"].format(name=name))
         elif status.get("covered"):
             lines.append(texts["daily_covered"].format(name=name))
         elif status.get("relay_by") and home_covered(status["relay_by"]):
@@ -870,7 +923,7 @@ def setup(args):
     config_path(args.name).chmod(0o600)
     print(f"""
 Receptor "{args.name}" ready at {args.lat}, {args.lon}.
-
+{country_note(args.lat, args.lon)}
 On each device that should get the alerts:
   1. Install ntfy (App Store, Google Play) or open https://ntfy.sh/app in a browser.
   2. In ntfy, tap + and type this topic name: {topic_of(notify_url)}
@@ -1128,6 +1181,7 @@ def run(args):
         last_wall, last_mono = wall, mono
         alive_path(config["name"]).write_text(str(wall))
         maybe_daily(config, health, wall)
+        tell_alerts_here(health, *(follower or emulator).position)
 
         if follower:
             from_app = read_app_position(config["name"])

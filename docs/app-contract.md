@@ -185,21 +185,38 @@ The server sends an alert to the relay when its receptor posts one to the recept
 `GET {server}/v1/status` (Bearer) answers `200`:
 
 ```json
-{"receptor": "sebastian", "covered": true, "receptor_up": true, "relay_ok": true, "following": false}
+{"receptor": "sebastian", "covered": true, "alerts_here": "yes", "receptor_up": true, "relay_ok": true, "following": false}
 ```
 
 A shared server adds `"listening"` (the level-8 cell of this phone's position is in a live login of its
 listener) and `"channel_ok"` (no login of its listener has been down more than 5 minutes, at least
 one is up, the last canary login did not find every running crisis it knows silent at once (it needs two or
 more for that; one silent crisis is taken as ended and only the admin is told), and no catalog quake of the last 6 hours that
-should have reached a phone is missing). `covered` there is `receptor_up`, `listening` and `channel_ok` together, and `following` is
+should have reached a phone is missing). `covered` there is `receptor_up`, `listening`, `channel_ok` and `alerts_here` `"yes"` together, and `following` is
 always true. Either one false: the app says "alerts may not arrive", as for `receptor_up`. One exception: in the 3 minutes
 after a join, `listening` false with `channel_ok` true reads as "starting to listen to your area", with no notification.
 
-`covered`: this phone's receptor, or another one sending for it, can get alerts right now.
+`covered`: this phone's receptor, or another one sending for it, can get alerts right now, and Google says that it sends
+earthquake alerts where the phone is (`alerts_here` is `"yes"`).
 `receptor_up`: the receptor process answered in the last 2 minutes. `relay_ok`: the last push to
 the relay worked. `following`: the receptor follows phones. `receptor_up` or `relay_ok` false: the
 app says "alerts may not arrive" on the home screen. No answer from the server: "server unreachable".
+
+`alerts_here`: whether Google says that it sends earthquake alerts at the place the server has for this phone (on an own
+server, where its receptor is). It is the reason when `covered` is false and nothing failed. The server works it out from
+the position it already has, with a table in its own code (`catalogs.google_alerts_at`). It stores and sends nothing new.
+
+| `alerts_here` | Where | What the app says (es / en) |
+|---|---|---|
+| `"yes"` | A country on [Google's list](https://support.google.com/android/answer/9319337), or the sea up to 100 km from it | Nothing about the country |
+| `"no"` | A country that is not on the list, or the sea up to 100 km from it | "Google no envía alertas de sismo en este país" / "Google does not send earthquake alerts in this country" |
+| `"unknown"` | About 1.5 km or less from a border between both, farther out at sea, or a territory that Google's page does not settle | "No se sabe si Google envía alertas de sismo donde estás" / "It is not known if Google sends earthquake alerts where you are" |
+| missing | An older server | Nothing: the app cannot tell |
+
+Near a border neither side wins: the outlines are not exact and the position is rounded to about 1 km, so the app must not
+say "Alerts on" there. At sea the nearest land decides. An alert is never held back because of this field: if Google sends
+one for that area, it goes out as always. It is not an outage either, so it never counts in `last_7_days`. An app that does
+not know the field reads `covered` false and says that alerts may not arrive.
 
 All of that is about now. A server may add `last_7_days`, how it has done lately (section 4d). The home screen
 always follows the fields above: a good week never hides a problem now.

@@ -651,18 +651,23 @@ def missed_quakes(events, positions, received, since, until):
     """(expected, possible): catalog quakes between since and until that match no alert that came. Expected:
     a phone within the radius Google alerts for that magnitude, as catalogs.missed counts a miss. Possible:
     a phone only within the slack band (magnitude + 0.5), where a catalog's magnitude may simply differ
-    from Google's; those go to the admin, never to every phone."""
+    from Google's, or one where it is not known if Google alerts; those go to the admin, never to every phone.
+    A phone where Google does not alert misses nothing: a quake in Japan must not put every phone in doubt."""
     import catalogs
     expected, possible = [], []
+    where = {"yes": [], "no": [], "unknown": []}
+    for position in positions:
+        where[catalogs.google_alerts_at(*position)].append(position)
+
+    def nearest_km(event, places):
+        return min((topic.distance_km(lat, lon, event["lat"], event["lon"]) for lat, lon in places), default=math.inf)
     for event in catalogs.merge(events):
         if not since <= event["time"] < until or any(topic.same_quake(event, alert) for alert in received):
             continue
-        nearest = min((topic.distance_km(lat, lon, event["lat"], event["lon"]) for lat, lon in positions), default=None)
-        if nearest is None:
-            continue
+        nearest = nearest_km(event, where["yes"])
         if nearest <= catalogs.radius_km(event["mag"]):
             expected.append(event)
-        elif nearest <= catalogs.radius_km((event["mag"] or 0) + catalogs.MAGNITUDE_SLACK):
+        elif min(nearest, nearest_km(event, where["unknown"])) <= catalogs.radius_km((event["mag"] or 0) + catalogs.MAGNITUDE_SLACK):
             possible.append(event)
     return expected, possible
 
@@ -895,14 +900,17 @@ class Server:
         return missed
 
     def status(self, device):
+        import catalogs
         now = self.clock()
         live = self.state.live_cells(now)
         listening = bool(device.get("pos")) and topic.cell_token(*device["pos"]) in live
         channel_ok = self.state.down_since(now) is None and self.canary_ok and self.missed_ok
         up = bool(live)
         last_7_days = appserver.last_7_days(self.reliability, now)
-        return {"receptor": "canarito", "covered": up and listening and channel_ok, "receptor_up": up,
-                "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok,
+        # Only what the phone is told depends on the country. An alert that comes for its area goes out all the same.
+        alerts_here = catalogs.google_alerts_at(*device["pos"]) if device.get("pos") else "unknown"
+        return {"receptor": "canarito", "covered": up and listening and channel_ok and alerts_here == "yes",
+                "alerts_here": alerts_here, "receptor_up": up, "relay_ok": self.fanout.relay_ok, "following": True, "listening": listening, "channel_ok": channel_ok,
                 **({"last_7_days": last_7_days} if last_7_days else {})}
 
     def test_push(self, device):

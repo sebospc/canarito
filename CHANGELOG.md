@@ -13,6 +13,10 @@ they came with.
 
 - The server card on home says how the server's last 7 days went: stable, intermittent or unstable. Tap it to see each day, the latest outages with their cause, and when an alert last came through. A problem now always goes first. It needs a server that keeps this record, the Canarito server or your own after a `git pull`. With an older one the card stays as it was.
 
+### Fixed
+
+- The server, the Canarito one or your own after a `git pull`, no longer says that you are covered where Google does not send earthquake alerts, such as Mexico, Canada, Japan or Hong Kong, or where that is not known, such as right at a border. App versions 0.2 and 0.2.1 show their warning there instead of "Alerts on", with no update needed. On your own server, `setup`, the admin link and the morning message say it too. If Google does send an alert there, it still reaches you.
+
 ## 0.2.1 (not released yet)
 
 ### Fixed

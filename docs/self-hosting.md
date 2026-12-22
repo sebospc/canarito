@@ -230,6 +230,7 @@ plus two following receptors):
 | Risk | What to know |
 |---|---|
 | Old location | On 24-Sep-2026 an emulator with a location about 25 hours old missed an alert. `run` reboots it every 18 hours, which leaves about 10 minutes without coverage each time. |
+| Countries without alerts | Google sends earthquake alerts only in [the countries on its list](https://support.google.com/android/answer/9319337). Mexico, Canada, Japan and Indonesia are not on it, for example. A receptor there works but gets no alerts. `setup`, the admin link and the morning message say so, and the app shows that you are not covered. Next to a border they say that it is not known. |
 | AEA never starts | One in eight of our new emulators never registered. After 90 minutes the admin link tells you, and `run` restarts the emulator every 90 minutes until it registers. If it never does, delete that emulator and run `setup` again. |
 | A following receptor trails | It moves at most every 5 minutes and Google takes a few minutes more, so the first minutes after a long trip can be uncovered. If OwnTracks stops sending, it stays at the last known place; after 6 hours without a position the admin link tells you. |
 | Duplicates | A retry can deliver the same alert twice. We chose twice over never. |

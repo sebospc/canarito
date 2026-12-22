@@ -148,7 +148,7 @@ class HealthTest(unittest.TestCase):
     def test_morning_message_once_a_day_from_one_receptor_with_every_state(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(canarito, "CONFIG_DIR", Path(home)):
             for name in ("ana", "beto", "carla", "dani"):
-                Path(home, f"{name}.json").write_text(json.dumps({"name": name, "avd": name}))
+                Path(home, f"{name}.json").write_text(json.dumps({"name": name, "avd": name, "lat": 4.71, "lon": -74.07}))
                 Path(home, f"{name}.alive").write_text(str(self.now))
             Path(home, "dani.alive").write_text(str(self.now - 3600))
             canarito.write_status("ana", covered=True)
@@ -273,6 +273,50 @@ class MissedQuakeTest(unittest.TestCase):
             {"event_type": "NOTIFICATION_POSTED", "channel_id": "finder", "captured_at_ms": 3000},
             {"event_type": "RELAY_ATTEMPT", "captured_at_ms": 4000})) + "\nnot json"
         self.assertEqual(canarito.alert_times(evidence), ([1.0], [2.0]))
+
+
+class GoogleAlertsHereTest(unittest.TestCase):
+    """google_alert_areas.bin, on cities at both sides of borders and coasts."""
+    ALERTS = {"San Diego": (32.72, -117.16), "Chula Vista": (32.64, -117.08), "McAllen": (26.20, -98.23), "Seattle": (47.61, -122.33),
+              "Buffalo": (42.89, -78.88), "Tecun Uman": (14.68, -92.14), "Corozal": (18.39, -88.39), "Singapore": (1.29, 103.85),
+              "Johor Bahru": (1.49, 103.74), "Kuching": (1.55, 110.34), "Dili": (-8.56, 125.57), "Lao Cai": (22.48, 103.97),
+              "Belfast": (54.60, -5.93), "Derry": (55.00, -7.32), "Ceuta": (35.89, -5.31), "Khobar": (26.28, 50.21),
+              "Honolulu": (21.31, -157.86), "Adak": (51.88, -176.65), "Taveuni": (-16.85, -179.97), "San Andres": (12.58, -81.70),
+              "Bogota": (4.71, -74.07), "Buenaventura": (3.88, -77.03), "Manila": (14.60, 120.98), "Istanbul": (41.01, 28.98)}
+    NO_ALERTS = {"Tijuana": (32.49, -116.96), "Mexicali": (32.62, -115.45), "Ciudad Juarez": (31.69, -106.42),
+                 "Tapachula": (14.90, -92.26), "Cancun": (21.16, -86.85), "Vancouver": (49.28, -123.12), "Toronto": (43.65, -79.38),
+                 "Hong Kong": (22.28, 114.16), "Macau": (22.20, 113.54), "Shenzhen": (22.54, 114.06), "Taipei": (25.03, 121.56),
+                 "Kinmen": (24.44, 118.32), "Tokyo": (35.68, 139.69), "Yonaguni": (24.46, 122.99), "Busan": (35.18, 129.08),
+                 "Batam": (1.12, 104.05), "Kuta": (-8.72, 115.17), "Atambua": (-9.11, 124.89), "Jayapura": (-2.53, 140.72),
+                 "Vladivostok": (43.12, 131.89), "Dublin": (53.35, -6.26), "Letterkenny": (54.95, -7.73), "Tangier": (35.77, -5.80),
+                 "Laayoune": (27.15, -13.20), "Manama": (26.23, 50.59), "Doha": (25.29, 51.53), "Nauru": (-0.53, 166.93)}
+    # In a town that touches the border no side wins, nor at the open sea, nor where Google's page settles nothing.
+    UNKNOWN = {"San Ysidro": (32.55, -117.04), "Tijuana centre": (32.53, -117.04), "El Paso centre": (31.76, -106.49),
+               "Detroit": (42.33, -83.05), "Windsor": (42.31, -83.04), "Niagara Falls": (43.09, -79.07), "Narva": (59.38, 28.19),
+               "Melilla": (35.29, -2.94), "the Pacific": (0, -150), "the date line": (0, 180), "the South Pole": (-90, 0),
+               "the North Pole": (90, 0), "north Nicosia": (35.20, 33.36)}
+
+    def test_each_side_of_a_border_or_a_coast_gets_its_own_answer(self):
+        for answer, places in (("yes", self.ALERTS), ("no", self.NO_ALERTS), ("unknown", self.UNKNOWN)):
+            for name, place in places.items():
+                with self.subTest(name):
+                    self.assertEqual(catalogs.google_alerts_at(*place), answer)
+
+    def test_no_country_is_on_both_lists(self):
+        self.assertEqual(catalogs.GOOGLE_ALERT_COUNTRIES & catalogs.GOOGLE_NO_ALERT_COUNTRIES, frozenset())
+
+    def test_setup_and_the_morning_message_say_it(self):
+        self.assertEqual(canarito.country_note(*self.ALERTS["Bogota"]), "")
+        self.assertIn("does not send", canarito.country_note(*self.NO_ALERTS["Tokyo"]))
+        self.assertIn("not known", canarito.country_note(*self.UNKNOWN["Detroit"]))
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(canarito, "CONFIG_DIR", Path(home)):
+            for name, (lat, lon) in (("a", self.NO_ALERTS["Tokyo"]), ("b", self.UNKNOWN["Detroit"]), ("c", self.ALERTS["Bogota"])):
+                Path(home, f"{name}.json").write_text(json.dumps({"name": name, "avd": name, "lat": lat, "lon": lon}))
+                Path(home, f"{name}.alive").write_text("1000")
+                canarito.write_status(name, covered=True)
+            lines = canarito.daily_lines(canarito.NOTICES["en"], ["a", "b", "c"], 1000)
+        self.assertEqual(lines, ["a: NO ALERTS, Google does not send earthquake alerts in this country",
+                                 "b: not known if Google sends earthquake alerts in that place", "c: covered"])
 
 
 class CatalogFeedTest(unittest.TestCase):
@@ -608,12 +652,14 @@ class AppTest(unittest.TestCase):
         call = self.serve()
         key = self.pair_phone()["device_key"]
         self.assertEqual(call("GET", "/v1/status", key=key)[1],
-                         {"receptor": "sebastian", "covered": False, "receptor_up": False, "relay_ok": True, "following": True})
+                         {"receptor": "sebastian", "covered": False, "alerts_here": "yes", "receptor_up": False, "relay_ok": True,
+                          "following": True})
         canarito.alive_path("sebastian").write_text(str(time.time()))
         canarito.write_status("sebastian", covered=True)
         canarito.set_relay_ok("sebastian", False)
         self.assertEqual(call("GET", "/v1/status", key=key)[1],
-                         {"receptor": "sebastian", "covered": True, "receptor_up": True, "relay_ok": False, "following": True})
+                         {"receptor": "sebastian", "covered": True, "alerts_here": "yes", "receptor_up": True, "relay_ok": False,
+                          "following": True})
 
     def test_a_phone_can_change_its_token_and_leave(self):
         call = self.serve()
@@ -1248,6 +1294,21 @@ class OwnServerReliabilityTest(unittest.TestCase):
             self.now += 30
             canarito.keep_reliability("home", keep, False)
         self.assertEqual(self.week()["outages"][0]["kind"], "relay")
+
+    def test_a_country_without_alerts_is_told_once_and_is_no_outage(self):
+        told = []
+        config = {**CONFIG, "avd": "x", "lat": 19.43, "lon": -99.13}
+        (self.folder / "home.json").write_text(json.dumps(config))
+        with mock.patch.object(canarito, "load_config", lambda name: config), \
+                mock.patch.object(canarito.Emulator, "position", (19.43, -99.13)), \
+                mock.patch.object(canarito, "post_notice", side_effect=lambda link, token, text, priority: told.append((link, text))):
+            self.run_for(2 * 86400)
+            status = canarito.app_status("home")
+        self.assertEqual((status["covered"], status["alerts_here"], status["receptor_up"]), (False, "no", True))
+        self.assertEqual([outage["counted"] for outage in status["last_7_days"]["outages"]], [False, False], "its two planned reboots")
+        (notice,) = [(link, text) for link, text in told if "país" in text]
+        self.assertEqual(notice[0], config.get("admin_url") or config["notify_url"])
+        self.assertIn("Google no envía alertas de sismo en el país", notice[1])
 
     def test_a_real_alert_on_the_link_proves_the_channel_and_a_notice_does_not(self):
         self.run_for(3600)
@@ -2235,6 +2296,35 @@ class SharedTest(unittest.TestCase):
         self.server.state.see(self.login("wide1", self.RIO_GRANDE))
         return key
 
+    def test_a_phone_where_google_does_not_alert_is_never_covered_and_its_alert_still_goes_out(self):
+        call = self.serve()
+        for name, place, alerts_here in (("San Diego", (32.72, -117.16), "yes"), ("Tijuana", (32.49, -116.96), "no"),
+                                         ("the border", (32.54, -117.03), "unknown"), ("Hong Kong", (22.28, 114.16), "no")):
+            with self.subTest(name):
+                key = call("POST", "/v1/register", {"handle": name, "lat": place[0], "lon": place[1]})[1]["device_key"]
+                self.server.state.see(self.login("wide1", place))
+                status = call("GET", "/v1/status", key=key)[1]
+                self.assertEqual({field: status[field] for field in ("covered", "alerts_here", "listening", "channel_ok", "receptor_up")},
+                                 {"covered": alerts_here == "yes", "alerts_here": alerts_here, "listening": True,
+                                  "channel_ok": True, "receptor_up": True})
+        (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
+        call("POST", "/v1/register", {"handle": "h-rio", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})
+        with mock.patch.object(catalogs, "google_alerts_at", lambda lat, lon: "no"):
+            self.server.start_tail()
+            self.append({"at": self.now, "kind": "push", "identity": "wide1", "alerts": [{**alert, "mode": "live"}]})
+            self.server.tail_once()
+        self.assertIn(["h-rio"], [list(handles) for handles, _ in self.relay.pushes])
+
+    def test_a_quake_where_google_does_not_alert_puts_no_phone_in_doubt(self):
+        import shared
+        def judge(place):
+            quake = {"id": "a", "source": "USGS", "time": 1000.0, "mag": 6.5, "lat": place[0], "lon": place[1]}
+            expected, possible = shared.missed_quakes([quake], [place], [], 0, 2000)
+            return len(expected), len(possible)
+        self.assertEqual(judge(self.RIO_GRANDE), (1, 0))
+        self.assertEqual(judge((19.43, -99.13)), (0, 0), "Mexico City")
+        self.assertEqual(judge((32.54, -117.03)), (0, 1), "at the border only the admin hears it")
+
     def test_a_missed_quake_warns_now_and_leaves_the_week_alone(self):
         call = self.serve()
         key = self.join_and_listen(call)
@@ -2319,7 +2409,7 @@ class SharedTest(unittest.TestCase):
         key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
         tokyo = call("POST", "/v1/register", {"handle": "t", "lat": self.TOKYO[0], "lon": self.TOKYO[1]})[1]["device_key"]
         self.assertEqual(call("GET", "/v1/status", key=key)[1], {
-            "receptor": "canarito", "covered": False, "receptor_up": False, "relay_ok": True, "following": True,
+            "receptor": "canarito", "covered": False, "alerts_here": "yes", "receptor_up": False, "relay_ok": True, "following": True,
             "listening": False, "channel_ok": False})  # no login yet: unknown is never shown as fine
         self.server.state.see(self.login("a", self.RIO_GRANDE))
         self.server.state.see(self.login("b", self.MONTIJO))
@@ -3100,6 +3190,8 @@ class DeployBuildTest(unittest.TestCase):
         local = {path.stem for path in here.glob("*.py")}
         imported = set()
         for name in self.build.SERVER:
+            if not name.endswith(".py"):
+                continue
             imported |= set(re.findall(r"^\s*(?:import|from) (\w+)", (here / name).read_text(), re.MULTILINE)) & local
         self.assertEqual(imported - {Path(name).stem for name in self.build.SERVER}, set())
 
@@ -3107,6 +3199,8 @@ class DeployBuildTest(unittest.TestCase):
         path = self.dir / f"server-{len(list(self.dir.iterdir()))}.zip"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("lambda_app.py", text)
+            for name in ("catalogs.py", "google_alert_areas.bin"):
+                archive.write(Path(__file__).with_name(name), name)
         return path
 
     def test_the_smoke_fails_on_an_aws_sdk_or_network_use_at_import(self):
