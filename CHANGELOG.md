@@ -21,6 +21,7 @@ they came with.
 - When iOS ends the app's check in the background because the server does not answer, the app sends "Your earthquake alerts may not arrive". Before, it said nothing that time.
 - A check that started before you came back to the app no longer shows, for a moment, that the server cannot be reached.
 - With a very large text size, the title of the alert screen no longer breaks inside a word ("Earthqu / ake alert"). The magnitude goes under it when both do not fit.
+- On the screen to link your own server, the note about the camera is no longer cut with a large text size. The box grows with it.
 - The clock at the top of the yellow alert screen can be read now, also on a test alert. With the Canarito server, the sentence and the badge show the same number, written the way your phone's region writes it, such as M5,4. On your own server the sentence is the receptor's own text and still uses a dot.
 
 ## 0.2.1 (not released yet)

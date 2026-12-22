@@ -35,8 +35,7 @@ struct PairView: View {
                     confirmation(invite)
                 } else {
                     Text("En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece.").font(.body)
-                    QRScanner(onCode: { problem = model.receive(link: $0) })
-                        .frame(height: dynamicTypeSize.isAccessibilitySize ? 200 : 300)
+                    QRScanner(height: dynamicTypeSize.isAccessibilitySize ? 200 : 300) { problem = model.receive(link: $0) }
                         .clipShape(.rect(cornerRadius: Brand.radius))
                         .accessibilityHidden(true)
                     Text("¿No puedes escanear? Pega el enlace que muestra el servidor.").font(.subheadline).foregroundStyle(Brand.textSecondary)
@@ -98,20 +97,23 @@ struct PairView: View {
 /// Camera QR reader. Without a camera (Simulator) or without permission it shows why, and the pasted
 /// link above stays available.
 private struct QRScanner: View {
+    /// Of the camera's picture. A note can be higher, so large text is never cut.
+    let height: CGFloat
     let onCode: (String) -> Void
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
-        ZStack {
-            Brand.surface
-            if AVCaptureDevice.default(for: .video) == nil {
-                note("camera.fill", "No hay cámara disponible.")
-            } else if access == .denied || access == .restricted {
+        Group {
+            if Samples.cameraDenied || AVCaptureDevice.default(for: .video) != nil && (access == .denied || access == .restricted) {
                 note("camera.fill", "Canarito no tiene permiso para usar la cámara. Actívalo en Ajustes o pega el enlace.")
+            } else if AVCaptureDevice.default(for: .video) == nil {
+                note("camera.fill", "No hay cámara disponible.")
             } else {
-                ScannerRepresentable(onCode: onCode)
+                ScannerRepresentable(onCode: onCode).frame(height: height)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: height)
+        .background(Brand.surface)
         .task {
             if access == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video); access = AVCaptureDevice.authorizationStatus(for: .video) }
         }
@@ -120,7 +122,7 @@ private struct QRScanner: View {
     private func note(_ symbol: String, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.title)
-            Text(text).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.4)  // the box has a fixed height
+            Text(text).font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Brand.textSecondary).padding()
     }

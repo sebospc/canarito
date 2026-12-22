@@ -41,8 +41,8 @@ struct RootView: View {
         }
         .animation(motion.stateChange, value: state)
         .animation(motion.stateChange, value: model.setupScreen)
-        .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
-        .sheet(isPresented: $showingWeek) { ServerWeekView(state: state, receptor: Look.receptor(of: model), week: week, hasServerProblem: hasServerProblem) }
+        .sheet(isPresented: $showingSettings) { SettingsView(model: model).atTestWidth() }
+        .sheet(isPresented: $showingWeek) { ServerWeekView(state: state, receptor: Look.receptor(of: model), week: week, hasServerProblem: hasServerProblem).atTestWidth() }
         // An alert must not open behind Settings: the test alert is sent from there, and with notifications
         // off there is no banner on top to see it by.
         .onChange(of: state) { _, newState in if case .alert = newState { showingSettings = false; showingWeek = false } }

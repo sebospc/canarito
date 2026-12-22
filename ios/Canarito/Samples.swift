@@ -98,7 +98,7 @@ enum Samples {
     static var showsSetup: SetupScreen? {
         switch name {
         case "intro": .intro
-        case "pair": .pair
+        case "pair", "pair-no-camera": .pair
         case "consent": .consent(policyChanged: false)
         case "consent-changed": .consent(policyChanged: true)
         case "full": .full
@@ -107,6 +107,8 @@ enum Samples {
     }
 
     static var startsOnAfterScreen: Bool { name == "after" }
+    /// The Simulator has no camera, so it cannot refuse it either.
+    static var cameraDenied: Bool { name == "pair-no-camera" }
     static var locationNotice: LocationNotice? {
         switch name {
         case "travel-warning": .travel
@@ -132,6 +134,7 @@ enum Samples {
     static let week: (days: ServerWeek, asOf: Date)? = nil
     static let showsSetup: SetupScreen? = nil
     static let startsOnAfterScreen = false
+    static let cameraDenied = false
     static let locationNotice: LocationNotice? = nil
     static let showsNotificationsOff = false
     static let opensSettings = false

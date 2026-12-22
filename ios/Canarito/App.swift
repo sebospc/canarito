@@ -14,13 +14,26 @@ struct CanaritoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: appDelegate.model)
+            RootView(model: appDelegate.model).atTestWidth()
                 // The camera can open a pairing QR straight into the app.
                 .onOpenURL { _ = appDelegate.model.receive(link: $0.absoluteString) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { appDelegate.model.becameActive() } else { appDelegate.model.resignedActive() }
         }
+    }
+}
+
+extension View {
+    /// `-testWidth 375` in the build for agent-ddp: the screen laid out as wide as a narrower iPhone's, centered. Only the
+    /// width: the height, the safe areas and iOS's own screens stay those of the simulator.
+    @ViewBuilder func atTestWidth() -> some View {
+        #if DDP
+        let width = UserDefaults.standard.double(forKey: "testWidth")
+        if width > 0 { frame(width: width) } else { self }
+        #else
+        self
+        #endif
     }
 }
 

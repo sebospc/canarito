@@ -78,6 +78,22 @@ class DdpRunTest(unittest.TestCase):
         self.assertIn("set text-size largest --device SIM-1", self.calls())
         self.assertEqual("down SIM-1", self.calls()[-1])
 
+    def test_a_narrow_screen_is_the_same_sample_with_a_width(self):
+        code, said, shots = self.run_it("screens", "only=narrow-settings", "lang=es", "size=default")
+        self.assertEqual((0, ["narrow-settings-es-default-1.png"]), (code, shots), said)
+        (launch,) = [call for call in self.calls() if call.startswith("launch")]
+        self.assertIn("--arg -sheet --arg settings --arg -testWidth --arg 375", launch)
+        (self.build / "calls").write_text("")
+        self.run_it("screens", "only=settings", "lang=es", "size=default")
+        self.assertNotIn("-testWidth", " ".join(self.calls()))
+
+    def test_narrow_alone_is_every_screen_and_never_the_operator_s(self):
+        self.assertEqual(len(ddp_run.SCREENS), len(ddp_run.NARROW_SCREENS))
+        self.assertEqual(2, self.run_it("screens", "only=narrow-consent")[0])
+        with mock.patch.object(ddp_run, "look_at", return_value=0) as looked:
+            self.run_it("screens", "only=narrow", "lang=en", "size=default")
+        self.assertEqual(ddp_run.NARROW_SCREENS, [call.args[2] for call in looked.call_args_list])
+
     def test_a_phone_number_on_screen_means_no_picture(self):
         for text in ("Correo a@b.co, teléfono +57 300 123 4567.", "Email a@b.co, phone (300) 123-4567.", "3001234567", "teléfono"):
             with self.subTest(text=text):

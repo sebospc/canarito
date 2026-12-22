@@ -25,7 +25,7 @@ SCREENS = {
                                         "time-sensitive-off", "not-registered", "removed", "no-alerts", "alerts-unknown")},
     "notifications-off": ([], "notificationsButton"), "travel-warning": ([], "travelWarningButton"), "location-off": ([], "locationButton"),
     "alert": ([], "close"), "alert-late": ([], "lateTag"), "alert-drill": ([], "drillBand"), "alert-test": ([], "testBand"),
-    "after": ([], "afterTitle"), "intro": ([], "continue"), "pair": ([], "pairLink"),
+    "after": ([], "afterTitle"), "intro": ([], "continue"), "pair": ([], "pairLink"), "pair-no-camera": ([], "pairLink"),
     **{name: ([], "serverCard") for name in ("shared", *(SHARED + state for state in (
         "not-listening", "checking", "starting", "unreachable", "relay-down", "receptor-down",
         "no-alerts", "alerts-unknown")))},
@@ -33,6 +33,9 @@ SCREENS = {
     **{f"week-{week}": (["-state", "shared", "-week", week, "-sheet", "week"], "weekLabel")
        for week in ("stable", "proven", "canary", "intermittent", "unstable", "new", "unknown")},
 }
+# only=narrow, or only=narrow-NAME: the same screens as wide as the narrowest iPhone of iOS 26. Not its height nor its safe areas.
+NARROW, NARROW_ARGUMENTS = "narrow", ["-testWidth", "375"]
+NARROW_SCREENS = [f"{NARROW}-{name}" for name in SCREENS]
 LANGUAGES = ("es", "en")
 SIZES = {"default": "default", "largest": "largest"}
 PAGES = 12
@@ -131,8 +134,10 @@ def launch_arguments(own: list, language: str) -> list:
 
 def look_at(ddp: Ddp, device: str, name: str, language: str, size: str) -> int:
     """Pages down until nothing moves; a picture and the checks of each page. Returns how many findings."""
-    own, shown = SCREENS[name]
-    ddp.must("launch", device, "--app", APP, *launch_arguments(own or ["-state", name], language))
+    sample = name.removeprefix(f"{NARROW}-")
+    own, shown = SCREENS[sample]
+    width = [] if name == sample else NARROW_ARGUMENTS
+    ddp.must("launch", device, "--app", APP, *launch_arguments((own or ["-state", sample]) + width, language))
     ddp.wait_in_tree(shown, language)
     count, before = 0, None
     for page in range(1, PAGES + 1):
@@ -243,6 +248,8 @@ def down(ddp: Ddp, device) -> None:
 def screens(ddp: Ddp, only: dict) -> int:
     names, sizes, languages = ([only[key]] if key in only else list(every) for key, every in
                                (("only", SCREENS), ("size", SIZES), ("lang", LANGUAGES)))
+    if names == [NARROW]:
+        names = NARROW_SCREENS
     device, broken, count = None, 0, 0
     try:
         device = up(ddp)
@@ -294,10 +301,10 @@ def main(words: list) -> int:
     only = dict(word.split("=", 1) for word in words[3:] if "=" in word)
     if only.get("only") in FLOWS and len(words) == 4:
         return flow(ddp, only["only"])
-    known = {"only": SCREENS, "size": SIZES, "lang": LANGUAGES}
+    known = {"only": [*SCREENS, NARROW, *NARROW_SCREENS], "size": SIZES, "lang": LANGUAGES}
     wrong = [word for word in words[3:] if "=" not in word or word.split("=", 1)[0] not in known or word.split("=", 1)[1] not in known[word.split("=", 1)[0]]]
     if wrong:
-        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}; the flows, with only= alone, {', '.join(FLOWS)}")
+        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}, all of them also as {NARROW}-NAME, or {NARROW} for all; the flows, with only= alone, {', '.join(FLOWS)}")
         return 2
     return screens(ddp, only)
 
