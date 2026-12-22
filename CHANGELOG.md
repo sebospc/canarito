@@ -24,7 +24,7 @@ they came with.
 - When you come back to the app it says "Checking" until the server answers. Before, it could say that it could not reach the server while it was still asking, because of a failed or old answer from the last time.
 - The app registers for notifications again at every launch, so a new identifier from Apple reaches your server. If that registration fails while you join, the app tries up to three times.
 
-## 0.2
+## 0.2 (2026-12-19)
 
 ### Added
 

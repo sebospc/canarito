@@ -15,7 +15,7 @@ home and two people who travel ([how it was set up](#on-a-cloud-server)).
 |---|---|---|---|
 | **Money per month** | Free | Your electricity. We have not measured it | About US$30: it cost about US$1 a day as a spot server in sa-east-1, disk and public IP included |
 | **Paid to others** | Nothing | Nothing. ntfy has a free service, and the push relay holds Apple's key, so you need no Apple developer account | Only AWS |
-| **RAM** | None of yours | About 3.4 GB per receptor (measured). `setup` plans with 4 GB | 16 GB |
+| **RAM** | None of yours | About 3.4 GB per receptor (measured). Keep 4 GB free for each | 16 GB |
 | **What fits** | 5,000 phones today | 8 GB: home only. 16 GB: home and two people away at the same time | Home and two people away at the same time |
 | **CPU** | None of yours | Not measured | 2 vCPU. Three emulators booting at once took them to a load of 11 for about ten minutes |
 | **Disk** | None of yours | A few GB to download Android. The total is not measured | In the price above. The size is not written down |
@@ -102,7 +102,7 @@ emulator.
 | | |
 |---|---|
 | `canarito.py evidence --name home` | everything the app saw from Google, and every send, as JSON lines |
-| `setup --name parents --lat … --lon …` | a second place. Each one is a full emulator, about 4 GB of RAM. |
+| `setup --name parents --lat … --lon …` | a second place. Each one is a full emulator: keep 4 GB of RAM free for it. |
 | `--notify-url` | your own ntfy topic or server |
 | `--admin-url` | your own ntfy topic for the admin link |
 | `--notify-token` | ntfy access token, for a protected topic |
@@ -230,7 +230,7 @@ plus two following receptors):
 | Risk | What to know |
 |---|---|
 | Old location | On 24-Sep-2026 an emulator with a location about 25 hours old missed an alert. `run` reboots it every 18 hours, which leaves about 10 minutes without coverage each time. |
-| AEA never starts | One in eight of our new emulators never registered. After 90 minutes the admin link tells you; delete that emulator and run `setup` again. |
+| AEA never starts | One in eight of our new emulators never registered. After 90 minutes the admin link tells you, and `run` restarts the emulator every 90 minutes until it registers. If it never does, delete that emulator and run `setup` again. |
 | A following receptor trails | It moves at most every 5 minutes and Google takes a few minutes more, so the first minutes after a long trip can be uncovered. If OwnTracks stops sending, it stays at the last known place; after 6 hours without a position the admin link tells you. |
 | Duplicates | A retry can deliver the same alert twice. We chose twice over never. |
 | Public topics | Anyone who knows an ntfy.sh topic name can read it. `setup` picks a random name, so keep the link private. |

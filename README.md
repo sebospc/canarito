@@ -13,8 +13,6 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-E4ECEC.svg?style=for-the-badge&labelColor=172226" height="28"></a>
 </p>
 
-> **0.2 is waiting for Apple's review.** Until it is approved the App Store gives 0.1, which needs [a server of your own](docs/self-hosting.md).
-
 ## New in 0.2: install, accept, and it works
 
 <p align="center"><img src="docs/install.svg" alt="Install the app from the App Store, accept what the Canarito server keeps, and your alerts are on" width="100%"></p>

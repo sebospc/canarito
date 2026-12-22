@@ -42,7 +42,7 @@ PAGES = {
         "follow_h": "Te sigue a donde vayas",
         "follow_p": "La app envía tu posición redondeada a 1 km, al empezar y cuando te mueves más de 1 km, y el aviso es para la zona donde estás. Para eso necesita tu ubicación «Siempre». Tu posición exacta no sale del iPhone.",
         "follow_1": "En el servidor de Canarito no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla. Mientras tanto la app puede decir que los avisos pueden no llegar.",
-        "follow_2": "En tu propio servidor, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 4 GB de memoria: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.",
+        "follow_2": "En tu propio servidor, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 3,4 GB de memoria, medidos: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.",
         "warn_h": "Cuánto aviso tienes",
         "warn_p": "Depende de qué tan lejos estés del epicentro. Google dice que solo el 36% de sus propios usuarios recibe el aviso antes del temblor.",
         "risks_h": "Qué puede fallar",
@@ -63,7 +63,7 @@ PAGES = {
         "own_risks_p": "Canarito te avisa por un enlace aparte cuando algo falla, y cuando hubo un sismo cerca que no le llegó.",
         "own_risks": (
             ("Ubicación vieja", "Un emulador con una ubicación de unas 25 horas se perdió un aviso. Canarito lo reinicia cada 18 horas, y cada reinicio deja unos 10 minutos sin cobertura."),
-            ("El servicio de Google nunca arranca", "Uno de cada ocho emuladores nuevos nunca se registró. A los 90 minutos Canarito te avisa por el enlace de administración para que lo crees de nuevo."),
+            ("El servicio de Google nunca arranca", "Uno de cada ocho emuladores nuevos nunca se registró. A los 90 minutos Canarito te avisa por el enlace de administración y reinicia el emulador cada 90 minutos hasta que se registre. Si nunca lo hace, créalo de nuevo."),
             ("Un receptor que sigue llega tarde", "Se mueve como mucho cada 5 minutos y Google tarda unos minutos más, así que los primeros minutos después de un viaje largo pueden quedar sin cobertura. Si OwnTracks deja de enviar, se queda en el último lugar conocido; a las 6 horas sin posición te llega un aviso por el enlace de administración."),
             ("Duplicados", "Un reintento puede mandar el mismo aviso dos veces. Preferimos dos veces a ninguna."),
             ("Enlaces públicos", "Quien conozca el nombre de un tema en ntfy.sh lo puede leer. Canarito inventa un nombre al azar: no lo compartas fuera de tu familia."),
@@ -88,7 +88,7 @@ PAGES = {
             ("Quién lo mantiene", "Canarito", "Tú. El computador tiene que quedarse encendido.", "Tú. AWS puede apagar un servidor de este tipo, y mientras tanto no hay cobertura."),
         ),
         "comments": ("# donde esté el tuyo", "# tu lugar, desde cualquier mapa", "# déjalo corriendo"),
-        "after": "La primera vez, el servicio de sismos de Google tarda de 15 a 60 minutos en arrancar dentro del emulador. Espera la línea <code>AEA registered</code>. Para vincular tu iPhone, en la app toca «Usar mi propio servidor» y escanea el QR de <code>canarito.py pair</code>. Las instrucciones completas están en GitHub.",
+        "after": "La primera vez, el servicio de sismos de Google tarda de 15 a 60 minutos en arrancar dentro del emulador. Espera la línea <code>AEA registered</code>. Para vincular tu iPhone, tu servidor necesita primero una dirección HTTPS (<code>canarito.py serve</code>). Luego, en la app, toca «Usar mi propio servidor» y escanea el QR de <code>canarito.py pair</code>. Las instrucciones completas están en GitHub.",
         "footer_left": "Canarito · código abierto, licencia MIT",
         "footer_right": "No está afiliado a Google. Android Earthquake Alerts es un servicio de Google.",
     },
@@ -119,7 +119,7 @@ PAGES = {
         "follow_h": "It follows you",
         "follow_p": "The app sends your position, rounded to 1 km, at the start and when you move more than 1 km, and the alert is for the area where you are. For that it needs your location “Always”. Your exact position never leaves the iPhone.",
         "follow_1": "On the Canarito server there is nothing to set up. When you get to another area, the server starts listening to it. Until it does, the app can say that alerts may not arrive.",
-        "follow_2": "On your own server, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 4 GB of memory: a 16 GB computer fits home and two people away at the same time.",
+        "follow_2": "On your own server, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 3.4 GB of memory, measured: a 16 GB computer fits home and two people away at the same time.",
         "warn_h": "How much warning you get",
         "warn_p": "It depends on how far you are from the epicenter. Google says only 36% of its own users get the alert before the shaking.",
         "risks_h": "What can go wrong",
@@ -140,7 +140,7 @@ PAGES = {
         "own_risks_p": "Canarito tells you on a separate link when something breaks, and when a nearby quake reached no alert.",
         "own_risks": (
             ("Old location", "An emulator with a location about 25 hours old missed an alert. Canarito reboots it every 18 hours, and each reboot leaves about 10 minutes without coverage."),
-            ("Google's service never starts", "One in eight new emulators never registered. After 90 minutes Canarito tells you on the admin link so you can create it again."),
+            ("Google's service never starts", "One in eight new emulators never registered. After 90 minutes Canarito tells you on the admin link and restarts the emulator every 90 minutes until it registers. If it never does, create it again."),
             ("A following receptor trails", "It moves at most every 5 minutes and Google takes a few minutes more, so the first minutes after a long trip can be uncovered. If OwnTracks stops sending, it stays at the last known place; after 6 hours without a position the admin link tells you."),
             ("Duplicates", "A retry can send the same alert twice. We chose twice over never."),
             ("Public links", "Anyone who knows an ntfy.sh topic name can read it. Canarito picks a random name: keep it within your family."),
@@ -165,7 +165,7 @@ PAGES = {
             ("Who keeps it running", "Canarito", "You. The computer has to stay on.", "You. AWS can stop a server of this kind, and there is no coverage until it is back."),
         ),
         "comments": ("# where yours is", "# your place, from any map", "# leave it running"),
-        "after": "The first time, Google's earthquake service takes 15 to 60 minutes to start inside the emulator. Wait for the line <code>AEA registered</code>. To link your iPhone, tap \"Use my own server\" in the app and scan the QR from <code>canarito.py pair</code>. Full instructions are on GitHub.",
+        "after": "The first time, Google's earthquake service takes 15 to 60 minutes to start inside the emulator. Wait for the line <code>AEA registered</code>. To link your iPhone, your server first needs an HTTPS address (<code>canarito.py serve</code>). Then tap \"Use my own server\" in the app and scan the QR from <code>canarito.py pair</code>. Full instructions are on GitHub.",
         "footer_left": "Canarito · open source, MIT license",
         "footer_right": "Not affiliated with Google. Android Earthquake Alerts is a Google service.",
     },
@@ -173,6 +173,20 @@ PAGES = {
 
 BIRD = "M8 64 C27 72 33 40 57 33 C70 29 79 34 84 41 L95 44 L84 49 C80 65 63 75 40 73"
 BULB = "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"
+
+
+FOOTER_LINKS = {"es": (("support/", "Ayuda"), ("privacy/", "Privacidad")),
+                "en": (("support/", "Support"), ("privacy/", "Privacy"))}
+# On the help and privacy pages these become links; the text around them stays escaped.
+DOC_LINKS = {"support@canarito.app": "mailto:support@canarito.app", "github.com/sebospc/canarito": f"{REPO}/issues"}
+
+
+def footer(lang, t):
+    """Every page links the help and privacy pages, except the one it is."""
+    here = "/" + t["path"].removesuffix("index.html")
+    links = "".join(f' · <a href="{t["home"]}{slug}">{label}</a>'
+                    for slug, label in FOOTER_LINKS[lang] if t["home"] + slug != here)
+    return f'<footer><span>{escape(t["footer_left"])}{links}</span><span>{escape(t["footer_right"])}</span></footer>'
 
 
 def figure(name, lang, alt):
@@ -309,7 +323,7 @@ python3 canarito.py run --name home                               <span class="c
   <div class="notes"><p>{t["connect_1"]}</p><p>{t["connect_2"]}</p></div>
 </section>
 </main>
-<footer><span>{escape(t["footer_left"])}</span><span>{escape(t["footer_right"])}</span></footer>
+{footer(lang, t)}
 </div>
 </body>
 </html>
@@ -476,8 +490,16 @@ SUPPORT = {
 }
 
 
+def linked(paragraph):
+    """The paragraph escaped, with the addresses of DOC_LINKS made into links."""
+    html = escape(paragraph)
+    for shown, target in DOC_LINKS.items():
+        html = html.replace(shown, f'<a href="{target}">{shown}</a>')
+    return html
+
+
 def privacy_page(lang, t):
-    body = "".join(f"<h2>{escape(heading)}</h2>" + "".join(f"<p>{escape(paragraph)}</p>" for paragraph in paragraphs)
+    body = "".join(f"<h2>{escape(heading)}</h2>" + "".join(f"<p>{linked(paragraph)}</p>" for paragraph in paragraphs)
                    for heading, paragraphs in t["sections"])
     return f'''<!doctype html>
 <html lang="{lang}">
@@ -491,6 +513,8 @@ def privacy_page(lang, t):
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="alternate" hreflang="{t["other_lang"]}" href="https://canarito.app{t["other"]}">
 <meta property="og:title" content="{escape(t["title"])}">
+<meta property="og:description" content="{escape(t["description"])}">
+<meta property="og:image" content="https://canarito.app{PAGES[lang]["og"]}">
 <meta property="og:locale" content="{t["locale"]}">
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -506,7 +530,7 @@ def privacy_page(lang, t):
   <p class="lead">{escape(t["intro"])}</p>
   {body}
 </main>
-<footer><span>{escape(t["footer_left"])}</span><span>{escape(t["footer_right"])}</span></footer>
+{footer(lang, t)}
 </div>
 </body>
 </html>
