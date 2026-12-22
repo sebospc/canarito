@@ -69,7 +69,7 @@ EMULATOR_HUNG_AFTER_S = 10 * 60
 FAMILY_AFTER_S = 60 * 60
 # The receptor keeps listening at the last known place, and ntfy still works without the app
 # side, so these are not a loss of coverage. A country without Google's alerts never had any.
-NOT_COVERAGE_LOSS = {"no_alerts_here", "alerts_here_unknown", "location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability", "unproven", "witness_down", "missed_check"}
+NOT_COVERAGE_LOSS = {"no_alerts_here", "alerts_here_unknown", "location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability", "unproven", "witness_down", "missed_check", "catalogs_down"}
 # A receptor that last showed life longer ago than this was down: it says so when it starts again.
 DOWN_NOTICE_AFTER_S = 2 * 60
 # A dead computer cannot say it is dead. One quiet message every morning means silence is the alarm.
@@ -79,6 +79,9 @@ SLEPT_AFTER_S = 60
 # An emulator that dies at once must not be relaunched in a tight loop.
 RESTART_EVERY_S = 60
 MISSED_CHECK_EVERY_S = 10 * 60
+# Catalogs that all fail for this long reach the admin. A quake is judged up to catalogs.LOOK_BACK_S (a day) after it,
+# so a shorter outage loses nothing, and this leaves the admin most of that day to act.
+CATALOGS_DOWN_AFTER_S = 6 * 3600
 # Following receptors. Google takes a new location at most every 5 minutes and only after more
 # than 1 km, so moving more often or for less changes nothing.
 MOVE_AFTER_KM = 1.0
@@ -138,12 +141,14 @@ NOTICES = {
         "daily_listening": "{name}: escucha, pero todavía no envía alertas",
         "alert_link_failed": "Una alerta de “{name}” no llegó a su enlace de alertas después de 5 intentos: {error}",
         "alert_failed": "Llegó una alerta y Canarito no pudo decidir a quién avisar en “{name}”: {error}",
-        "unproven": "En {days} días no llegó nada del canal de alertas de Google a esta computadora. Eso solo no es una falla: puede ser calma, o un canal que quedó mudo, y desde aquí no se distingue. Los teléfonos no se avisan por esto.",
-        "unproven_ok": "Llegó algo del canal de alertas de Google: el canal y esta computadora funcionan.",
-        "witness_down": "La conexión de prueba de esta computadora (las zonas testigo) se detuvo: {error}. Canarito la arranca otra vez. Mientras tanto solo falta la prueba de que el canal de Google llega aquí: los receptores siguen escuchando como antes.",
+        "unproven": "En {days} días no llegó nada del canal de alertas de Google a este computador. Eso solo no es una falla: puede ser calma, o un canal que quedó mudo, y desde aquí no se distingue. Los teléfonos no se avisan por esto.",
+        "unproven_ok": "Llegó algo del canal de alertas de Google: el canal y este computador funcionan.",
+        "witness_down": "La conexión de prueba de este computador (las zonas testigo) se detuvo: {error}. Canarito la arranca otra vez. Mientras tanto solo falta la prueba de que el canal de Google llega aquí: los receptores siguen escuchando como antes.",
         "witness_down_ok": "La conexión de prueba (las zonas testigo) volvió a conectarse.",
         "missed_check": "La revisión de sismos perdidos de “{name}” falla: {error}. Mientras falle, un canal que quedó mudo no se nota.",
         "missed_check_ok": "La revisión de sismos perdidos de “{name}” funciona otra vez.",
+        "catalogs_down": "No se puede revisar si “{name}” perdió algún sismo: ningún catálogo responde desde las {started} ({error}). Cada sismo se revisa hasta un día después.",
+        "catalogs_down_ok": "La revisión de sismos perdidos de “{name}” vuelve a leer los catálogos.",
         "aea": "El servicio de sismos de Google no arrancó en “{name}” después de 90 minutos. Canarito reinicia el emulador cada 90 minutos hasta que arranque; si nunca arranca, borra el emulador {avd} y vuelve a correr setup.",
         "aea_ok": "El servicio de sismos de Google ya arrancó en “{name}”.",
         "provision": "No se pudo preparar la app en “{name}”: {error}",
@@ -197,6 +202,8 @@ NOTICES = {
         "witness_down_ok": "The test connection (the witness areas) is logged in again.",
         "missed_check": "The missed-quake check of “{name}” fails: {error}. While it fails, a channel that went silent goes unnoticed.",
         "missed_check_ok": "The missed-quake check of “{name}” works again.",
+        "catalogs_down": "Canarito cannot check whether “{name}” missed a quake: no catalog has answered since {started} ({error}). Each quake is checked for up to a day after it.",
+        "catalogs_down_ok": "The missed-quake check of “{name}” reads the catalogs again.",
         "aea": "Google's earthquake service did not start on “{name}” after 90 minutes. Canarito restarts the emulator every 90 minutes until it does; if it never does, delete the emulator {avd} and run setup again.",
         "aea_ok": "Google's earthquake service is now running on “{name}”.",
         "provision": "Could not set up the app on “{name}”: {error}",
@@ -341,6 +348,7 @@ class Health:
         self.clock = clock
         self.problems = {}
         self.family_told = False
+        self.catalogs_failing_since = None  # report_missed: when every catalog started failing
         self.texts = NOTICES.get(config.get("language"), NOTICES["es"])
 
     def _text(self, key, **values):
@@ -413,7 +421,12 @@ def report_missed(config, health, reported, lat, lon, early, late):
     for failure in failed:
         log(f"catalog not read: {failure}")
     if len(failed) == len(names):
+        health.catalogs_failing_since = health.catalogs_failing_since or time.time()
+        if time.time() - health.catalogs_failing_since >= CATALOGS_DOWN_AFTER_S:
+            health.problem("catalogs_down", started=clock_time(health.catalogs_failing_since), error="; ".join(failed))
         return []
+    health.catalogs_failing_since = None
+    health.clear("catalogs_down")
     findings = catalogs.missed(events, lat, lon, early, late, time.time(), reported)
     for event, km, verdict in findings:
         health.note(verdict, mag=f"{event['mag']:.1f}", km=f"{km:.0f}", when=clock_time(event["time"]),

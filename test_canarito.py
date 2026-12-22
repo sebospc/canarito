@@ -289,6 +289,34 @@ class MissedQuakeTest(unittest.TestCase):
         self.assertNotIn("sgc", catalogs.catalogs_for(-33.45, -70.66))
         self.assertEqual(catalogs.catalogs_for(35.68, 139.69), ["usgs", "emsc"])
 
+    def test_catalogs_that_all_fail_for_hours_reach_the_admin_once_and_their_return_too(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        clock, sent, answers = [time.mktime((2026, 12, 22, 7, 0, 0, 0, 0, -1))], [], []
+
+        class Clock:
+            time = staticmethod(lambda: clock[0])
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+        config = {"name": "casa", "language": "es"}
+        health = canarito.Health(config, lambda audience, text, priority: sent.append((audience, text)), lambda: clock[0])
+        names = catalogs.catalogs_for(*CHAPARRAL)
+        with mock.patch.object(canarito, "CONFIG_DIR", Path(folder.name)), mock.patch.object(canarito, "time", Clock()), \
+                mock.patch.object(catalogs, "fetch_events", lambda *_: answers.pop(0)):
+            for hour in range(8):  # every catalog fails from 7:00 to 14:00, then they answer again
+                clock[0] += 3600 if hour else 0
+                answers.append(([], [f"{name}: timed out" for name in names]) if hour < 7 else ([], []))
+                canarito.report_missed(config, health, {}, *CHAPARRAL, [], [])
+            for _ in range(2):  # a catalog that answers once more says nothing new
+                answers.append(([], []))
+                canarito.report_missed(config, health, {}, *CHAPARRAL, [], [])
+        texts = canarito.NOTICES["es"]
+        self.assertEqual(sent, [
+            ("admin", texts["catalogs_down"].format(name="casa", started="07:00", error="; ".join(f"{name}: timed out" for name in names))),
+            ("admin", texts["catalogs_down_ok"].format(name="casa"))], "once at 6 hours, never the family")
+        self.assertEqual(health.family_told, False)
+
     def test_reads_early_alerts_and_late_notices_from_the_evidence(self):
         evidence = "\n".join(json.dumps(e) for e in (
             {"event_type": "NOTIFICATION_POSTED", "channel_id": "eew_alert_v2", "captured_at_ms": 1000},
