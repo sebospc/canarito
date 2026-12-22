@@ -400,6 +400,7 @@ if __name__ == "__main__":
         for language, strings in STRINGS.items():
             (site / f"{name}-{language}.svg").write_text(draw(strings))
             (site / f"{name}-phone-{language}.svg").write_text(draw_phone(strings))
-    # Link previews must be PNG; render these two with a browser at 1200x630 into site/public/og*.png.
-    (site / "og-es.svg").write_text(link_preview("Avisos de sismo en cualquier dispositivo."))
-    (site / "og-en.svg").write_text(link_preview("Earthquake warnings on any device."))
+    # Link previews must be PNG: render these two with a browser at 1200x630 into site/public/og.png and
+    # og-en.png. They stay in docs/, because a deploy publishes everything in site/public.
+    (HERE / "og-es.svg").write_text(link_preview("Avisos de sismo en cualquier dispositivo."))
+    (HERE / "og-en.svg").write_text(link_preview("Earthquake warnings on any device."))
