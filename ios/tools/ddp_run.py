@@ -160,6 +160,8 @@ def old_read(ddp: Ddp, device: str) -> None:
     # With the old read over before the person was back, no error on home proves nothing.
     if ddp.must("state", "get", "failed-while-open", "--json").strip() != "true":
         raise Broken("the old read did not fail after coming back")
+    if ddp.shows(UNREACHABLE, 2):  # it may have failed in the last moment of the wait above
+        raise NotProved("a read from before coming back put an error on home")
 
 
 def cut_read(ddp: Ddp, device: str) -> None:

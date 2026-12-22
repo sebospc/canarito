@@ -16,6 +16,8 @@ import json, pathlib, sys
 here = pathlib.Path(__file__).parent; words = sys.argv[1:]
 with open(here / "calls", "a") as calls: calls.write(" ".join(words) + "\\n")
 if words[0] in (here / "fails").read_text().split(): sys.exit("no such thing")
+late = here / "late"  # what shows only once the state was read
+if words[0] == "state" and late.exists(): (here / "shows").write_text((here / "shows").read_text() + late.read_text())
 if words[0] == "wait" and words[1] == "text" and words[2] not in (here / "shows").read_text(): print('{"error": "x", "code": "timeout"}'); sys.exit(1)
 if words[0] == "state": print((here / "failed").read_text())
 if words[0] == "prefs" and "background" in (here / "calls").read_text(): print((here / "prefs").read_text())
@@ -107,6 +109,11 @@ class DdpRunTest(unittest.TestCase):
         code, said, _ = self.run_it("screens", "only=old-background-read")
         self.assertEqual((1, True), (code, "RESULT: NOT PROVED" in said), said)
         self.assertEqual("down SIM-1", self.calls()[-1])
+
+    def test_an_error_that_shows_at_the_last_moment_is_seen(self):
+        (self.build / "late").write_text("No llegamos al servidor")
+        code, said, _ = self.run_it("screens", "only=old-background-read")
+        self.assertEqual((1, True), (code, "RESULT: NOT PROVED" in said), said)
 
     def test_an_old_read_that_ended_before_coming_back_proves_nothing(self):
         for failed in ("false", "null", ""):

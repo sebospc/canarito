@@ -6,7 +6,8 @@ name: CanaritoDDP
 packages:
   AgentDDP:
     url: https://github.com/bandada-labs/agent-ddp.git
-    exactVersion: 0.7.0
+    # v0.7.0. The commit, because a tag can be moved.
+    revision: 2da40f9888d004018eb5fd210503ad5fd99d7f49
 targets:
   Canarito:
     dependencies:

@@ -30,10 +30,10 @@ enum Samples {
     static var isShared: Bool { name == "shared" || name?.hasPrefix("shared-") == true }
 
     private static let sentAt = Date()
-    /// The receptor writes the alert in its own language, so the sample follows the phone's.
-    private static let isEnglish = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
-    private static let sampleAlert = EarthquakeAlert(id: "sample", title: isEnglish ? "Earthquake alert" : "Alerta de sismo",
-                                                     body: isEnglish ? "Earthquake M5.4 near your area. Protect yourself now." : "Sismo M5.4 cerca de tu zona. Protégete ahora.",
+    /// The words of a real alert: the ones the app fills in for the shared server, in the phone's language.
+    private static func alertText(_ key: String) -> String { Bundle.main.localizedString(forKey: key, value: nil, table: nil) }
+    private static let sampleAlert = EarthquakeAlert(id: "sample", title: alertText("ALERT_TITLE"),
+                                                     body: alertText("ALERT_TAKE_ACTION_M").replacingOccurrences(of: "%@", with: "5.4"),
                                                      magnitude: 5.4, occurredAt: sentAt - 3, sentAt: sentAt)
     private static func status(covered: Bool = true, receptorUp: Bool = true, relayOK: Bool = true) -> ServerStatus {
         ServerStatus(receptor: "casa", covered: covered, receptorUp: receptorUp, relayOK: relayOK, following: true)
