@@ -32,6 +32,24 @@ public enum StatusOutcome: Equatable, Sendable {
     }
 }
 
+/// Who asked for a status read.
+public enum StatusReader: Sendable {
+    case openApp
+    /// iOS woke the app: a background refresh or a wake push. Nobody is looking, so only a notification can say it.
+    case background
+}
+
+extension StatusOutcome {
+    /// Does a read that got no answer say something about the server?
+    /// With the app open its own read is asking, so a cancelled read, or one from before the person came back, says
+    /// nothing. With the app closed no other read is coming: only the open app's own read, cancelled by leaving, says
+    /// nothing. One that iOS cut short in the background counts, or the person would never hear of it.
+    public static func countsAsFailure(reader: StatusReader, wasCancelled: Bool, startedBeforeReturn: Bool, appIsOpen: Bool) -> Bool {
+        if appIsOpen { return !wasCancelled && !startedBeforeReturn }
+        return !wasCancelled || reader == .background
+    }
+}
+
 /// What the home screen shows.
 public enum HomeState: Equatable, Sendable {
     case notSetUp

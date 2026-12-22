@@ -16,6 +16,8 @@ they came with.
 ### Fixed
 
 - The server, the Canarito one or your own after a `git pull`, no longer says that you are covered where Google does not send earthquake alerts, such as Mexico, Canada, Japan or Hong Kong, or where that is not known, such as right at a border. App versions 0.2 and 0.2.1 show their warning there instead of "Alerts on", with no update needed. On your own server, `setup`, the admin link and the morning message say it too. If Google does send an alert there, it still reaches you.
+- When iOS ends the app's check in the background because the server does not answer, the app sends "Your earthquake alerts may not arrive". Before, it said nothing that time.
+- A check that started before you came back to the app no longer shows, for a moment, that the server cannot be reached.
 
 ## 0.2.1 (not released yet)
 

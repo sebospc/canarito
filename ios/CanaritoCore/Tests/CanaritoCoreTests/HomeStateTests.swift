@@ -84,6 +84,35 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(StatusOutcome.notPaired.onReturn(at: now), .notPaired)
     }
 
+    /// cn-31v.53: iOS can freeze a background read, and it then fails just after the person comes back.
+    func testAReadFromBeforeComingBackPutsNoErrorOnTheOpenApp() {
+        for reader in [StatusReader.openApp, .background] {
+            XCTAssertFalse(StatusOutcome.countsAsFailure(reader: reader, wasCancelled: false, startedBeforeReturn: true, appIsOpen: true), "\(reader)")
+        }
+        // Back in the app and out again: no other read is coming, so the failure must reach the person.
+        XCTAssertTrue(StatusOutcome.countsAsFailure(reader: .background, wasCancelled: false, startedBeforeReturn: true, appIsOpen: false))
+    }
+
+    /// cn-31v.51: the time of a background refresh ran out with no answer.
+    func testABackgroundReadThatIOSCutsShortIsAFailure() {
+        XCTAssertTrue(StatusOutcome.countsAsFailure(reader: .background, wasCancelled: true, startedBeforeReturn: false, appIsOpen: false))
+    }
+
+    func testACancelledReadOfTheAppItselfIsNotAFailure() {
+        for isOpen in [true, false] {
+            XCTAssertFalse(StatusOutcome.countsAsFailure(reader: .openApp, wasCancelled: true, startedBeforeReturn: false, appIsOpen: isOpen), "open: \(isOpen)")
+        }
+        XCTAssertFalse(StatusOutcome.countsAsFailure(reader: .background, wasCancelled: true, startedBeforeReturn: false, appIsOpen: true), "the open app is asking")
+    }
+
+    func testAReadThatEndsByItselfWithNoAnswerIsAFailure() {
+        for reader in [StatusReader.openApp, .background] {
+            for isOpen in [true, false] {
+                XCTAssertTrue(StatusOutcome.countsAsFailure(reader: reader, wasCancelled: false, startedBeforeReturn: false, appIsOpen: isOpen), "\(reader), open: \(isOpen)")
+            }
+        }
+    }
+
     func testNoAnswerYetIsChecking() {
         XCTAssertEqual(HomeState.derive(inputs(status: .unknown)), .checking)
     }

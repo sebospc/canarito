@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         #if DDP
         AgentDDP.start()
+        addDdpCommands()
         #endif
         UNUserNotificationCenter.current().delegate = self
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppModel.refreshTaskIdentifier, using: nil) { task in
@@ -98,6 +99,51 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             completionHandler()
         }
     }
+
+    #if DDP
+    /// What ddp cannot do from outside, for tools/ddp_run.py: a status read that starts in the background fails, or iOS
+    /// ends a background refresh early.
+    nonisolated func addDdpCommands() {
+        AgentDDP.command("fail-next-background-status") { _ in
+            await self.failNextBackgroundStatus()
+            return true
+        }
+        AgentDDP.state("failed-while-open", get: { FakeGateway.failedWhileOpen })
+        AgentDDP.command("cut-next-background-refresh") { params in
+            let limit = params["after"] as? Double ?? 2
+            await self.cutNextBackgroundRefresh(after: limit)
+            return true
+        }
+    }
+
+    /// Set only once the app is away: a read of the open app that is still starting must not take the failure.
+    private func failNextBackgroundStatus() {
+        let runningTime = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await untilLeft()
+            FakeGateway.failsNextStatus = true
+            UIApplication.shared.endBackgroundTask(runningTime)
+        }
+    }
+
+    private func untilLeft() async {
+        while UIApplication.shared.applicationState != .background { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    /// The next time the app is left, a background refresh starts at once and its time is up after `limit` seconds.
+    private func cutNextBackgroundRefresh(after limit: TimeInterval) {
+        // iOS lets an app it woke run until its work is done, and freezes one that the person just left.
+        let runningTime = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await untilLeft()
+            let work = Task { await model.backgroundRefresh() }
+            try? await Task.sleep(for: .seconds(limit))
+            work.cancel()
+            await work.value
+            UIApplication.shared.endBackgroundTask(runningTime)
+        }
+    }
+    #endif
 
     private static func makeService() -> any CanaritoService {
         #if DEBUG

@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import UIKit
 
 /// `-fakeGateway YES` on launch: the app's relay and server calls are answered here, in process, so a
 /// Simulator run or a UI test needs no server and can never reach a live host. Answers follow
@@ -13,6 +13,11 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
 
     /// `-statusFailsFor <seconds>`: how long after the join every status read fails. 0 without it.
     private static var isStatusDown: Bool { Date() < joinedAt + UserDefaults.standard.double(forKey: "statusFailsFor") }
+
+    /// The next status read fails, however late its answer comes.
+    nonisolated(unsafe) static var failsNextStatus = false
+    /// That failure reached the app while it was in front.
+    nonisolated(unsafe) static var failedWhileOpen = false
 
     /// `-listensAfter <seconds>`: how long after the join the server starts to listen to the phone's area. 0 without it.
     nonisolated(unsafe) private static var joinedAt = Date.distantPast
@@ -45,13 +50,17 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         guard let url = request.url else { return client?.urlProtocol(self, didFailWithError: URLError(.badURL)) ?? () }
         if url.path == "/v1/register" { Self.joinedAt = Date() }
         // `-statusDelay <seconds>`: a slow status read, so what home shows before its answer can be seen.
-        let delay = url.path == "/v1/status" ? UserDefaults.standard.double(forKey: "statusDelay") : 0
-        guard delay > 0 else { return answer(url) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { self.answer(url) }
+        let isStatus = url.path == "/v1/status"
+        let delay = isStatus ? UserDefaults.standard.double(forKey: "statusDelay") : 0
+        let fails = isStatus && Self.failsNextStatus
+        if fails { Self.failsNextStatus = false }
+        guard delay > 0 else { return answer(url, fails: fails) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { self.answer(url, fails: fails) }
     }
 
-    private func answer(_ url: URL) {
-        let (status, body) = url.path == "/v1/status" && Self.isStatusDown
+    private func answer(_ url: URL, fails: Bool) {
+        if fails { Task { @MainActor in Self.failedWhileOpen = UIApplication.shared.applicationState == .active } }
+        let (status, body) = fails || (url.path == "/v1/status" && Self.isStatusDown)
             ? (503, "") : Self.answer(method: request.httpMethod ?? "GET", path: url.path)
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

@@ -91,6 +91,9 @@ final class AppModel {
     /// The last fix, rounded, even with no server yet: `/v1/register` needs one.
     private var latestPosition: RoundedPosition?
     private var pollTask: Task<Void, Never>?
+    private var isOpen: Bool { pollTask?.isCancelled == false }
+    /// How many times the app came to the front, to know a status read that started before the last one.
+    private var returnCount = 0
     private var isSyncingToken = false
 
     init(service: any CanaritoService, store: any KeyValueStore, secrets: any SecretStore) {
@@ -159,6 +162,7 @@ final class AppModel {
 
     func becameActive() {
         pollTask?.cancel()
+        returnCount += 1
         // Only here, not in the loop: a failure while the app is open stays on screen until an answer replaces it.
         status = status.onReturn(at: Date())
         pollTask = Task { [weak self] in
@@ -177,7 +181,7 @@ final class AppModel {
 
     func resignedActive() { pollTask?.cancel() }
 
-    func refresh() async {
+    func refresh(from reader: StatusReader = .openApp) async {
         now = Date()
         refreshPermissions()
         location.requestFreshFix()
@@ -186,7 +190,7 @@ final class AppModel {
         if hasSeenIntro, apnsToken == nil { askForPushToken() }
         await syncToken()
         await sendPendingPosition()
-        await refreshStatus()
+        await refreshStatus(from: reader)
     }
 
     // MARK: permissions
@@ -427,7 +431,7 @@ final class AppModel {
         location.start()
         await refreshStatus()
         // The loop may be in the middle of its minute: start it over, unless the app is not in front.
-        if pollTask?.isCancelled == false { becameActive() }
+        if isOpen { becameActive() }
         return nil
     }
 
@@ -523,8 +527,9 @@ final class AppModel {
 
     // MARK: status
 
-    func refreshStatus() async {
+    func refreshStatus(from reader: StatusReader = .openApp) async {
         guard let pairing, let key = deviceKey else { status = .unknown; return }
+        let returnCountAtStart = returnCount
         do throws(ServerFailure) {
             let answer = try await service.status(pairing: pairing, deviceKey: key)
             now = Date()
@@ -532,8 +537,8 @@ final class AppModel {
         } catch .unauthorized {
             status = .notPaired
         } catch {
-            // Leaving the app cancels the read: that says nothing about the server.
-            if Task.isCancelled { return }
+            guard StatusOutcome.countsAsFailure(reader: reader, wasCancelled: Task.isCancelled,
+                                                startedBeforeReturn: returnCount != returnCountAtStart, appIsOpen: isOpen) else { return }
             status = .failed
         }
         await applySilenceWarning()
@@ -620,7 +625,7 @@ final class AppModel {
     /// local notification: silence must not look like safety.
     /// Also the daily wake push of a shared server (app-contract 4c): one status read.
     func backgroundRefresh() async {
-        await refresh()
+        await refresh(from: .background)
         await notifyProblemOnce()
     }
 

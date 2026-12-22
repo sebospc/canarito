@@ -1,16 +1,19 @@
 """Looks at the app on a simulator with agent-ddp. tools/ddp_app.sh makes BUILD (ddp and the app) first.
 
     ddp_run.py BUILD OUT screens [only=NAME] [size=SIZE] [lang=es|en]   every sample screen: a picture, and what ddp's checks say
+    ddp_run.py BUILD OUT screens only=FLOW                             one of FLOWS: joins the fake server and proves one rule
     ddp_run.py BUILD OUT do COMMAND [ARGS...]                          one ddp command, for an agent looking around
 
 Pictures go to OUT/shots. One is taken only after the text on screen was read and holds no phone number: the consent
 screen and the shared server's Settings show the operator's.
 """
+import contextlib
 import json
 import pathlib
 import re
 import subprocess
 import sys
+import time
 
 APP = "app.canarito"
 PHONE = re.compile(r"\+?\d(?:[\s().-]{0,2}\d){8,}")
@@ -32,10 +35,18 @@ SCREENS = {
 LANGUAGES = ("es", "en")
 SIZES = {"default": "default", "largest": "largest"}
 PAGES = 12
+COVERED, UNREACHABLE = "Avisos activos", "No llegamos al servidor"
+# The fake server inside the app, slow enough to come back or be cut before its answer.
+FAKE_SERVER = ["-fakeGateway", "YES", "-fakeToken", "YES", "-sharedServer", "YES", "-fakePosition", "YES", "-statusDelay", "8"]
+WAKE = {"aps": {"content-available": 1}, "canarito": {"v": 1, "wake": True}}  # docs/app-contract.md 4c
 
 
 class Broken(Exception):
     """ddp could not do a step: not a finding about the app."""
+
+
+class NotProved(Exception):
+    """Every step ran and the app did not do what the flow is there to prove."""
 
 
 class Ddp:
@@ -52,6 +63,25 @@ class Ddp:
         if done.returncode:
             raise Broken(f"ddp {' '.join(words)}: exit {done.returncode}: {(done.stderr + done.stdout).strip()[:600]}")
         return done.stdout
+
+    def shows(self, text: str, seconds: int) -> bool:
+        """Waits for the text. Only ddp's own "timeout" means that it did not show: any other end is a broken step."""
+        done = self.run("wait", "text", text, "--timeout", f"{seconds}s", "--json")
+        if done.returncode and '"timeout"' not in done.stdout + done.stderr:
+            raise Broken(f"ddp wait text {text}: exit {done.returncode}: {(done.stderr + done.stdout).strip()[:600]}")
+        return not done.returncode
+
+    @contextlib.contextmanager
+    def away(self, seconds: int):
+        """The app is in the background for `seconds`, while the body runs."""
+        leaving = subprocess.Popen([str(self.binary), "background", "--for", f"{seconds}s"], cwd=self.folder, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+        try:
+            yield
+        finally:
+            said, _ = leaving.communicate(timeout=seconds + 60)
+        if leaving.returncode:
+            raise Broken(f"ddp background: exit {leaving.returncode}: {said.strip()[:600]}")
 
     def elements(self) -> list:
         return json.loads(self.must("tree", "--json"))["elements"]
@@ -76,16 +106,15 @@ class Ddp:
             raise Broken(f"ddp check all: exit {done.returncode}: {(done.stderr + done.stdout).strip()[:600]}") from None
 
 
-def launch_arguments(name: str, language: str) -> list:
-    own, _ = SCREENS[name]
-    words = (own or ["-state", name]) + ["-AppleLanguages", f"({language})", "-AppleLocale", "es_CO" if language == "es" else "en_US"]
+def launch_arguments(own: list, language: str) -> list:
+    words = own + ["-AppleLanguages", f"({language})", "-AppleLocale", "es_CO" if language == "es" else "en_US"]
     return [part for word in words for part in ("--arg", word)]
 
 
 def look_at(ddp: Ddp, device: str, name: str, language: str, size: str) -> int:
     """Pages down until nothing moves; a picture and the checks of each page. Returns how many findings."""
-    ddp.must("launch", device, "--app", APP, *launch_arguments(name, language))
-    shown = SCREENS[name][1]
+    own, shown = SCREENS[name]
+    ddp.must("launch", device, "--app", APP, *launch_arguments(own or ["-state", name], language))
     ddp.must("wait", *(("text", shown[language]) if isinstance(shown, dict) else ("id", shown)), "--timeout", "20s")
     count, before = 0, None
     for page in range(1, PAGES + 1):
@@ -101,13 +130,88 @@ def look_at(ddp: Ddp, device: str, name: str, language: str, size: str) -> int:
     return count
 
 
+def join(ddp: Ddp, device: str) -> None:
+    """A first run up to a covered home. The consent screen is passed with no picture."""
+    ddp.must("permission", "grant", "location-always", "--device", device, "--app", APP)
+    ddp.must("launch", device, "--app", APP, "--reset", *launch_arguments(FAKE_SERVER, "es"))
+    ddp.must("wait", "id", "continue", "--timeout", "20s")
+    ddp.must("tap", "continue")
+    if ddp.run("wait", "id", "acceptConsent", "--timeout", "5s").returncode:
+        ddp.must("tap", "Allow", "--device", device)  # iOS's own question about notifications, on a device in English
+        ddp.must("wait", "id", "acceptConsent", "--timeout", "60s")
+    ddp.must("tap", "acceptConsent")
+    ddp.must("wait", "text", COVERED, "--timeout", "30s")
+
+
+def old_read(ddp: Ddp, device: str) -> None:
+    """cn-31v.53: a wake push reads the status in the background, and that read fails after the person is back."""
+    payload = ddp.folder / "wake.json"
+    payload.write_text(json.dumps(WAKE))
+    ddp.must("run", "fail-next-background-status")
+    with ddp.away(7):
+        time.sleep(3)  # leaving takes a moment, and the push must find the app in the background
+        ddp.must("push", str(payload), "--device", device, "--app", APP)
+    # The old read fails about 11 s after leaving and the new one answers about 15 s after it. With no wake read, the new
+    # one would take the failure and show it here.
+    if ddp.shows(UNREACHABLE, 12):
+        raise NotProved("a read from before coming back put an error on home")
+    if not ddp.shows(COVERED, 5):
+        raise NotProved("home lost its state")
+    # With the old read over before the person was back, no error on home proves nothing.
+    if ddp.must("state", "get", "failed-while-open", "--json").strip() != "true":
+        raise Broken("the old read did not fail after coming back")
+
+
+def cut_read(ddp: Ddp, device: str) -> None:
+    """cn-31v.51: iOS ends a background refresh while the server does not answer, and the app sends its warning."""
+    def warned() -> bool:
+        return "notified-problem = serverUnreachable" in ddp.must("prefs", "list")
+    if warned():
+        raise Broken("the warning was sent before the refresh")
+    ddp.must("run", "cut-next-background-refresh", '{"after": 2}')
+    with ddp.away(8):
+        pass
+    if not warned():
+        raise NotProved("a background refresh that iOS cut short sent no warning")
+
+
+FLOWS = {"old-background-read": old_read, "cut-background-read": cut_read}
+
+
+def flow(ddp: Ddp, name: str) -> int:
+    device = None
+    try:
+        device = up(ddp, "--keep", "store")  # push is one of the services ddp leaves off
+        join(ddp, device)
+        FLOWS[name](ddp, device)
+        ddp.picture(name)
+        print(f"RESULT: PROVED {name}", flush=True)
+        return 0
+    except NotProved as problem:
+        print(f"RESULT: NOT PROVED {name}: {problem}", flush=True)
+    except Broken as problem:
+        print(f"RESULT: BROKEN {name}, says nothing about the app: {problem}", flush=True)
+    finally:
+        down(ddp, device)
+    return 1
+
+
+def up(ddp: Ddp, *more: str) -> str:
+    return json.loads(ddp.must("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, *more, "--json").splitlines()[-1])["device"]
+
+
+def down(ddp: Ddp, device) -> None:
+    if device:
+        ended = ddp.run("down", device)
+        print(f"down: exit {ended.returncode} {ended.stderr.strip()[:200]}", flush=True)
+
+
 def screens(ddp: Ddp, only: dict) -> int:
     names, sizes, languages = ([only[key]] if key in only else list(every) for key, every in
                                (("only", SCREENS), ("size", SIZES), ("lang", LANGUAGES)))
     device, broken, count = None, 0, 0
     try:
-        started = json.loads(ddp.must("up", "--platform", "ios", "--install", str(ddp.app), "--app", APP, "--json").splitlines()[-1])
-        device = started["device"]
+        device = up(ddp)
         ddp.must("permission", "grant", "camera", "--device", device, "--app", APP)
         for size in sizes:
             ddp.must("set", "text-size", SIZES[size], "--device", device)
@@ -123,9 +227,7 @@ def screens(ddp: Ddp, only: dict) -> int:
         broken += 1
         print(f"BROKEN {problem}", flush=True)
     finally:
-        if device:
-            ended = ddp.run("down", device)
-            print(f"down: exit {ended.returncode} {ended.stderr.strip()[:200]}", flush=True)
+        down(ddp, device)
     print(f"RESULT: {count} findings, {broken} screens not looked at", flush=True)
     return 1 if broken else 0
 
@@ -156,10 +258,12 @@ def main(words: list) -> int:
             print(f"BROKEN {problem}")
             return 1
     only = dict(word.split("=", 1) for word in words[3:] if "=" in word)
+    if only.get("only") in FLOWS and len(words) == 4:
+        return flow(ddp, only["only"])
     known = {"only": SCREENS, "size": SIZES, "lang": LANGUAGES}
     wrong = [word for word in words[3:] if "=" not in word or word.split("=", 1)[0] not in known or word.split("=", 1)[1] not in known[word.split("=", 1)[0]]]
     if wrong:
-        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}")
+        print(f"not known: {' '.join(wrong)}; the screens are {', '.join(SCREENS)}; the flows, with only= alone, {', '.join(FLOWS)}")
         return 2
     return screens(ddp, only)
 
