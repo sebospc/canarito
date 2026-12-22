@@ -32,6 +32,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import appserver
+
 HOME = Path(os.environ.get("CANARITO_HOME", Path.home() / ".canarito")) / "topic"
 CHECKIN_URL = "https://android.clients.google.com/checkin"
 MCS_HOST = "mtalk.google.com"
@@ -804,7 +806,8 @@ class Listener(threading.Thread):
             return
         body = f"PRUEBA cliente sin Android. {self.describe(alert)}"
         request = urllib.request.Request(self.notify_url, data=body.encode(), method="POST",
-                                         headers={"Title": "Canarito topic test", "Priority": "default"})
+                                         headers={"Title": "Canarito topic test", "Priority": "default",
+                                                  "User-Agent": appserver.USER_AGENT})
         try:
             urllib.request.urlopen(request, timeout=10).close()
         except OSError as failure:

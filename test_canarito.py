@@ -178,6 +178,38 @@ class HealthTest(unittest.TestCase):
     def test_a_notice_that_cannot_go_out_does_not_stop_the_receptor(self):
         self.assertFalse(canarito.post_notice("http://127.0.0.1:1/x", "", "hola"))
 
+    def test_every_call_to_a_link_names_canarito_as_its_user_agent(self):
+        # A person's own ntfy behind Cloudflare refuses Python's default one (403, error 1010).
+        import lambda_app
+        import topic
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with mock.patch("topic.HOME", Path(folder.name)):  # never the running listener's identity files
+            listener = topic.Listener("t", [], topic.Evidence(Path(folder.name, "e.jsonl")), None,
+                                      notify_url="https://ntfy.example/test-x")
+
+        class Opened(Exception):
+            """Ends the call at its first request, also the topic reader's endless loop."""
+
+        paths = {"a receptor's notice": lambda: canarito.post_notice("https://ntfy.example/admin-x", "", "hola"),
+                 "the topic a receptor follows": lambda: canarito.follow_topic("https://ntfy.example/x", "", print),
+                 "canarito.py test": lambda: canarito.main(["test", "--name", "home"]),
+                 "the shared server's admin notice": lambda: lambda_app.post_notice("https://ntfy.example/admin-x", "",
+                                                                                    "hola", "high"),
+                 "the topic client's test link": lambda: listener.notify({"kind": "test", "mode": "live", "title": "x"})}
+        for path, call in paths.items():
+            requests = []
+
+            def urlopen(request, timeout=None):
+                requests.append(request)
+                raise Opened
+
+            with self.subTest(path):
+                with mock.patch("urllib.request.urlopen", urlopen), \
+                        mock.patch.object(canarito, "load_config", return_value=CONFIG), self.assertRaises(Opened):
+                    call()
+                self.assertEqual([request.get_header("User-agent") for request in requests], ["canarito"])
+
 
 # Chaparral, Colombia: the 23-Sep-2026 M4.5 reached an emulator 19.5 km away.
 CHAPARRAL = (3.72, -75.48)

@@ -238,7 +238,7 @@ def clock_time(epoch_s):
 def post_notice(url, token, body, priority="default", click=None):
     """Never raises: a notice that cannot go out is logged, and the receptor keeps running."""
     request = urllib.request.Request(url, method="POST", data=body.encode(),
-                                     headers={"Title": "Canarito", "Priority": priority})
+                                     headers={"Title": "Canarito", "Priority": priority, "User-Agent": appserver.USER_AGENT})
     if click:
         request.add_header("Click", click)
     if token:
@@ -671,7 +671,8 @@ def follow_topic(url, token, on_event, resume=False):
     base = urllib.parse.urlsplit(url)._replace(query="").geturl().rstrip("/") + "/json"
     last_id = None
     while True:
-        request = urllib.request.Request(base + (f"?since={last_id}" if resume and last_id else ""))
+        request = urllib.request.Request(base + (f"?since={last_id}" if resume and last_id else ""),
+                                         headers={"User-Agent": appserver.USER_AGENT})
         if token:
             request.add_header("Authorization", f"Bearer {token}")
         try:
@@ -1232,7 +1233,8 @@ def test(args):
     config = load_config(args.name)
     request = urllib.request.Request(config["notify_url"], method="POST",
                                      data="Canarito test. If you see this, the phone side works.".encode(),
-                                     headers={"Title": "Canarito test", "Tags": "white_check_mark"})
+                                     headers={"Title": "Canarito test", "Tags": "white_check_mark",
+                                              "User-Agent": appserver.USER_AGENT})
     if config.get("notify_token"):
         request.add_header("Authorization", f"Bearer {config['notify_token']}")
     with urllib.request.urlopen(request, timeout=10) as response:

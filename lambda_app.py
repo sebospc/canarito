@@ -89,7 +89,8 @@ def app_build(headers):
 
 def post_notice(url, token, text, priority):
     """The admin link (ntfy). Never raises: a notice that cannot go out must not stop the job that found it."""
-    headers = {"Title": "Canarito", "Priority": priority, **({"Authorization": f"Bearer {token}"} if token else {})}
+    headers = {"Title": "Canarito", "Priority": priority, "User-Agent": appserver.USER_AGENT,
+               **({"Authorization": f"Bearer {token}"} if token else {})}
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=text.encode(), headers=headers), timeout=10):
             return True
