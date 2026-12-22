@@ -18,6 +18,8 @@ with open(here / "calls", "a") as calls: calls.write(" ".join(words) + "\\n")
 if words[0] in (here / "fails").read_text().split(): sys.exit("no such thing")
 late = here / "late"  # what shows only once the state was read
 if words[0] == "state" and late.exists(): (here / "shows").write_text((here / "shows").read_text() + late.read_text())
+early = here / "early"  # what shows only until the state is read
+if words[0] == "state" and early.exists(): early.unlink()
 if words[0] == "wait" and words[1] == "text" and (words[2] not in (here / "shows").read_text() or words[2] == "No llegamos al servidor"):  # as ddp 0.7.0, which misses some
     print('{"error": "x", "code": "timeout"}'); sys.exit(1)
 if words[0] == "state": print((here / ("away" if words[2] == "failing-read-began-away" else "failed")).read_text())
@@ -26,7 +28,7 @@ if words[0] == "up": print(json.dumps({"platform": "ios", "device": "SIM-1"}))
 cold = here / "cold"  # how many more times the app does not start
 if words[0] in ("up", "launch") and cold.exists() and int(cold.read_text()): cold.write_text(str(int(cold.read_text()) - 1)); sys.exit("could not start: No such process")
 if words[0] == "tree":
-    tree = json.loads((here / "tree").read_text()); shows = (here / "shows").read_text()
+    tree = json.loads((here / "tree").read_text()); shows = (here / "shows").read_text() + (early.read_text() if early.exists() else "")
     print(json.dumps({"elements": tree["elements"] + ([{"label": shows, "frame": [0, 0, 1, 1]}] if shows else [])}))
 if words[0] == "check": print(json.dumps({"check": "all", "ok": False, "lines": ["SMALL TARGET close"]})); sys.exit(1)
 if words[0] == "screenshot": pathlib.Path(words[1]).write_bytes(b"png")
@@ -44,8 +46,8 @@ class DdpRunTest(unittest.TestCase):
         self.fails()
         self.app()
         self.screen("Avisos activos")
-        clock = [0.0]  # only sleeping takes time
-        self.enterContext(mock.patch.object(ddp_run.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)))
+        clock = [0.0]  # only sleeping takes time, a second at least: each look at the tree starts a stand-in process
+        self.enterContext(mock.patch.object(ddp_run.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + max(1, seconds))))
         self.enterContext(mock.patch.object(ddp_run.time, "monotonic", lambda: clock[0]))
 
     def app(self, shows="Avisos activos, Qué se envía", prefs="", failed="true", away="true"):
@@ -147,6 +149,11 @@ class DdpRunTest(unittest.TestCase):
         self.screen()
         with self.assertRaises(ddp_run.Broken):
             ddp.shows(ddp_run.UNREACHABLE, 1)
+
+    def test_an_error_that_the_next_read_takes_away_is_seen(self):
+        (self.build / "early").write_text("No llegamos al servidor")
+        code, said, _ = self.run_it("screens", "only=old-background-read")
+        self.assertEqual((1, True), (code, "RESULT: NOT PROVED" in said), said)
 
     def test_an_error_that_shows_at_the_last_moment_is_seen(self):
         (self.build / "late").write_text("No llegamos al servidor")
