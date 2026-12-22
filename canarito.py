@@ -82,11 +82,27 @@ ASLEEP_AFTER_S = 30 * 60
 # ponytail: fixed 6 h; a stricter check needs the phone to send a keep-alive.
 NO_POSITION_AFTER_S = 6 * 3600
 EMULATOR_GB = 4
+# Without Android (setup --no-android, cn-agu.11): one client process listens to the cells of every such receptor.
+CLIENT_IDENTITY_SET = "receptors"
+# How often run reads the client's lines: a client that stopped reads as not covered this soon, well inside one
+# heartbeat (120 s).
+LOOK_EVERY_S = 5
+# A first login takes a checkin and can wait a minute between tries: no notice before this.
+NO_CHANNEL_AFTER_S = 5 * 60
+HEARTBEAT_EVERY_S = 5 * 60
+NO_ANDROID_YET = ("WARNING: without Android, Canarito only listens for now. It does not send the alerts yet.\n"
+                  "Keep the emulator (setup without --no-android) for anyone who needs the alerts.")
+# cn-agu.11.3 turns it on. Until then a receptor without Android only listens: it never reads as covered to a phone,
+# `pair` refuses it, the family link hears nothing from it, and its morning line says that it only listens.
+NO_ANDROID_SENDS_ALERTS = False
 
 NOTICES = {
     "es": {
         "emulator_down": "El receptor “{name}” no responde desde las {since}.",
         "emulator_down_ok": "El receptor “{name}” volvió a responder.",
+        "no_channel": "“{name}” no está escuchando las alertas desde las {since}.",
+        "no_channel_ok": "“{name}” volvió a escuchar las alertas.",
+        "daily_listening": "{name}: escucha, pero todavía no envía alertas",
         "aea": "El servicio de sismos de Google no arrancó en “{name}” después de 90 minutos. Canarito reinicia el emulador cada 90 minutos hasta que arranque; si nunca arranca, borra el emulador {avd} y vuelve a correr setup.",
         "aea_ok": "El servicio de sismos de Google ya arrancó en “{name}”.",
         "provision": "No se pudo preparar la app en “{name}”: {error}",
@@ -123,6 +139,9 @@ NOTICES = {
     "en": {
         "emulator_down": "Receptor “{name}” has not answered since {since}.",
         "emulator_down_ok": "Receptor “{name}” is answering again.",
+        "no_channel": "“{name}” has not been listening for alerts since {since}.",
+        "no_channel_ok": "“{name}” is listening for alerts again.",
+        "daily_listening": "{name}: listening, but does not send alerts yet",
         "aea": "Google's earthquake service did not start on “{name}” after 90 minutes. Canarito restarts the emulator every 90 minutes until it does; if it never does, delete the emulator {avd} and run setup again.",
         "aea_ok": "Google's earthquake service is now running on “{name}”.",
         "provision": "Could not set up the app on “{name}”: {error}",
@@ -648,12 +667,14 @@ def receptor_names():
     return names
 
 
-def maybe_daily(config, health, now):
-    """The receptor whose name sorts first sends the morning message for the whole computer."""
-    names = receptor_names()
+def maybe_daily(config, health, now, names=None, marker="daily.sent", lines=None):
+    """The receptor whose name sorts first sends the morning message for the whole computer. `names`, `marker` and
+    `lines` are those of the receptors without Android, which one `run` keeps apart from the emulators."""
+    names = receptor_names() if names is None else names
+    lines = daily_lines if lines is None else lines
     if not names or names[0] != config["name"] or time.localtime(now).tm_hour < DAILY_AT_HOUR:
         return
-    sent = CONFIG_DIR / "daily.sent"
+    sent = CONFIG_DIR / marker
     today = time.strftime("%Y-%m-%d", time.localtime(now))
     try:
         if sent.read_text() == today:
@@ -661,7 +682,7 @@ def maybe_daily(config, health, now):
     except OSError:
         pass
     sent.write_text(today)
-    health.note("daily", priority="low", lines="\n".join(daily_lines(health.texts, names, now)))
+    health.note("daily", priority="low", lines="\n".join(lines(health.texts, names, now)))
 
 
 def follow_topic(url, token, on_event, resume=False):
@@ -839,8 +860,52 @@ def setup(args):
     if args.follow:
         config["follow"] = True
         config["location_url"] = location_url
+    if args.no_android:
+        if args.follow:
+            sys.exit("--no-android takes fixed places only for now: a receptor that follows still needs the emulator.")
+        config = {key: value for key, value in config.items() if key not in ("avd", "port")} | {"android": False}
+    else:
+        prepare_emulator(args.name, config)
+    config_path(args.name).write_text(json.dumps(config, indent=2) + "\n")
+    config_path(args.name).chmod(0o600)
+    print(f"""
+Receptor "{args.name}" ready at {args.lat}, {args.lon}.
+
+On each device that should get the alerts:
+  1. Install ntfy (App Store, Google Play) or open https://ntfy.sh/app in a browser.
+  2. In ntfy, tap + and type this topic name: {topic_of(notify_url)}
+     {server_hint(notify_url)}Then tap Subscribe.
+  3. Allow notifications. On Android, set the subscription to "urgent" so it can ring.
+
+For you, who runs this computer, add a second topic the same way: {topic_of(admin_url)}
+It tells you when this receptor stops working and when it is back, and about quakes it missed.
+
+Then start it, and leave it running:
+  canarito.py run --name {args.name}
+""")
+    if args.no_android:
+        print(NO_ANDROID_YET)
+    if args.follow:
+        link = owntracks_link(location_url, args.name)
+        sent = post_notice(notify_url, config["notify_token"], "Toca aquí con OwnTracks instalado para que Canarito "
+                           "te siga. / Tap here with OwnTracks installed so Canarito can follow you.", click=link)
+        print(f"""This receptor follows {args.name}. On {args.name}'s phone:
+  1. Add the alert topic above in ntfy.
+  2. Install OwnTracks (App Store or Google Play). On iPhone, open its Settings and turn on
+     "Allow external configuration" first: OwnTracks blocks setup links until you do.
+  3. Tap the Canarito message that just arrived{"" if sent else " (it could not be sent; open the link below instead)"}.
+     It opens OwnTracks already set up. The same link: {link}
+  If the link does not work, set OwnTracks by hand: mode HTTP, URL {location_url}
+""")
+        if urllib.parse.urlsplit(location_url).hostname == "ntfy.sh":
+            print("The position passes through ntfy.sh on its way to this computer. ntfy.sh does not store it,\n"
+                  "but it sees it. To keep it on your own server, run setup again with --location-url.\n")
+
+
+def prepare_emulator(name, config):
+    """The emulator's part of setup: the RAM warning, Android's SDK and the AVD."""
     others = [path for path in CONFIG_DIR.glob("*.json")
-              if path.name.count(".") == 1 and path != config_path(args.name)]
+              if path.name.count(".") == 1 and path != config_path(name)]
     ram = total_ram_gb()
     if ram and (len(others) + 1) * EMULATOR_GB > 0.75 * ram:
         print(f"WARNING: {len(others) + 1} receptors need about {(len(others) + 1) * EMULATOR_GB} GB of RAM and this "
@@ -859,38 +924,6 @@ def setup(args):
         avdmanager = sdk_tool("cmdline-tools", "latest", "bin", "avdmanager")
         subprocess.run([avdmanager, "create", "avd", "--name", config["avd"], "--package", image,
                         "--device", "pixel_8"], input="no\n", text=True, check=True)
-    config_path(args.name).write_text(json.dumps(config, indent=2) + "\n")
-    config_path(args.name).chmod(0o600)
-    print(f"""
-Receptor "{args.name}" ready at {args.lat}, {args.lon}.
-
-On each device that should get the alerts:
-  1. Install ntfy (App Store, Google Play) or open https://ntfy.sh/app in a browser.
-  2. In ntfy, tap + and type this topic name: {topic_of(notify_url)}
-     {server_hint(notify_url)}Then tap Subscribe.
-  3. Allow notifications. On Android, set the subscription to "urgent" so it can ring.
-
-For you, who runs this computer, add a second topic the same way: {topic_of(admin_url)}
-It tells you when this receptor stops working and when it is back, and about quakes it missed.
-
-Then start it, and leave it running:
-  canarito.py run --name {args.name}
-""")
-    if args.follow:
-        link = owntracks_link(location_url, args.name)
-        sent = post_notice(notify_url, config["notify_token"], "Toca aquí con OwnTracks instalado para que Canarito "
-                           "te siga. / Tap here with OwnTracks installed so Canarito can follow you.", click=link)
-        print(f"""This receptor follows {args.name}. On {args.name}'s phone:
-  1. Add the alert topic above in ntfy.
-  2. Install OwnTracks (App Store or Google Play). On iPhone, open its Settings and turn on
-     "Allow external configuration" first: OwnTracks blocks setup links until you do.
-  3. Tap the Canarito message that just arrived{"" if sent else " (it could not be sent; open the link below instead)"}.
-     It opens OwnTracks already set up. The same link: {link}
-  If the link does not work, set OwnTracks by hand: mode HTTP, URL {location_url}
-""")
-        if urllib.parse.urlsplit(location_url).hostname == "ntfy.sh":
-            print("The position passes through ntfy.sh on its way to this computer. ntfy.sh does not store it,\n"
-                  "but it sees it. To keep it on your own server, run setup again with --location-url.\n")
 
 
 def verified_download(url, expected_sha256, target):
@@ -970,9 +1003,9 @@ def report(health, key, error, **values):
         health.problem(key, error=error, **values)
 
 
-def start_watchdog(config, health):
+def start_watchdog(config, health, names=None):
     """The receptor whose name sorts first watches the app server for the whole computer."""
-    names = receptor_names()
+    names = receptor_names() if names is None else names
     if not names or names[0] != config["name"]:
         return
     devices = appserver.Devices(CONFIG_DIR)
@@ -1025,6 +1058,8 @@ def start_alert_forwarding(config, health):
 
 def run(args):
     config = load_config(args.name)
+    if config.get("android") is False:
+        return run_without_android()
     apk = find_apk(args.apk)
     links = {"family": config["notify_url"], "admin": config.get("admin_url") or config["notify_url"]}
     health = Health(config, lambda audience, text, priority: post_notice(
@@ -1237,6 +1272,147 @@ def run(args):
         time.sleep(FIX_EVERY_S if booting else IDLE_EVERY_S)
 
 
+def receptors_without_android():
+    """The config of every receptor here that listens with the client instead of an emulator, by name."""
+    found = []
+    for path in sorted(CONFIG_DIR.glob("*.json")):
+        try:
+            config = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(config, dict) and config.get("android") is False:
+            found.append(config)
+    return found
+
+
+def client_home():
+    """The client's own folder: its identities, its evidence and its lock. Never topic.py's `topic/`: two clients on
+    one identity make Google drop one of them."""
+    return CONFIG_DIR / "topic-rust" / CLIENT_IDENTITY_SET
+
+
+def start_client(cells_path):
+    """The listener without Android, following cells.txt.
+    ponytail: the binary is expected next to the configs until cn-agu.11.1 fetches it there."""
+    return subprocess.Popen([str(CONFIG_DIR / "canarito-topic"), "listen", "--cells", str(cells_path),
+                             "--identity-set", CLIENT_IDENTITY_SET], env={**os.environ, "CANARITO_HOME": str(CONFIG_DIR)})
+
+
+def notice_sender(config):
+    links = {"family": config["notify_url"], "admin": config.get("admin_url") or config["notify_url"]}
+
+    def send(audience, text, priority):
+        if audience == "family" and not NO_ANDROID_SENDS_ALERTS:
+            log(f"not for the family while nothing is sent to them: {text}")  # "coverage is back" would be false
+            return False
+        return post_notice(links[audience], config.get("notify_token"), text, priority)
+    return send
+
+
+def listening_lines(texts, names, now):
+    """The morning lines while a receptor without Android only listens: never "covered"."""
+    return [texts["daily_listening" if read_status(name).get("listening") else "daily_uncovered"].format(name=name)
+            for name in names]
+
+
+def ping(url):
+    """--heartbeat-url: something outside this computer hears that it still listens."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": appserver.USER_AGENT}), timeout=10):
+            pass
+    except (OSError, ValueError) as error:
+        log(f"heartbeat not sent: {error}")
+
+
+def run_without_android():
+    """Every receptor set up with --no-android, in one process. One client listens to all their cells, and a receptor
+    is covered while a live login of that client holds the cell of its place."""
+    import fcntl
+    import signal
+    import shared
+    import topic
+    lock = open(CONFIG_DIR / "no-android.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        sys.exit("Another `canarito.py run` already listens for every receptor without Android.")
+    log(NO_ANDROID_YET)
+    receptors = receptors_without_android()
+    names = [config["name"] for config in receptors]
+    cells_path = CONFIG_DIR / "cells.txt"
+    shared.Cells(cells_path).refresh([(config["lat"], config["lon"]) for config in receptors])
+    now = time.time()
+    healths = {config["name"]: Health(config, notice_sender(config), time.time) for config in receptors}
+    for config in receptors:
+        try:
+            last_alive = float(alive_path(config["name"]).read_text())
+        except (OSError, ValueError):
+            last_alive = None
+        down_notice(healths[config["name"]], last_alive, now, boot_time())
+        write_status(config["name"], covered=False, listening=False, asleep=False, draining=False, follow=False,
+                     notify_url=config["notify_url"])
+    start_watchdog(receptors[0], healths[names[0]], names)
+    evidence_path = client_home() / "evidence.jsonl"
+    try:  # an earlier client's lines say nothing about the one that starts now
+        stat = evidence_path.stat()
+        position = (stat.st_ino, stat.st_size)
+    except FileNotFoundError:
+        position = (None, 0)
+    # Stopped by systemd or by hand: a client left running would keep its identities locked from the next one.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    # The loop starts the client, the first time too: one that cannot start (missing, not executable) is retried and
+    # reaches the admin link as not listening, never a quiet exit.
+    state, process, started_at = shared.ListenerState(now), None, -RESTART_EVERY_S
+    was_listening = dict.fromkeys(names, False)
+    uncovered_since = dict.fromkeys(names, now)
+    pinged_at = dict.fromkeys(names, 0.0)
+    try:
+        while True:
+            now, mono = time.time(), time.monotonic()
+            exit_code = process.poll() if process is not None else None
+            if exit_code is not None:
+                log(f"the client stopped (exit {exit_code}); starting it again")
+                # Its logins ended with it, and a killed client writes no last line.
+                process, state = None, shared.ListenerState(now)
+            if process is None and mono - started_at >= RESTART_EVERY_S:
+                started_at = mono
+                try:
+                    process = start_client(cells_path)
+                except OSError as error:
+                    log(f"could not start the client: {error}")
+            lines, position = shared.read_new_lines(evidence_path, position)
+            for entry in lines:
+                state.see(entry)
+            live = state.live_cells(now) if process is not None else set()
+            for config in receptors:
+                name, health = config["name"], healths[config["name"]]
+                listening = topic.cell_token(config["lat"], config["lon"]) in live
+                alive_path(name).write_text(str(now))
+                if listening != was_listening[name]:
+                    was_listening[name] = listening
+                    write_status(name, covered=listening and NO_ANDROID_SENDS_ALERTS, listening=listening)
+                if listening:
+                    uncovered_since[name] = None
+                    health.clear("no_channel")
+                    if config.get("heartbeat_url") and now - pinged_at[name] >= HEARTBEAT_EVERY_S:
+                        pinged_at[name] = now
+                        threading.Thread(target=ping, args=(config["heartbeat_url"],), daemon=True).start()
+                else:
+                    uncovered_since[name] = uncovered_since[name] or now
+                    if now - uncovered_since[name] > NO_CHANNEL_AFTER_S:
+                        health.problem("no_channel")
+                keep_reliability(name, health, False)
+                health.tick()
+            maybe_daily(receptors[0], healths[names[0]], now, names, "daily-no-android.sent",
+                        daily_lines if NO_ANDROID_SENDS_ALERTS else listening_lines)
+            time.sleep(LOOK_EVERY_S)
+    finally:
+        if process is not None:
+            process.terminate()
+        lock.close()
+
+
 def test(args):
     config = load_config(args.name)
     request = urllib.request.Request(config["notify_url"], method="POST",
@@ -1250,6 +1426,10 @@ def test(args):
     if config.get("admin_url") and post_notice(config["admin_url"], config.get("notify_token"),
                                                "Canarito test on the admin link."):
         print("admin link: test sent.")
+    if config.get("android") is False:
+        print(f"listening: {'yes' if read_status(args.name).get('listening') else 'NO'}")
+        print(NO_ANDROID_YET)
+        return
     emulator = Emulator(config)
     relay = emulator.adb("exec-out", "run-as", PACKAGE, "cat", "files/relay.json", timeout=10)
     listeners = emulator.adb("shell", "settings", "get", "secure", "enabled_notification_listeners", timeout=10) or ""
@@ -1273,7 +1453,9 @@ def evidence(args):
 def drain(args):
     """Before stopping a receptor by hand (an update, a restart): wakes those who sleep on it and
     waits until stopping it leaves nobody without coverage. The receptor clears it when it starts."""
-    load_config(args.name)
+    if load_config(args.name).get("android") is False:
+        print(f"Nothing to wait for: nobody relies on {args.name} without Android. Stop it when you want.")
+        return
     write_status(args.name, draining=True)
     while not safe_to_stop(args.name):
         print("waiting: others are still starting or rely on it", flush=True)
@@ -1284,8 +1466,9 @@ def drain(args):
 def remove(args):
     """Deletes a receptor: its emulator and every file Canarito keeps for it."""
     config = load_config(args.name)
-    avdmanager = sdk_tool("cmdline-tools", "latest", "bin", "avdmanager")
-    subprocess.run([avdmanager, "delete", "avd", "--name", config["avd"]], check=False)
+    if config.get("avd"):
+        avdmanager = sdk_tool("cmdline-tools", "latest", "bin", "avdmanager")
+        subprocess.run([avdmanager, "delete", "avd", "--name", config["avd"]], check=False)
     for path in (config_path(args.name), status_path(args.name), alive_path(args.name), reported_path(args.name),
                  app_position_path(args.name), relay_ok_path(args.name),
                  reliability_files(args.name).record_path, reliability_files(args.name).proof_path):
@@ -1303,7 +1486,8 @@ def reachable_url(url):
 
 def pair(args):
     """Shows a QR that pairs one iPhone with a receptor. The secret works once, for 10 minutes."""
-    load_config(args.name)
+    if load_config(args.name).get("android") is False and not NO_ANDROID_SENDS_ALERTS:
+        sys.exit(NO_ANDROID_YET)
     devices = appserver.Devices(CONFIG_DIR)
     if args.demo_off:
         print(f"Demo mode off: the demo code no longer works, {devices.end_demo()} demo phone(s) removed.")
@@ -1418,6 +1602,8 @@ def main(argv=None):
     setup_parser.add_argument("--notify-token", help="ntfy access token, for a protected topic")
     setup_parser.add_argument("--heartbeat-url", help="pinged every 5 min, e.g. a healthchecks.io check")
     setup_parser.add_argument("--language", choices=("es", "en"), default="es")
+    # Hidden until it sends alerts too (cn-agu.11.3); the last patch of cn-agu.11 makes it the default.
+    setup_parser.add_argument("--no-android", action="store_true", help=argparse.SUPPRESS)
     setup_parser.set_defaults(handler=setup)
 
     run_parser = commands.add_parser("run", help="start the receptor and keep it alive (foreground)")

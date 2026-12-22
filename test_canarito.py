@@ -1293,6 +1293,184 @@ class OwnServerReliabilityTest(unittest.TestCase):
                          ["“home” no puede anotar qué tan confiable ha sido: OSError: disk full. Las alertas no se afectan."])
 
 
+class WithoutAndroidTest(unittest.TestCase):
+    """setup --no-android and its `run` over a fake client that writes the evidence lines the Rust client writes."""
+
+    class Over(Exception):
+        pass
+
+    BOGOTA, MEDELLIN = (4.711, -74.072), (6.244, -75.574)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.now = time.mktime((2026, 12, 22, 7, 0, 0, 0, 0, -1))  # 7:00 here, so the run crosses the 8:00 message
+        self.events, self.clients, self.sent, self.listening, self.covered = [], [], [], [], []
+        self.login_after = [20]  # seconds after its start that each next client logs in; None: never
+        test = self
+
+        class Time:
+            time = staticmethod(lambda: test.now)
+            monotonic = staticmethod(lambda: test.now)
+
+            @staticmethod
+            def sleep(seconds):
+                test.now += seconds
+                while test.events and test.events[0][0] <= test.now:
+                    test.events.pop(0)[1]()
+                for client in test.clients:
+                    client.step()
+                if test.now >= test.until:
+                    raise test.Over
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+
+        class Client:
+            """canarito-topic listen --cells: logs in to the cells in cells.txt, then answers every heartbeat."""
+
+            def __init__(self, cells_path):
+                self.cells_path, self.code, self.started = cells_path, None, test.now
+                self.login_after, self.heard = (test.login_after.pop(0) if test.login_after else 20), None
+                test.clients.append(self)
+
+            def poll(self):
+                return self.code
+
+            def terminate(self):
+                self.code = -15
+
+            def write(self, **entry):
+                path = canarito.client_home() / "evidence.jsonl"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, "a") as evidence:
+                    evidence.write(json.dumps({"at": test.now, "identity": "id1", **entry}) + "\n")
+
+            def step(self):
+                if self.code is not None or self.login_after is None:
+                    return
+                if self.heard is None and test.now - self.started >= self.login_after:
+                    topics = [f"ea.{token}" for token in self.cells_path.read_text().split()]
+                    self.write(kind="login", topics=topics)
+                    self.heard = test.now
+                elif self.heard is not None and test.now - self.heard >= 120:
+                    self.write(kind="alive")
+                    self.heard = test.now
+
+        write_status = canarito.write_status
+
+        def recorded(name, **fields):
+            if "listening" in fields:
+                test.listening.append((test.now, name, fields["listening"]))
+            if "covered" in fields:
+                test.covered.append(fields["covered"])
+            write_status(name, **fields)
+
+        for name, value in (("CONFIG_DIR", self.folder), ("time", Time()), ("log", lambda *_: None),
+                            ("start_client", Client), ("boot_time", lambda: None), ("write_status", recorded),
+                            ("post_notice", lambda url, token, text, priority="default", click=None:
+                             test.sent.append((url, text)) or True)):
+            patcher = mock.patch.object(canarito, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.watchdog = mock.patch.object(canarito, "start_watchdog").start()
+        self.addCleanup(mock.patch.stopall)
+        mock.patch("signal.signal").start()  # the test runner keeps its own SIGTERM
+        for name, (lat, lon) in (("casa", self.BOGOTA), ("padres", self.MEDELLIN)):
+            with mock.patch("sys.stdout", io.StringIO()):
+                canarito.main(["setup", "--no-android", "--name", name, "--lat", str(lat), "--lon", str(lon),
+                               "--notify-url", f"https://ntfy.example/{name}", "--admin-url", f"https://ntfy.example/admin-{name}"])
+
+    def run_for(self, seconds):
+        self.until = self.now + seconds
+        with self.assertRaises(self.Over):
+            canarito.main(["run", "--name", "padres"])
+
+    def told(self, url):
+        return [text for to, text in self.sent if to == url]
+
+    def test_setup_without_android_needs_no_sdk_and_says_that_alerts_are_not_sent_yet(self):
+        output = io.StringIO()
+        with mock.patch.object(canarito, "sdk_tool", side_effect=AssertionError("the SDK was used")), \
+                mock.patch("sys.stdout", output):
+            canarito.main(["setup", "--no-android", "--name", "finca", "--lat", "4.337", "--lon", "-74.364"])
+        config = json.loads((self.folder / "finca.json").read_text())
+        self.assertEqual((config["android"], "avd" in config, "port" in config), (False, False, False))
+        self.assertEqual((self.folder / "finca.json").stat().st_mode & 0o777, 0o600)
+        self.assertIn("does not send the alerts yet", output.getvalue())
+        self.assertEqual((canarito.receptor_names(), canarito.fixed_receptors()), ([], []), "the emulators' lists")
+        with mock.patch("sys.stdout", io.StringIO()), self.assertRaises(SystemExit):
+            canarito.main(["setup", "--no-android", "--follow", "--name", "ana", "--lat", "4.7", "--lon", "-74.0"])
+        self.assertFalse((self.folder / "ana.json").exists())
+
+    def test_one_client_listens_for_every_receptor_and_a_stopped_one_reads_as_not_covered_at_once(self):
+        stop_at = self.now + 600
+        self.events.append((stop_at, lambda: setattr(self.clients[0], "code", 1)))
+        self.run_for(1200)
+        cells = set((self.folder / "cells.txt").read_text().split())
+        self.assertEqual(cells, set(shared.cells_around(*self.BOGOTA)) | set(shared.cells_around(*self.MEDELLIN)))
+        self.assertEqual(len(self.clients), 2, "started again after it stopped")
+        casa = [(at, listening) for at, name, listening in self.listening if name == "casa"]
+        self.assertEqual([listening for _, listening in casa], [False, True, False, True])
+        self.assertLessEqual(casa[2][0] - stop_at, canarito.LOOK_EVERY_S)
+        self.assertLess(canarito.LOOK_EVERY_S, 120, "well inside one heartbeat")
+        self.assertEqual([listening for at, name, listening in self.listening if name == "padres"], [False, True, False, True])
+        self.assertNotIn(True, self.covered, "it sends no alert yet, so a phone never reads it as covered")
+        self.assertEqual(self.sent, [], "a gap of a minute is no notice")
+        self.watchdog.assert_called_once()
+        self.assertEqual(self.watchdog.call_args.args[2], ["casa", "padres"])
+
+    def test_no_listening_is_told_to_the_admin_and_its_end_too_never_to_the_family_yet(self):
+        self.login_after = [2 * 3600]
+        self.run_for(2 * 3600 + 60)
+        texts = canarito.NOTICES["es"]
+        for name in ("casa", "padres"):
+            self.assertEqual([text for text in self.told(f"https://ntfy.example/admin-{name}") if "Canarito funciona" not in text],
+                             [texts["no_channel"].format(name=name, since="07:05"), texts["no_channel_ok"].format(name=name)])
+            self.assertEqual(self.told(f"https://ntfy.example/{name}"), [], "nothing is sent to the family yet")
+        (daily,) = [text for text in self.told("https://ntfy.example/admin-casa") if "Canarito funciona" in text]
+        self.assertIn("casa: SIN COBERTURA\npadres: SIN COBERTURA", daily)
+        self.assertTrue((self.folder / "daily-no-android.sent").exists())
+        self.assertFalse((self.folder / "daily.sent").exists(), "the emulators keep their own morning message")
+
+    def test_a_receptor_that_only_listens_is_never_covered_for_a_phone_and_cannot_be_paired(self):
+        self.run_for(3700)  # past 8:00, listening since 7:00
+        for name in ("casa", "padres"):
+            self.assertTrue(canarito.read_status(name)["listening"])
+            self.assertFalse(canarito.app_status(name)["covered"], "what GET /v1/status gives a paired phone")
+        self.assertNotIn(True, self.covered)
+        (daily,) = [text for text in self.told("https://ntfy.example/admin-casa") if "Canarito funciona" in text]
+        self.assertIn("casa: escucha, pero todavía no envía alertas\npadres: escucha, pero todavía no envía alertas", daily)
+        with self.assertRaises(SystemExit) as refused:
+            canarito.main(["pair", "--name", "casa", "--server-url", "https://casa.example.org"])
+        self.assertEqual(str(refused.exception), canarito.NO_ANDROID_YET)
+        self.assertFalse((self.folder / "devices.json").exists(), "nothing was paired")
+
+    def test_a_client_that_cannot_start_is_tried_again_and_told_never_a_quiet_exit(self):
+        tries = []
+
+        def missing(cells_path):
+            tries.append(self.now)
+            raise FileNotFoundError(2, "No such file or directory", "canarito-topic")
+        with mock.patch.object(canarito, "start_client", missing):
+            self.run_for(canarito.NO_CHANNEL_AFTER_S + 60)
+        self.assertGreater(len(tries), 5, "tried again every minute")
+        for name in ("casa", "padres"):
+            self.assertEqual(self.told(f"https://ntfy.example/admin-{name}"),
+                             [canarito.NOTICES["es"]["no_channel"].format(name=name, since="07:05")])
+            self.assertFalse(canarito.now_status(name)["covered"])
+
+    def test_a_second_run_finds_the_first_one_and_ends(self):
+        import fcntl
+        with open(self.folder / "no-android.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaises(SystemExit) as ended:
+                canarito.main(["run", "--name", "casa"])
+        self.assertIn("already listens", str(ended.exception))
+        self.assertEqual(self.clients, [])
+
+
 class BehindCloudflareTest(unittest.TestCase):
     """relay.canarito.app is behind Cloudflare, and so is many a person's own server. Cloudflare refuses Python's default
     User-Agent (403, error code 1010), so every call that can reach one must say another name."""
