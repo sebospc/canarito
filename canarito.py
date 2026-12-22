@@ -96,9 +96,24 @@ NO_CHANNEL_AFTER_S = 5 * 60
 HEARTBEAT_EVERY_S = 5 * 60
 NO_ANDROID_YET = ("WARNING: without Android, Canarito only listens for now. It does not send the alerts yet.\n"
                   "Keep the emulator (setup without --no-android) for anyone who needs the alerts.")
-# cn-agu.11.3 turns it on. Until then a receptor without Android only listens: it never reads as covered to a phone,
-# `pair` refuses it, the family link hears nothing from it, and its morning line says that it only listens.
-NO_ANDROID_SENDS_ALERTS = False
+# On since cn-agu.11.3, which sends the alerts. Off, a receptor without Android only listens: it never reads as
+# covered to a phone, `pair` refuses it, the family link hears nothing from it, and its morning line says so.
+NO_ANDROID_SENDS_ALERTS = True
+# How often run reads the client's lines for alerts, as the shared server does: an alert waits for nothing slower.
+TAIL_EVERY_S = 0.2
+# The pauses between tries of an alert to the link, as the receptor app's (android Forwarder.java RETRY_BACKOFF_MS).
+LINK_RETRY_S = (0, 0.5, 1, 2, 4)
+# The alert's words. Take action: the receptor app's (android RelayPolicy.java). Be aware and late: the iPhone
+# app's (ios/tools/translations_en.py). A test keeps the copies equal. Never a distance, never Google's words.
+ALERT_WORDS = {
+    "es": {"title": "Alerta de sismo", "late": "Alerta de sismo, aviso tardío",
+           "take_action": ("Sismo M{:.1f} cerca de tu zona. Protégete ahora.", "Posible sismo cerca de tu zona. Protégete ahora."),
+           "be_aware": ("Sismo M{:.1f} cerca de tu zona. Puede sentirse un temblor.",
+                        "Posible sismo cerca de tu zona. Puede sentirse un temblor.")},
+    "en": {"title": "Earthquake alert", "late": "Earthquake alert, late alert",
+           "take_action": ("Earthquake M{:.1f} near you. Take cover now.", "Possible earthquake near you. Take cover now."),
+           "be_aware": ("Earthquake M{:.1f} near you. You may feel shaking.", "Possible earthquake near you. You may feel shaking.")},
+}
 
 NOTICES = {
     "es": {
@@ -107,6 +122,8 @@ NOTICES = {
         "no_channel": "“{name}” no está escuchando las alertas desde las {since}.",
         "no_channel_ok": "“{name}” volvió a escuchar las alertas.",
         "daily_listening": "{name}: escucha, pero todavía no envía alertas",
+        "alert_link_failed": "Una alerta de “{name}” no llegó a su enlace de alertas después de 5 intentos: {error}",
+        "alert_failed": "Llegó una alerta y Canarito no pudo decidir a quién avisar en “{name}”: {error}",
         "aea": "El servicio de sismos de Google no arrancó en “{name}” después de 90 minutos. Canarito reinicia el emulador cada 90 minutos hasta que arranque; si nunca arranca, borra el emulador {avd} y vuelve a correr setup.",
         "aea_ok": "El servicio de sismos de Google ya arrancó en “{name}”.",
         "provision": "No se pudo preparar la app en “{name}”: {error}",
@@ -152,6 +169,8 @@ NOTICES = {
         "no_channel": "“{name}” has not been listening for alerts since {since}.",
         "no_channel_ok": "“{name}” is listening for alerts again.",
         "daily_listening": "{name}: listening, but does not send alerts yet",
+        "alert_link_failed": "An alert from “{name}” did not reach its alert link after 5 tries: {error}",
+        "alert_failed": "An alert arrived and Canarito could not decide whom to tell at “{name}”: {error}",
         "aea": "Google's earthquake service did not start on “{name}” after 90 minutes. Canarito restarts the emulator every 90 minutes until it does; if it never does, delete the emulator {avd} and run setup again.",
         "aea_ok": "Google's earthquake service is now running on “{name}”.",
         "provision": "Could not set up the app on “{name}”: {error}",
@@ -938,7 +957,7 @@ It tells you when this receptor stops working and when it is back, and about qua
 Then start it, and leave it running:
   canarito.py run --name {args.name}
 """)
-    if args.no_android:
+    if args.no_android and not NO_ANDROID_SENDS_ALERTS:
         print(NO_ANDROID_YET)
     if args.follow:
         link = owntracks_link(location_url, args.name)
@@ -1380,15 +1399,85 @@ def start_client(cells_path):
                              "--identity-set", CLIENT_IDENTITY_SET], env={**os.environ, "CANARITO_HOME": str(CONFIG_DIR)})
 
 
+def send_soon(work):
+    """Every send of the run without Android goes on its own: an alert never waits for a notice, a link or a relay."""
+    threading.Thread(target=work, daemon=True).start()
+
+
 def notice_sender(config):
     links = {"family": config["notify_url"], "admin": config.get("admin_url") or config["notify_url"]}
 
     def send(audience, text, priority):
         if audience == "family" and not NO_ANDROID_SENDS_ALERTS:
             log(f"not for the family while nothing is sent to them: {text}")  # "coverage is back" would be false
-            return False
-        return post_notice(links[audience], config.get("notify_token"), text, priority)
+            return
+        send_soon(lambda: post_notice(links[audience], config.get("notify_token"), text, priority))
     return send
+
+
+def alert_words(language, magnitude, level, late):
+    """(title, body) of an alert in the receptor's language."""
+    words = ALERT_WORDS.get(language, ALERT_WORDS["es"])
+    with_magnitude, without = words[level]
+    return words["late" if late else "title"], with_magnitude.format(magnitude) if magnitude is not None else without
+
+
+def send_to_link(config, title, body, health):
+    """One alert to the receptor's alert link, urgent, tried again as the receptor app does. The admin hears when it
+    never got there."""
+    headers = {"Title": title, "Priority": "urgent", "Tags": "rotating_light", "User-Agent": appserver.USER_AGENT,
+               **({"Authorization": f"Bearer {config['notify_token']}"} if config.get("notify_token") else {})}
+    error = None
+    for pause in LINK_RETRY_S:
+        time.sleep(pause)
+        try:
+            request = urllib.request.Request(config["notify_url"], method="POST", data=body.encode(), headers=headers)
+            with urllib.request.urlopen(request, timeout=10):
+                return True
+        except (OSError, ValueError) as failure:
+            error = failure
+    health.note("alert_link_failed", error=error)
+    return False
+
+
+class AlertsWithoutAndroid:
+    """From one decoded alert to each receptor it concerns, by shared.py's rule (topic.Decider): its alert link and its
+    paired phones, each on its own. The Decider tells each receptor once per quake, however many logins heard it."""
+
+    def __init__(self, receptors, healths):
+        import topic
+        self.by_name, self.healths = {config["name"]: config for config in receptors}, healths
+        self.devices = appserver.Devices(CONFIG_DIR)
+        self.decider = topic.Decider([{"name": config["name"], "lat": config["lat"], "lon": config["lon"]}
+                                      for config in receptors])
+
+    def on_alert(self, alert, received):
+        if not NO_ANDROID_SENDS_ALERTS:
+            return
+        try:
+            decisions = self.decider.judge(alert, received)[0]
+        except Exception as failure:  # noqa: BLE001 - the rule must never fail silently
+            for health in self.healths.values():
+                health.note("alert_failed", error=f"{type(failure).__name__}: {failure}")
+            return
+        for decision in decisions:
+            self.send(self.by_name[decision["place"]], alert, decision["level"], decision["status"] == "late", received)
+
+    def send(self, config, alert, level, late, received):
+        name, health, language = config["name"], self.healths[config["name"]], config.get("language", "es")
+        magnitude = alert.get("magnitude")
+        title, body = alert_words(language, magnitude, level, late)
+        # docs/app-contract.md section 3. The level is in the id: an upgrade to take action is a new alert for the app.
+        phone = {"id": f"{alert['id']}:{level}", "receptor": name, "lang": language,
+                 "title": alert_words(language, magnitude, level, False)[0], "body": body, "sent_at": int(received),
+                 **({"magnitude": magnitude} if magnitude is not None else {}), **({"late": True} if late else {})}
+        send_soon(lambda: send_to_link(config, title, body, health))
+        send_soon(lambda: appserver.deliver_alert(self.devices, lambda: appserver.load_relay(CONFIG_DIR), health, name,
+                                                  phone, lambda ok: set_relay_ok(name, ok)))
+        try:
+            appserver.keep_proof(reliability_files(name), int(received), "alert")
+        except OSError as error:
+            health.problem("reliability", error=error)
 
 
 def listening_lines(texts, names, now):
@@ -1406,6 +1495,19 @@ def ping(url):
         log(f"heartbeat not sent: {error}")
 
 
+def start_relay_check(name, health, devices):
+    """Between alerts, as for an emulator: the admin and the app hear that the relay is down before a quake finds out."""
+    def loop():
+        while True:
+            try:
+                appserver.check_relay(devices, lambda: appserver.load_relay(CONFIG_DIR), health, name,
+                                      lambda ok: set_relay_ok(name, ok))
+            except Exception as error:  # a broken check must say so, not die quietly
+                log(f"RELAY CHECK ERROR: {error!r}")
+            time.sleep(appserver.RELAY_CHECK_EVERY_S)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def run_without_android():
     """Every receptor set up with --no-android, in one process. One client listens to all their cells, and a receptor
     is covered while a live login of that client holds the cell of its place."""
@@ -1419,7 +1521,8 @@ def run_without_android():
     except BlockingIOError:
         lock.close()
         sys.exit("Another `canarito.py run` already listens for every receptor without Android.")
-    log(NO_ANDROID_YET)
+    if not NO_ANDROID_SENDS_ALERTS:
+        log(NO_ANDROID_YET)
     receptors = receptors_without_android()
     names = [config["name"] for config in receptors]
     cells_path = CONFIG_DIR / "cells.txt"
@@ -1435,6 +1538,9 @@ def run_without_android():
         write_status(config["name"], covered=False, listening=False, asleep=False, draining=False, follow=False,
                      notify_url=config["notify_url"])
     start_watchdog(receptors[0], healths[names[0]], names)
+    alerts = AlertsWithoutAndroid(receptors, healths)
+    for config in receptors:
+        start_relay_check(config["name"], healths[config["name"]], alerts.devices)
     evidence_path = client_home() / "evidence.jsonl"
     try:  # an earlier client's lines say nothing about the one that starts now
         stat = evidence_path.stat()
@@ -1449,6 +1555,7 @@ def run_without_android():
     was_listening = dict.fromkeys(names, False)
     uncovered_since = dict.fromkeys(names, now)
     pinged_at = dict.fromkeys(names, 0.0)
+    looked_at = -LOOK_EVERY_S
     try:
         while True:
             now, mono = time.time(), time.monotonic()
@@ -1466,6 +1573,13 @@ def run_without_android():
             lines, position = shared.read_new_lines(evidence_path, position)
             for entry in lines:
                 state.see(entry)
+                if entry.get("kind") == "push" and not entry.get("repeated"):
+                    for alert in entry.get("alerts") or ():
+                        alerts.on_alert(alert, entry.get("at") or now)
+            if mono - looked_at < LOOK_EVERY_S:
+                time.sleep(TAIL_EVERY_S)
+                continue
+            looked_at = mono
             live = state.live_cells(now) if process is not None else set()
             for config in receptors:
                 name, health = config["name"], healths[config["name"]]
@@ -1488,7 +1602,7 @@ def run_without_android():
                 health.tick()
             maybe_daily(receptors[0], healths[names[0]], now, names, "daily-no-android.sent",
                         daily_lines if NO_ANDROID_SENDS_ALERTS else listening_lines)
-            time.sleep(LOOK_EVERY_S)
+            time.sleep(TAIL_EVERY_S)
     finally:
         if process is not None:
             process.terminate()
@@ -1510,7 +1624,8 @@ def test(args):
         print("admin link: test sent.")
     if config.get("android") is False:
         print(f"listening: {'yes' if read_status(args.name).get('listening') else 'NO'}")
-        print(NO_ANDROID_YET)
+        if not NO_ANDROID_SENDS_ALERTS:
+            print(NO_ANDROID_YET)
         return
     emulator = Emulator(config)
     relay = emulator.adb("exec-out", "run-as", PACKAGE, "cat", "files/relay.json", timeout=10)

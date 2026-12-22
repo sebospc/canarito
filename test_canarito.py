@@ -1421,6 +1421,10 @@ class WithoutAndroidTest(unittest.TestCase):
                 with open(path, "a") as evidence:
                     evidence.write(json.dumps({"at": test.now, "identity": "id1", **entry}) + "\n")
 
+            def push(self, raw, identity="id1"):
+                import topic
+                self.write(kind="push", identity=identity, sha="aa", alerts=topic.decode_alerts(raw))
+
             def step(self):
                 if self.code is not None or self.login_after is None:
                     return
@@ -1450,6 +1454,16 @@ class WithoutAndroidTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.watchdog = mock.patch.object(canarito, "start_watchdog").start()
         mock.patch.object(canarito, "fetch_client").start()  # ClientFetchTest covers the download
+        mock.patch.object(canarito, "send_soon", lambda work: work()).start()  # each send in turn, so the test can read it
+        mock.patch.object(canarito, "start_relay_check").start()
+        self.relay, self.linked = FakeRelay([]), []
+        mock.patch.object(appserver, "load_relay", lambda config_dir: test.relay).start()
+        mock.patch.object(appserver.Devices, "handles_for", lambda devices, receptor: {f"{receptor}-phone": f"h-{receptor}"}).start()
+
+        def urlopen(request, timeout=None):
+            test.linked.append((request.full_url, dict(request.header_items()), request.data.decode(), test.now))
+            return io.BytesIO(b"{}")
+        mock.patch("urllib.request.urlopen", urlopen).start()
         self.addCleanup(mock.patch.stopall)
         mock.patch("signal.signal").start()  # the test runner keeps its own SIGTERM
         for name, (lat, lon) in (("casa", self.BOGOTA), ("padres", self.MEDELLIN)):
@@ -1465,15 +1479,16 @@ class WithoutAndroidTest(unittest.TestCase):
     def told(self, url):
         return [text for to, text in self.sent if to == url]
 
-    def test_setup_without_android_needs_no_sdk_and_says_that_alerts_are_not_sent_yet(self):
-        output = io.StringIO()
-        with mock.patch.object(canarito, "sdk_tool", side_effect=AssertionError("the SDK was used")), \
-                mock.patch("sys.stdout", output):
-            canarito.main(["setup", "--no-android", "--name", "finca", "--lat", "4.337", "--lon", "-74.364"])
+    def test_setup_without_android_needs_no_sdk(self):
+        for sends in (True, False):
+            output = io.StringIO()
+            with mock.patch.object(canarito, "sdk_tool", side_effect=AssertionError("the SDK was used")), \
+                    mock.patch.object(canarito, "NO_ANDROID_SENDS_ALERTS", sends), mock.patch("sys.stdout", output):
+                canarito.main(["setup", "--no-android", "--name", "finca", "--lat", "4.337", "--lon", "-74.364"])
+            self.assertEqual("does not send the alerts yet" in output.getvalue(), not sends)
         config = json.loads((self.folder / "finca.json").read_text())
         self.assertEqual((config["android"], "avd" in config, "port" in config), (False, False, False))
         self.assertEqual((self.folder / "finca.json").stat().st_mode & 0o777, 0o600)
-        self.assertIn("does not send the alerts yet", output.getvalue())
         self.assertEqual((canarito.receptor_names(), canarito.fixed_receptors()), ([], []), "the emulators' lists")
         with mock.patch("sys.stdout", io.StringIO()), self.assertRaises(SystemExit):
             canarito.main(["setup", "--no-android", "--follow", "--name", "ana", "--lat", "4.7", "--lon", "-74.0"])
@@ -1491,25 +1506,28 @@ class WithoutAndroidTest(unittest.TestCase):
         self.assertLessEqual(casa[2][0] - stop_at, canarito.LOOK_EVERY_S)
         self.assertLess(canarito.LOOK_EVERY_S, 120, "well inside one heartbeat")
         self.assertEqual([listening for at, name, listening in self.listening if name == "padres"], [False, True, False, True])
-        self.assertNotIn(True, self.covered, "it sends no alert yet, so a phone never reads it as covered")
+        self.assertEqual(self.covered, [False, False, True, True, False, False, True, True], "as listening, both receptors")
+        self.assertTrue(canarito.now_status("casa")["covered"])
         self.assertEqual(self.sent, [], "a gap of a minute is no notice")
         self.watchdog.assert_called_once()
         self.assertEqual(self.watchdog.call_args.args[2], ["casa", "padres"])
 
-    def test_no_listening_is_told_to_the_admin_and_its_end_too_never_to_the_family_yet(self):
+    def test_no_listening_is_told_to_the_admin_then_after_an_hour_to_the_family_and_its_end_too(self):
         self.login_after = [2 * 3600]
         self.run_for(2 * 3600 + 60)
         texts = canarito.NOTICES["es"]
         for name in ("casa", "padres"):
             self.assertEqual([text for text in self.told(f"https://ntfy.example/admin-{name}") if "Canarito funciona" not in text],
                              [texts["no_channel"].format(name=name, since="07:05"), texts["no_channel_ok"].format(name=name)])
-            self.assertEqual(self.told(f"https://ntfy.example/{name}"), [], "nothing is sent to the family yet")
+            self.assertEqual(self.told(f"https://ntfy.example/{name}"),
+                             [texts["family_down"].format(name=name, since="07:05"), texts["family_ok"].format(name=name)])
         (daily,) = [text for text in self.told("https://ntfy.example/admin-casa") if "Canarito funciona" in text]
         self.assertIn("casa: SIN COBERTURA\npadres: SIN COBERTURA", daily)
         self.assertTrue((self.folder / "daily-no-android.sent").exists())
         self.assertFalse((self.folder / "daily.sent").exists(), "the emulators keep their own morning message")
 
-    def test_a_receptor_that_only_listens_is_never_covered_for_a_phone_and_cannot_be_paired(self):
+    def test_with_the_switch_off_it_only_listens_never_covered_for_a_phone_and_cannot_be_paired(self):
+        mock.patch.object(canarito, "NO_ANDROID_SENDS_ALERTS", False).start()
         self.run_for(3700)  # past 8:00, listening since 7:00
         for name in ("casa", "padres"):
             self.assertTrue(canarito.read_status(name)["listening"])
@@ -1521,6 +1539,80 @@ class WithoutAndroidTest(unittest.TestCase):
             canarito.main(["pair", "--name", "casa", "--server-url", "https://casa.example.org"])
         self.assertEqual(str(refused.exception), canarito.NO_ANDROID_YET)
         self.assertFalse((self.folder / "devices.json").exists(), "nothing was paired")
+
+    def receptor_at_rio_grande(self):
+        """Inside the contour of the Panama alert of 2026-12-08, the receptor's phone paired as h-panama."""
+        with mock.patch("sys.stdout", io.StringIO()):
+            canarito.main(["setup", "--no-android", "--name", "panama", "--lat", str(SharedTest.RIO_GRANDE[0]),
+                           "--lon", str(SharedTest.RIO_GRANDE[1]), "--notify-url", "https://ntfy.example/panama",
+                           "--admin-url", "https://ntfy.example/admin-panama"])
+        import topic
+        (alert,) = topic.decode_alerts(SharedTest.PANAMA_M445)
+        return alert, topic.LEVELS[topic.strongest_contour(alert, *SharedTest.RIO_GRANDE)]
+
+    def hear_at(self, after_s, identities=("id1",)):
+        self.events.append((self.now + after_s, lambda: [self.clients[-1].push(SharedTest.PANAMA_M445, identity)
+                                                         for identity in identities]))
+
+    def test_the_words_are_the_receptor_apps_and_the_iphone_apps(self):
+        here = Path(__file__).parent
+        java = (here / "android/src/main/java/app/canarito/receptor/RelayPolicy.java").read_text()
+        app = (here / "ios/tools/translations_en.py").read_text()
+        keys = {key: (es, en) for key, es, en in re.findall(r'"(ALERT_[A-Z_]+)": \("([^"]+)", "([^"]+)"\)', app)}
+        late = re.search(r'"Aviso tardío": "([^"]+)"', app).group(1)
+        for index, language in enumerate(("es", "en")):
+            words = canarito.ALERT_WORDS[language]
+            self.assertIn(f'"{words["title"]}"', java)
+            self.assertEqual(words["title"], keys["ALERT_TITLE"][index])
+            for template in words["take_action"]:
+                self.assertIn('"' + template.replace("{:.1f}", "%.1f") + '"', java)
+            self.assertEqual(words["be_aware"], (keys["ALERT_BE_AWARE_M"][index].replace("%@", "{:.1f}"),
+                                                 keys["ALERT_BE_AWARE"][index]))
+            self.assertIn(("aviso tardío", late.lower())[index], words["late"].lower())
+            for text in (*words["take_action"], *words["be_aware"], words["late"]):
+                self.assertNotRegex(text, r"\d+ ?km|Google|Android", "no distance, none of Google's words")
+
+    def test_an_alert_reaches_the_link_and_the_phones_once_however_many_logins_heard_it(self):
+        alert, level = self.receptor_at_rio_grande()
+        self.now = alert["origin"] - 30  # the client logs in at +20 and hears it at the origin
+        self.hear_at(30, identities=("id1", "id2"))
+        self.run_for(60)
+        title, body = canarito.alert_words("es", alert["magnitude"], level, False)
+        ((url, headers, text, at),) = self.linked
+        self.assertEqual((url, headers["Title"], headers["Priority"], text), ("https://ntfy.example/panama", title, "urgent", body))
+        self.assertLessEqual(at - alert["origin"], canarito.TAIL_EVERY_S, "sent at the next read of the client's lines")
+        ((handles, phone),) = self.relay.pushes
+        self.assertEqual(handles, ["h-panama"])
+        self.assertEqual(phone, {"id": f"{alert['id']}:{level}", "receptor": "panama", "lang": "es", "title": title,
+                                 "body": body, "sent_at": int(alert["origin"]), "magnitude": alert["magnitude"]})
+
+    def test_a_late_alert_is_marked_late_and_a_country_without_google_alerts_still_gets_it(self):
+        alert, level = self.receptor_at_rio_grande()  # the clock is 14 days after this quake
+        self.hear_at(30)
+        with mock.patch.object(catalogs, "google_alerts_at", return_value="no"):
+            self.run_for(60)
+        ((_, headers, text, _),) = self.linked
+        self.assertEqual((headers["Title"], text), canarito.alert_words("es", alert["magnitude"], level, True))
+        ((_, phone),) = self.relay.pushes
+        self.assertIs(phone["late"], True)
+        self.assertEqual(phone["title"], canarito.ALERT_WORDS["es"]["title"], "the app marks it late itself")
+
+    def test_the_link_and_the_phones_never_wait_for_each_other_and_a_link_that_fails_is_told(self):
+        alert, _ = self.receptor_at_rio_grande()
+        works = []
+        mock.patch.object(canarito, "send_soon", works.append).start()
+        self.hear_at(30)
+        self.run_for(60)
+        self.assertEqual(len(works), 2, "two sends of their own, neither run yet")
+        to_link, to_phones = works
+        to_phones()
+        self.assertEqual((len(self.relay.pushes), self.linked), (1, []), "the phones got it with the link not tried")
+        self.until = float("inf")
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("ntfy is down")):
+            self.assertFalse(to_link())
+        works.pop()()  # the admin's notice, sent on its own too
+        self.assertEqual(self.told("https://ntfy.example/admin-panama"),
+                         [canarito.NOTICES["es"]["alert_link_failed"].format(name="panama", error="ntfy is down")])
 
     def test_a_client_that_cannot_start_is_tried_again_and_told_never_a_quiet_exit(self):
         tries = []
