@@ -24,7 +24,7 @@ SCREENS = {
     **{name: ([], "state") for name in ("covered", "not-covered", "checking", "unreachable", "relay-down", "receptor-down",
                                         "time-sensitive-off", "not-registered", "removed", "no-alerts", "alerts-unknown")},
     "notifications-off": ([], "notificationsButton"), "travel-warning": ([], "travelWarningButton"), "location-off": ([], "locationButton"),
-    "alert": ([], "close"), "alert-late": ([], "lateTag"), "alert-drill": ([], "drillBand"), "alert-test": ([], "testBand"),
+    "alert": ([], "close"), "alert-long": ([], "close"), "alert-late": ([], "lateTag"), "alert-drill": ([], "drillBand"), "alert-test": ([], "testBand"),
     "after": ([], "afterTitle"), "intro": ([], "continue"), "pair": ([], "pairLink"), "pair-no-camera": ([], "pairLink"),
     **{name: ([], "serverCard") for name in ("shared", *(SHARED + state for state in (
         "not-listening", "checking", "starting", "unreachable", "relay-down", "receptor-down",

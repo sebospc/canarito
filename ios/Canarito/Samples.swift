@@ -51,6 +51,11 @@ enum Samples {
         case "checking", "shared-checking": .checking
         case "shared-starting": .starting
         case "alert", "after": .alert(sampleAlert)
+        // An own server writes its own sentence, which can be longer than the app's.
+        case "alert-long":
+            .alert(EarthquakeAlert(id: "long", title: "Alerta de sismo",
+                                   body: "Sismo M\(number(5.4)) cerca de tu zona. Aléjate de ventanas y de objetos que puedan caer, métete debajo de una mesa firme y agárrate de ella hasta que pare. Protégete ahora.",
+                                   magnitude: 5.4, occurredAt: sentAt - 4, sentAt: sentAt))
         case "alert-late":
             .alert(EarthquakeAlert(id: "late", title: alertText("ALERT_TITLE"),
                                    body: alertText("ALERT_BE_AWARE_M").replacingOccurrences(of: "%@", with: number(4.8)), magnitude: 4.8,
