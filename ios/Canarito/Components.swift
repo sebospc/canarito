@@ -123,6 +123,49 @@ private struct PiecesLayout: Layout {
     }
 }
 
+/// A title whose words stay whole (cn-e2k). At the largest text sizes SwiftUI cuts a word that is wider than the line
+/// inside it, with no hyphen ("Comproband / o"), so the title takes the largest of three text sizes at which its widest word
+/// fits. While every word fits, it is the plain title. `style` sets the font, alike for what is shown and what is measured.
+struct WholeWordsTitle<Styled: View>: View {
+    let text: String
+    var alignment: HorizontalAlignment = .leading
+    let style: (Text) -> Styled
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            measured
+            measured.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            measured.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+
+    private var measured: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            // No width of its own, so a title that can wrap between words counts as fitting.
+            style(Text(verbatim: text)).frame(idealWidth: 0, alignment: Alignment(horizontal: alignment, vertical: .center))
+            WholeWords.oneWordALine(text, style).modifier(WholeWords.OnlyItsWidth())
+        }
+    }
+}
+
+/// The measure of a title that keeps its words whole: WholeWordsTitle and the alert's title with its badge use it.
+enum WholeWords {
+    /// One word a line: as wide as the widest word.
+    static func oneWordALine<Styled: View>(_ text: String, _ style: (Text) -> Styled) -> Styled {
+        style(Text(verbatim: text.split(separator: " ").joined(separator: "\n")))
+    }
+
+    /// Takes part in the choice with its width, and is neither seen, read out nor as high as a line.
+    struct OnlyItsWidth: ViewModifier {
+        func body(content: Content) -> some View {
+            // Hung from the top, its words start under the title, so a row lined up by the first text baseline keeps the
+            // title's: centered, they started above it and the intro's icons rose 23 to 34 pt (cn-e2k). Their last baseline
+            // still ends below the title's: nothing may line up by the last baseline with a measured title.
+            content.fixedSize().frame(height: 0, alignment: .top).hidden()
+        }
+    }
+}
+
 /// The Canarito server's email and phone, each under its name: in a sentence iOS could hyphenate the email (cn-tec).
 struct OperatorContact: View {
     let shared: SharedServer

@@ -36,7 +36,8 @@ struct HomeView: View {
                             .padding(.bottom, 16)
                             .accessibilityHidden(true)
                         VStack(spacing: 8) {
-                            Text(look.title).displayTitle(size: 28, relativeTo: .title).accessibilityAddTraits(.isHeader)
+                            WholeWordsTitle(text: look.title, alignment: .center) { $0.displayTitle(size: 28, relativeTo: .title) }
+                                .accessibilityAddTraits(.isHeader)
                             if let detail = look.detail { Text(detail).font(.body) }
                         }
                         .accessibilityElement(children: .combine)
@@ -417,7 +418,8 @@ struct Look {
 
     var symbol: String
     var tint: Color
-    var title: LocalizedStringKey
+    /// Already in the phone's language: the title on home measures its words (cn-e2k).
+    var title: String
     var detail: LocalizedStringKey?
     var action: Action?
     var pulses = false
@@ -501,11 +503,11 @@ struct Look {
         }
     }
 
-    private init(symbol: String, tint: Color, title: LocalizedStringKey, detail: LocalizedStringKey? = nil, action: Action? = nil,
+    private init(symbol: String, tint: Color, title: LocalizedStringResource, detail: LocalizedStringKey? = nil, action: Action? = nil,
                  pulses: Bool = false) {
         self.symbol = symbol
         self.tint = tint
-        self.title = title
+        self.title = String(localized: title)
         self.detail = detail
         self.action = action
         self.pulses = pulses

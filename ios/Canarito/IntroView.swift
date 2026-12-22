@@ -54,11 +54,11 @@ struct IntroView: View {
 
     static let privacyLink = "https://canarito.app/privacy"
 
-    private func row(_ symbol: String, _ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
+    private func row(_ symbol: String, _ title: LocalizedStringResource, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: symbol).font(.title3).foregroundStyle(Brand.accent).frame(width: iconWidth).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+                WholeWordsTitle(text: String(localized: title)) { $0.font(.headline) }
                 Text(text).font(.body).foregroundStyle(Brand.textSecondary)
             }
         }

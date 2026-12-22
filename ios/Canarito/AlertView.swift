@@ -201,28 +201,25 @@ private struct AlertTitleRow: View {
     private var beside: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) { titleText; Spacer(); badge }
-            HStack { widestWord; Spacer(); badge }.modifier(OnlyItsWidth())
+            HStack { WholeWords.oneWordALine(title, style); Spacer(); badge }.modifier(WholeWords.OnlyItsWidth())
         }
     }
 
     private var under: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) { titleText; widestWord.modifier(OnlyItsWidth()) }
+            VStack(alignment: .leading, spacing: 0) { titleText; WholeWords.oneWordALine(title, style).modifier(WholeWords.OnlyItsWidth()) }
             badge
         }
     }
 
     /// Asks for no width of its own, so a title that can wrap between words counts as fitting.
     private var titleText: some View {
-        Text(verbatim: title).displayTitle(size: 20, relativeTo: .title3)
+        style(Text(verbatim: title))
             .accessibilityIdentifier("alertTitle").accessibilityAddTraits(.isHeader)
             .frame(idealWidth: 0, alignment: .leading)
     }
 
-    /// One word a line: as wide as the widest of them.
-    private var widestWord: some View {
-        Text(verbatim: title.split(separator: " ").joined(separator: "\n")).displayTitle(size: 20, relativeTo: .title3)
-    }
+    private func style(_ text: Text) -> some View { text.displayTitle(size: 20, relativeTo: .title3) }
 
     @ViewBuilder private var badge: some View {
         if let magnitude {
@@ -231,11 +228,6 @@ private struct AlertTitleRow: View {
                 .background(Brand.onCanary, in: .rect(cornerRadius: 10)).foregroundStyle(Brand.canary)
                 .accessibilityIdentifier("alertMagnitude")
         }
-    }
-
-    /// Takes part in the choice with its width, and is neither seen, read out nor as high as a line.
-    private struct OnlyItsWidth: ViewModifier {
-        func body(content: Content) -> some View { content.fixedSize().frame(height: 0).hidden() }
     }
 }
 
