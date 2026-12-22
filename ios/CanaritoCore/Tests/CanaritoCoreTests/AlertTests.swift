@@ -55,10 +55,10 @@ final class AlertTests: XCTestCase {
         let userInfo: [AnyHashable: Any] = [
             "aps": ["alert": ["title-loc-key": "ALERT_TITLE", "loc-key": "ALERT_TAKE_ACTION_M", "loc-args": ["5.4"]]],
             "canarito": ["v": 1, "id": "q1:take_action", "receptor": "canarito", "sent_at": 1_791_650_000, "magnitude": 5.4]]
-        let alert = try XCTUnwrap(EarthquakeAlert(userInfo: userInfo, localized: { strings[$0] ?? $0 }))
+        let alert = try XCTUnwrap(EarthquakeAlert(userInfo: userInfo, locale: Locale(identifier: "es_CO"), localized: { strings[$0] ?? $0 }))
         XCTAssertEqual(alert.id, "q1:take_action")
         XCTAssertEqual(alert.title, "Alerta de sismo")
-        XCTAssertEqual(alert.body, "Sismo M5.4 cerca de tu zona. Protégete ahora.")
+        XCTAssertEqual(alert.body, "Sismo M5,4 cerca de tu zona. Protégete ahora.")
         XCTAssertEqual(alert.magnitude, 5.4)
 
         // A key the app does not know yet still rings, shown as the key, the way iOS shows it in the banner.
@@ -66,6 +66,31 @@ final class AlertTests: XCTestCase {
                                                     localized: { $0 }))
         XCTAssertEqual(unknown.body, "ALERT_NEW")
         XCTAssertEqual(EarthquakeAlert.fill("M%@ y %@", with: ["5.4"]), "M5.4 y ", "fewer args than the text expects: a blank, no crash")
+    }
+
+    /// The sentence writes the number as the badge does, with the phone's separator and the server's digits.
+    func testTheSentenceWritesTheMagnitudeAsTheBadgeDoes() throws {
+        let template = "Sismo M%@ cerca de tu zona. Protégete ahora."
+        func alert(_ magnitude: Double?, args: [String]?, _ identifier: String) throws -> EarthquakeAlert {
+            var apsAlert: [String: Any] = ["loc-key": "ALERT_TAKE_ACTION_M"]
+            if let args { apsAlert["loc-args"] = args }
+            var canarito: [String: Any] = ["id": "q1:take_action"]
+            if let magnitude { canarito["magnitude"] = magnitude }
+            return try XCTUnwrap(EarthquakeAlert(userInfo: ["aps": ["alert": apsAlert], "canarito": canarito],
+                                                 locale: Locale(identifier: identifier), localized: { _ in template }))
+        }
+        // What shared.py writes for Google's magnitudes (f"{m:.1f}"); 4.45, 4.55 and 4.75 came in real alerts.
+        for (magnitude, server) in [(5.4, "5.4"), (4.45, "4.5"), (4.55, "4.5"), (4.75, "4.8"), (5.05, "5.0")] {
+            for (identifier, number) in [("es_CO", server.replacingOccurrences(of: ".", with: ",")), ("en_US", server)] {
+                let shown = try alert(magnitude, args: [server], identifier)
+                XCTAssertEqual(shown.body, "Sismo M\(number) cerca de tu zona. Protégete ahora.", "\(magnitude) \(identifier)")
+                XCTAssertEqual(shown.magnitudeText(locale: Locale(identifier: identifier)), "M\(number)", "badge \(magnitude) \(identifier)")
+            }
+        }
+        XCTAssertEqual(try alert(nil, args: ["5.4"], "es_CO").body, "Sismo M5.4 cerca de tu zona. Protégete ahora.",
+                       "no magnitude field: the server's argument as it came")
+        XCTAssertEqual(try alert(5.4, args: nil, "es_CO").body, "Sismo M cerca de tu zona. Protégete ahora.",
+                       "fewer args than the text expects: still a sentence, with a blank, as before")
     }
 
     func testNotAnAlertIsNil() {

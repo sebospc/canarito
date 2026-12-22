@@ -37,7 +37,14 @@ public struct EarthquakeAlert: Equatable, Sendable {
 
     /// "M5.4" in English, "M5,4" in Spanish: the phone's decimal separator.
     public func magnitudeText(locale: Locale) -> String? {
-        magnitude.map { "M" + $0.formatted(.number.precision(.fractionLength(1)).locale(locale)) }
+        magnitude.map { "M" + Self.magnitudeNumber($0, locale: locale) }
+    }
+
+    /// One decimal, rounded the way the server writes `loc-args` (`%.1f` of the exact value), so the screen and the
+    /// lock screen banner show the same digits; only the separator follows the phone. A number formatter rounds the
+    /// shortest decimal instead and turns Google's 4.55 into 4.6 where the server wrote 4.5.
+    public static func magnitudeNumber(_ magnitude: Double, locale: Locale) -> String {
+        String(format: "%.1f", magnitude).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
     }
 }
 

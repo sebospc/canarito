@@ -13,23 +13,30 @@ struct RootView: View {
         let hasServerProblem = state.isServerProblem(lastAnswer: Samples.state != nil ? .unknown : model.status)
         Group {
             if case .alert(let alert) = state {
+                // Not inside the dark scheme below: each alert screen asks for its own (dark clock on the yellow),
+                // and an outer preferredColorScheme wins over an inner one.
                 AlertView(alert: alert, now: model.now, playsSound: !model.alertCameFromTap, startsOnAfterScreen: Samples.startsOnAfterScreen, onClose: model.dismissAlert)
                     .transition(.opacity)
-            // A sample home state (screenshots) wins over the real setup, as before.
-            } else if let screen = Samples.showsSetup ?? (Samples.state == nil ? model.setupScreen : nil) {
-                switch screen {
-                case .intro: IntroView(model: model)
-                case .pair: PairView(model: model)
-                case .consent(let policyChanged): ConsentView(model: model, policyChanged: policyChanged)
-                case .full: SharedFullView(model: model)
-                }
-            } else if state == .notSetUp {
-                // Paired, but the first-run permissions were never asked (an older install): the intro asks them.
-                IntroView(model: model)
             } else {
-                HomeView(model: model, state: state, locationNotice: Samples.state != nil ? Samples.locationNotice : model.locationNotice,
-                         showsNotificationsOff: Samples.state != nil ? Samples.showsNotificationsOff : model.notifications == .denied,
-                         week: week?.days, hasServerProblem: hasServerProblem, onShowWeek: { showingWeek = true }, onShowSettings: { showingSettings = true })
+                Group {
+                    // A sample home state (screenshots) wins over the real setup, as before.
+                    if let screen = Samples.showsSetup ?? (Samples.state == nil ? model.setupScreen : nil) {
+                        switch screen {
+                        case .intro: IntroView(model: model)
+                        case .pair: PairView(model: model)
+                        case .consent(let policyChanged): ConsentView(model: model, policyChanged: policyChanged)
+                        case .full: SharedFullView(model: model)
+                        }
+                    } else if state == .notSetUp {
+                        // Paired, but the first-run permissions were never asked (an older install): the intro asks them.
+                        IntroView(model: model)
+                    } else {
+                        HomeView(model: model, state: state, locationNotice: Samples.state != nil ? Samples.locationNotice : model.locationNotice,
+                                 showsNotificationsOff: Samples.state != nil ? Samples.showsNotificationsOff : model.notifications == .denied,
+                                 week: week?.days, hasServerProblem: hasServerProblem, onShowWeek: { showingWeek = true }, onShowSettings: { showingSettings = true })
+                    }
+                }
+                .preferredColorScheme(.dark)
             }
         }
         .animation(motion.stateChange, value: state)
@@ -47,6 +54,5 @@ struct RootView: View {
             showingWeek = Samples.opensWeek
         }
         .background(Brand.page.ignoresSafeArea())
-        .preferredColorScheme(.dark)
     }
 }

@@ -20,6 +20,7 @@ they came with.
 - Someone who crosses a border into a country without earthquake alerts gets at most one notification a day about it. Real failures are still told every time.
 - When iOS ends the app's check in the background because the server does not answer, the app sends "Your earthquake alerts may not arrive". Before, it said nothing that time.
 - A check that started before you came back to the app no longer shows, for a moment, that the server cannot be reached.
+- The clock at the top of the yellow alert screen can be read now, also on a test alert. With the Canarito server, the sentence and the badge show the same number, written the way your phone's region writes it, such as M5,4. On your own server the sentence is the receptor's own text and still uses a dot.
 
 ## 0.2.1 (not released yet)
 

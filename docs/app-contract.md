@@ -254,7 +254,10 @@ screen or its repeat-id check. When `body` is absent the app reads `title-loc-ke
 Deploy order: the relay first, then a server that sends keys. An older relay answers `400` to keys,
 and the server reports the alert as not pushed.
 `%@` is the magnitude, one decimal, written by the server. Same rules as every alert text: own
-wording, never Google's words or brand, never a distance.
+wording, never Google's words or brand, never a distance. On its own screen the app writes the number
+again from `canarito.magnitude`, with the server's digits and the phone's decimal separator, as its
+badge does ("M5,4" in Spanish). The lock screen banner keeps the server's dot: iOS fills it in there,
+and the server does not know the phone's locale.
 
 | key | es | en |
 |---|---|---|

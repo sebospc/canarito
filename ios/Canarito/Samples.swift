@@ -32,8 +32,10 @@ enum Samples {
     private static let sentAt = Date()
     /// The words of a real alert: the ones the app fills in for the shared server, in the phone's language.
     private static func alertText(_ key: String) -> String { Bundle.main.localizedString(forKey: key, value: nil, table: nil) }
+    /// The number as the app writes it in the sentence and the badge: the phone's decimal separator.
+    private static func number(_ magnitude: Double) -> String { EarthquakeAlert.magnitudeNumber(magnitude, locale: .current) }
     private static let sampleAlert = EarthquakeAlert(id: "sample", title: alertText("ALERT_TITLE"),
-                                                     body: alertText("ALERT_TAKE_ACTION_M").replacingOccurrences(of: "%@", with: "5.4"),
+                                                     body: alertText("ALERT_TAKE_ACTION_M").replacingOccurrences(of: "%@", with: number(5.4)),
                                                      magnitude: 5.4, occurredAt: sentAt - 3, sentAt: sentAt)
     private static func status(covered: Bool = true, receptorUp: Bool = true, relayOK: Bool = true) -> ServerStatus {
         ServerStatus(receptor: "casa", covered: covered, receptorUp: receptorUp, relayOK: relayOK, following: true)
@@ -50,12 +52,13 @@ enum Samples {
         case "shared-starting": .starting
         case "alert", "after": .alert(sampleAlert)
         case "alert-late":
-            .alert(EarthquakeAlert(id: "late", title: "Alerta de sismo", body: "Sismo M4.8 cerca de tu zona.", magnitude: 4.8,
+            .alert(EarthquakeAlert(id: "late", title: alertText("ALERT_TITLE"),
+                                   body: alertText("ALERT_BE_AWARE_M").replacingOccurrences(of: "%@", with: number(4.8)), magnitude: 4.8,
                                    occurredAt: sentAt - 95, sentAt: sentAt, isLate: true))
         case "alert-test":
             .alert(EarthquakeAlert(id: "test", title: "Aviso de prueba", body: "Esto es una prueba.", sentAt: sentAt, isTest: true))
         case "alert-drill":
-            .alert(EarthquakeAlert(id: "drill-1", title: "SIMULACRO: Alerta de sismo", body: "SIMULACRO: sismo M5.4 cerca de tu zona. Protégete ahora.",
+            .alert(EarthquakeAlert(id: "drill-1", title: "SIMULACRO: Alerta de sismo", body: "SIMULACRO: sismo M\(number(5.4)) cerca de tu zona. Protégete ahora.",
                                    magnitude: 5.4, sentAt: sentAt, isDrill: true))
         case "unreachable", "shared-unreachable": .error(.serverUnreachable)
         case "relay-down", "shared-relay-down": .error(.relayDown)
