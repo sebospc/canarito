@@ -38,7 +38,8 @@ the two in Settings. Everything that changed is in the [changelog](CHANGELOG.md)
 
 <p align="center"><sub>Screens of the app with sample data. The safety text on the alert is from Colombia's UNGRD guide, shown as written.</sub></p>
 
-It is free and open source. It is not official and it can fail: read [what can go wrong](#what-can-go-wrong).
+It is free and open source. It works only where Google sends earthquake alerts. It is not official and it can fail:
+read [what can go wrong](#what-can-go-wrong).
 
 ## How it works
 
@@ -69,7 +70,9 @@ You need an iPhone with iOS 26 or later, in a country where Google sends earthqu
 3. Read what the Canarito server keeps and tap Accept.
 
 In Settings, "Send a test alert" lets you hear it. For the first few minutes the app can say
-"Alerts may not arrive", until the server starts listening to your area.
+"Alerts may not arrive", until the server starts listening to your area. In a country Google does not list it
+keeps saying so: no alerts come there, and waiting does not change it. Within 1.5 km of a border with one of them it
+says so too, because it cannot tell which side you are on, but an alert that comes still reaches you.
 
 ### What the server keeps
 
@@ -127,7 +130,7 @@ only 36% of its own users get the alert before the shaking.
 
 | Risk | What to know |
 |---|---|
-| Countries Google does not list | Canarito only gets what Google sends. [Google's list](https://support.google.com/android/answer/9319337) does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server. |
+| Countries Google does not list | Canarito only gets what Google sends. [Google's list](https://support.google.com/android/answer/9319337) does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server, and the app does not show you as covered. Within 1.5 km of a border with one of them, on both sides, the app does not show you as covered either, though an alert that comes still reaches you. |
 | Google's terms | Google's terms forbid passing its data on without permission, and Canarito has none. Running your own server also goes beyond the emulator's license, which covers app development only. That part is your decision. |
 | Google can stop it | Neither way is an official feed. Google does not document the push service the Canarito server connects to, and its anti-abuse system reads the emulator's sensors. It did not block alerts in our tests, and you will get no notice from Google if that changes. |
 

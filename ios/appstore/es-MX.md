@@ -27,7 +27,7 @@ Cómo se usa
 Qué hace la app
 - Suena y muestra una pantalla de aviso cuando llega una alerta de sismo para tu zona, con la posición de seguridad de la guía de la UNGRD de Colombia.
 - Muestra si tus avisos están activos, si pueden no llegar o si no se puede hablar con el servidor.
-- Te sigue cuando viajas: envía tu posición redondeada a 1 km al empezar y cuando te mueves.
+- Te sigue cuando viajas por los países cubiertos: envía tu posición redondeada a 1 km al empezar y cuando te mueves.
 - Te avisa cuando algo falla, para que el silencio no se confunda con seguridad.
 
 Tu propio servidor, si quieres
@@ -43,7 +43,7 @@ Privacidad
 Importante
 Canarito no es un sistema oficial. Los avisos pueden llegar tarde, no llegar, o llegar sin que haya sismo. Con el iPhone en modo silencio, el aviso no suena. Si sientes un sismo, protégete aunque no suene nada.
 
-El servidor de Canarito necesita tu ubicación y recibe un número limitado de teléfonos. Si está lleno, la app te lo dice.
+En los países que no cubre el sistema de alertas, Canarito no te avisará. El servidor de Canarito necesita tu ubicación y recibe un número limitado de teléfonos. Si está lleno, la app te lo dice.
 
 ## What's New [4000]
 Conectarte al servidor de Canarito falla menos, y cuando falla la app te dice por qué, junto al botón. Vuelve a pedirte la ubicación si tu iPhone no tiene una respuesta guardada, y le da más tiempo para encontrar dónde estás, por ejemplo bajo techo. Recién conectado, la app te dice que el servidor está empezando a escuchar tu zona, en vez de mostrarte una advertencia. Al volver a la app, dice «Comprobando» hasta que el servidor responde, en vez de decir que no llega al servidor.

@@ -48,7 +48,7 @@ PAGES = {
         "risks_h": "Qué puede fallar",
         "risks_p": "Léelo antes de confiar en Canarito para algo importante.",
         "risks": (
-            ("Países que Google no lista", "Canarito solo recibe lo que Google envía, y Google no envía avisos de sismo en todos los países. Su lista no incluye México, Japón, Canadá, Indonesia, China, Corea del Sur ni Taiwán, entre otros. Allí Canarito no te avisará, con ningún servidor."),
+            ("Países que Google no lista", "Canarito solo recibe lo que Google envía, y Google no envía avisos de sismo en todos los países. Su lista no incluye México, Japón, Canadá, Indonesia, China, Corea del Sur ni Taiwán, entre otros. Allí Canarito no te avisará, con ningún servidor, y la app no te da por cubierto. A 1,5 km o menos de la frontera con uno de esos países, de los dos lados, la app tampoco te da por cubierto, aunque un aviso que llegue sí te llega."),
             ("Los términos de Google", "Google no permite redistribuir sus datos sin permiso, y Canarito no lo tiene. Si montas tu propio servidor, además, la licencia del emulador es solo para desarrollar apps. Esa parte es decisión tuya."),
             ("Google lo puede apagar", "Nada de esto es un canal oficial. Google no documenta el servicio al que se conecta el servidor de Canarito, y su sistema contra abusos lee los sensores del emulador. En nuestras pruebas no bloqueó los avisos, y si eso cambia Google no te va a avisar."),
         ),
@@ -66,13 +66,14 @@ PAGES = {
             ("Ubicación vieja", "Un emulador con una ubicación de unas 25 horas se perdió un aviso. Canarito lo reinicia cada 18 horas, y cada reinicio deja unos 10 minutos sin cobertura."),
             ("El servicio de Google nunca arranca", "Uno de cada ocho emuladores nuevos nunca se registró. A los 90 minutos Canarito te avisa por el enlace de administración y reinicia el emulador cada 90 minutos hasta que se registre. Si nunca lo hace, créalo de nuevo."),
             ("Un receptor que sigue llega tarde", "Se mueve como mucho cada 5 minutos y Google tarda unos minutos más, así que los primeros minutos después de un viaje largo pueden quedar sin cobertura. Si OwnTracks deja de enviar, se queda en el último lugar conocido; a las 6 horas sin posición te llega un aviso por el enlace de administración."),
+            ("Un país sin avisos de Google", "Un receptor ahí funciona pero no recibe avisos. setup, el enlace de administración y el mensaje de la mañana te lo dicen. Cerca de una frontera dicen que no se sabe."),
             ("Duplicados", "Un reintento puede mandar el mismo aviso dos veces. Preferimos dos veces a ninguna."),
             ("Enlaces públicos", "Quien conozca el nombre de un tema en ntfy.sh lo puede leer. Canarito inventa un nombre al azar: no lo compartas fuera de tu familia."),
             ("El computador dormido", "Si el computador se suspende, el receptor se detiene. Al despertar, Canarito te dice cuánto tiempo estuvo sin cobertura. Desactiva la suspensión en ese equipo."),
         ),
         "start_h": "Empieza",
         "start_p": "Necesitas un iPhone con iOS 26 o posterior. No hay cuentas ni nada que configurar.",
-        "start_1": "Instala la app, ábrela, toca Continuar y permite las notificaciones y la ubicación «Siempre». Lee qué guarda el servidor de Canarito y toca Aceptar. Los primeros minutos la app puede decir que los avisos pueden no llegar, mientras el servidor empieza a escuchar tu zona.",
+        "start_1": "Instala la app, ábrela, toca Continuar y permite las notificaciones y la ubicación «Siempre». Lee qué guarda el servidor de Canarito y toca Aceptar. Los primeros minutos la app puede decir que los avisos pueden no llegar, mientras el servidor empieza a escuchar tu zona. En un país que Google no lista lo seguirá diciendo, porque ahí no llegan avisos. A 1,5 km o menos de su frontera también lo dice, aunque un aviso que llegue sí te llega.",
         "start_2": 'En Ajustes, «Enviar aviso de prueba» te deja oír cómo suena. «Salir de este servidor» borra tu iPhone del servidor. La <a href="/privacy/">página de privacidad</a> dice qué se guarda y quién responde por ello.',
         "own_h": "Tu propio servidor",
         "own_p": "Es opcional. Sirve para avisar a algo que no sea un iPhone, o si prefieres no depender del servidor de Canarito. Necesitas macOS o Linux, Python 3.9 o posterior y las herramientas de línea de comandos de Android.",
@@ -126,7 +127,7 @@ PAGES = {
         "risks_h": "What can go wrong",
         "risks_p": "Read this before you trust Canarito with anything important.",
         "risks": (
-            ("Countries Google does not list", "Canarito only gets what Google sends, and Google does not send earthquake alerts in every country. Its list does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server."),
+            ("Countries Google does not list", "Canarito only gets what Google sends, and Google does not send earthquake alerts in every country. Its list does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server, and the app does not show you as covered. Within 1.5 km of a border with one of them, on both sides, the app does not show you as covered either, though an alert that comes still reaches you."),
             ("Google's terms", "Google does not allow passing its data on without permission, and Canarito has none. If you run your own server, the emulator license also covers app development only. That part is your decision."),
             ("Google can stop it", "None of this is an official feed. Google does not document the service the Canarito server connects to, and its anti-abuse system reads the emulator's sensors. It did not block alerts in our tests, and Google will not tell you if that changes."),
         ),
@@ -144,13 +145,14 @@ PAGES = {
             ("Old location", "An emulator with a location about 25 hours old missed an alert. Canarito reboots it every 18 hours, and each reboot leaves about 10 minutes without coverage."),
             ("Google's service never starts", "One in eight new emulators never registered. After 90 minutes Canarito tells you on the admin link and restarts the emulator every 90 minutes until it registers. If it never does, create it again."),
             ("A following receptor trails", "It moves at most every 5 minutes and Google takes a few minutes more, so the first minutes after a long trip can be uncovered. If OwnTracks stops sending, it stays at the last known place; after 6 hours without a position the admin link tells you."),
+            ("A country without Google's alerts", "A receptor there works but gets no alerts. setup, the admin link and the morning message say so. Next to a border they say it is not known."),
             ("Duplicates", "A retry can send the same alert twice. We chose twice over never."),
             ("Public links", "Anyone who knows an ntfy.sh topic name can read it. Canarito picks a random name: keep it within your family."),
             ("A sleeping computer", "If the computer suspends, the receptor stops. When it wakes, Canarito tells you how long it had no coverage. Turn off sleep on that machine."),
         ),
         "start_h": "Start",
         "start_p": "You need an iPhone with iOS 26 or later. There are no accounts and nothing to set up.",
-        "start_1": "Install the app, open it, tap Continue, and allow notifications and location “Always”. Read what the Canarito server keeps and tap Accept. For the first few minutes the app can say that alerts may not arrive, while the server starts listening to your area.",
+        "start_1": "Install the app, open it, tap Continue, and allow notifications and location “Always”. Read what the Canarito server keeps and tap Accept. For the first few minutes the app can say that alerts may not arrive, while the server starts listening to your area. In a country Google does not list it keeps saying so, because no alerts come there. Within 1.5 km of its border it says so too, though an alert that comes still reaches you.",
         "start_2": 'In Settings, "Send a test alert" lets you hear it. "Leave this server" deletes your iPhone from the server. The <a href="/en/privacy/">privacy page</a> says what is kept and who answers for it.',
         "own_h": "Your own server",
         "own_p": "It is optional. Use it to alert something that is not an iPhone, or if you would rather not depend on the Canarito server. You need macOS or Linux, Python 3.9 or newer, and the Android command line tools.",
@@ -180,7 +182,8 @@ BULB = "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1
 FOOTER_LINKS = {"es": (("support/", "Ayuda"), ("privacy/", "Privacidad")),
                 "en": (("support/", "Support"), ("privacy/", "Privacy"))}
 # On the help and privacy pages these become links; the text around them stays escaped.
-DOC_LINKS = {"support@canarito.app": "mailto:support@canarito.app", "github.com/sebospc/canarito": f"{REPO}/issues"}
+DOC_LINKS = {"support@canarito.app": "mailto:support@canarito.app", "github.com/sebospc/canarito": f"{REPO}/issues",
+             "la lista de países": "/#fallas", "the list of countries": "/en/#risks"}
 
 
 def footer(lang, t):
@@ -447,7 +450,7 @@ SUPPORT = {
             )),
             ("Si no llegan avisos", (
                 "Revisa que las notificaciones de Canarito estén activas en los Ajustes del iPhone, y que el iPhone no esté en modo silencio: en silencio el aviso no suena.",
-                "Si la app dice «Los avisos pueden no llegar» justo después de unirte o de llegar a otra ciudad, espera unos minutos: el servidor está empezando a escuchar tu zona. Si sigue igual, escríbenos.",
+                "Si la app dice «Los avisos pueden no llegar», mira primero si estás en un país que no cubre el sistema de alertas que usa Canarito: está en la lista de países. Ahí Canarito no puede avisarte, y esperar no cambia nada. A 1,5 km o menos de la frontera con uno de esos países la app también lo dice, porque no sabe de qué lado estás, pero un aviso que llegue sí te llega. Si no es tu caso y acabas de unirte o de llegar a otra ciudad, espera unos minutos: el servidor está empezando a escuchar tu zona. Si sigue igual, escríbenos.",
                 "Si usas un servidor propio y la app dice que el servidor o el receptor no responden, avisa a quien lo administra.",
             )),
             ("Si el servidor está lleno", (
@@ -477,7 +480,7 @@ SUPPORT = {
             )),
             ("If alerts do not arrive", (
                 "Check that notifications for Canarito are on in the iPhone Settings, and that the iPhone is not in silent mode: in silent mode the alert does not sound.",
-                "If the app says \"Alerts may not arrive\" right after you join or get to another city, wait a few minutes: the server is starting to listen to your area. If it stays that way, write to us.",
+                "If the app says \"Alerts may not arrive\", first check whether you are in a country that the alert system Canarito uses does not cover: see the list of countries. There Canarito cannot alert you, and waiting does not change it. Within 1.5 km of a border with one of those countries the app says so too, because it cannot tell which side you are on, but an alert that comes still reaches you. If that is not your case and you just joined or got to another city, wait a few minutes: the server is starting to listen to your area. If it stays that way, write to us.",
                 "If you use a server of your own and the app says the server or the receptor is not responding, tell whoever runs it.",
             )),
             ("If the server is full", (

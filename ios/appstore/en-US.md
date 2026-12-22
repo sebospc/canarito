@@ -25,7 +25,7 @@ How to use it
 What the app does
 - Sounds and shows an alert screen when an earthquake alert comes for your area, with the safety position from Colombia's UNGRD guide.
 - Shows whether your alerts are on, whether they may not arrive, or whether the server cannot be reached.
-- Follows you when you travel: it sends your position rounded to 1 km at the start and when you move.
+- Follows you when you travel within the covered countries: it sends your position rounded to 1 km at the start and when you move.
 - Tells you when something fails, so silence is not mistaken for safety.
 
 Your own server, if you want one
@@ -41,7 +41,7 @@ Privacy
 Important
 Canarito is not an official system. Alerts can arrive late, not arrive, or arrive without an earthquake. With the iPhone in silent mode, the alert does not sound. If you feel an earthquake, protect yourself even if nothing sounds.
 
-The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
+In the countries the alert system does not cover, Canarito will not alert you. The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
 
 ## What's New [4000]
 Connecting to the Canarito server fails less, and when it does fail the app tells you why, next to the button. It asks for your location again if your iPhone has no answer saved, and gives it more time to find where you are, for example indoors. Right after you connect, the app says that the server is starting to listen to your area, instead of showing a warning. When you come back to the app, it says "Checking" until the server answers, instead of saying it cannot reach the server.
