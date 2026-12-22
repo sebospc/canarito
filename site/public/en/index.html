@@ -46,20 +46,20 @@
   <h2>How it works</h2>
   <p>Google picks who gets an alert by the location each device reports. There are two ways to use that, and the iPhone app works with both.</p>
   <div class="figwrap"><img class="figure" src="/img/mesh-en.svg" alt="Quake, Google, the Canarito server and the iPhone app; or receptors on your computer, ntfy, and any device that subscribes" width="1200" height="556"></div>
-  <div class="notes"><p><strong>The Canarito server.</strong> The app uses it as soon as you install it. It connects to Google's push service the way a phone does, with no Android, and listens to the areas where its iPhones are. It only sends alerts to the app.</p><p><strong>Your own server.</strong> It is optional. A receptor, which is an Android emulator on your computer, gets the alert and sends it to your iPhone and to anything that reads an ntfy link. In September 2026, two quakes in Colombia reached our emulators. The ones inside the alert radius got the warning; the ones 478 km away did not.</p></div>
+  <div class="notes"><p>The Canarito server is the one the app uses as soon as you install it. It connects to Google's push service the way a phone does, with no Android, and listens to the areas where its iPhones are. It only sends alerts to the app.</p><p>Your own server is optional: a receptor, which is an Android emulator on your computer, gets the alert and sends it to your iPhone and to anything that reads an ntfy link. In September 2026, two quakes in Colombia reached our emulators. The ones inside the alert radius got the warning; the ones 478 km away did not.</p></div>
 </section>
 
 <section>
   <h2>Start</h2>
   <p>You need an iPhone with iOS 26 or later. There are no accounts and nothing to set up.</p>
-  <div class="notes"><p><strong>Install and accept.</strong> Open the app, tap Continue, and allow notifications and location “Always”. Read what the Canarito server keeps and tap Accept. For the first few minutes the app can say that alerts may not arrive, while the server starts listening to your area.</p><p><strong>Test it.</strong> In Settings, "Send a test alert" lets you hear it. "Leave this server" deletes your iPhone from the server. The <a href="/en/privacy/">privacy page</a> says what is kept and who answers for it.</p></div>
+  <div class="notes"><p>Install the app, open it, tap Continue, and allow notifications and location “Always”. Read what the Canarito server keeps and tap Accept. For the first few minutes the app can say that alerts may not arrive, while the server starts listening to your area.</p><p>In Settings, "Send a test alert" lets you hear it. "Leave this server" deletes your iPhone from the server. The <a href="/en/privacy/">privacy page</a> says what is kept and who answers for it.</p></div>
   <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Install on your iPhone</a></div>
 </section>
 
 <section>
   <h2>It follows you</h2>
   <p>The app sends your position, rounded to 1 km, at the start and when you move more than 1 km, and the alert is for the area where you are. For that it needs your location “Always”. Your exact position never leaves the iPhone.</p>
-  <div class="notes"><p><strong>On the Canarito server</strong> there is nothing to set up. When you get to another area, the server starts listening to it. Until it does, the app can say that alerts may not arrive.</p><p><strong>On your own server</strong>, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 4 GB of memory: a 16 GB computer fits home and two people away at the same time.</p></div>
+  <div class="notes"><p>On the Canarito server there is nothing to set up. When you get to another area, the server starts listening to it. Until it does, the app can say that alerts may not arrive.</p><p>On your own server, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 4 GB of memory: a 16 GB computer fits home and two people away at the same time.</p></div>
 </section>
 
 <section>
@@ -97,7 +97,7 @@ python3 canarito.py run --name home                               <span class="c
   <h2>Connect anything</h2>
   <p>Your server sends every alert to a private link on ntfy, a free service. Anything subscribed to that link gets it. The Canarito server does not use ntfy.</p>
   <div class="figwrap"><img class="figure" src="/img/connect-en.svg" alt="Install ntfy, subscribe to your link, and the next alert arrives on that device" width="1200" height="388"></div>
-  <div class="notes"><p><strong>Phone and computer.</strong> The ntfy app on <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> and <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, or <a href="https://ntfy.sh/app">ntfy.sh/app</a> in any browser.</p><p><strong>Something louder.</strong> A siren, a speaker or a light through Home Assistant, or your own script. On iPhone, neither Canarito nor ntfy rings through silent mode: Apple keeps that for apps with a special permission.</p></div>
+  <div class="notes"><p>On a phone or computer, use the ntfy app on <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> and <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, or <a href="https://ntfy.sh/app">ntfy.sh/app</a> in any browser.</p><p>For something louder, use a siren, a speaker or a light through Home Assistant, or your own script. On iPhone, neither Canarito nor ntfy rings through silent mode: Apple keeps that for apps with a special permission.</p></div>
 </section>
 </main>
 <footer><span>Canarito · open source, MIT license</span><span>Not affiliated with Google. Android Earthquake Alerts is a Google service.</span></footer>

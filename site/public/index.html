@@ -46,20 +46,20 @@
   <h2>Cómo funciona</h2>
   <p>Google decide quién recibe un aviso según la ubicación que reporta cada aparato. Hay dos formas de aprovecharlo, y la app del iPhone funciona con las dos.</p>
   <div class="figwrap"><img class="figure" src="/img/mesh-es.svg" alt="Sismo, Google, el servidor de Canarito y la app del iPhone; o receptores en tu computador, ntfy y cualquier aparato suscrito" width="1200" height="556"></div>
-  <div class="notes"><p><strong>El servidor de Canarito.</strong> Es el que usa la app apenas la instalas. Se conecta al servicio de notificaciones de Google como lo hace un celular, sin ningún Android, y escucha las zonas donde están sus iPhone. Solo envía avisos a la app.</p><p><strong>Tu propio servidor.</strong> Es opcional. Un receptor, que es un emulador de Android en tu computador, recibe el aviso y lo manda a tu iPhone y a todo lo que lea un enlace de ntfy. En septiembre de 2026, dos sismos en Colombia llegaron a nuestros emuladores. Los que estaban dentro del radio del aviso lo recibieron; los que estaban a 478 km, no.</p></div>
+  <div class="notes"><p>El servidor de Canarito es el que usa la app apenas la instalas. Se conecta al servicio de notificaciones de Google como lo hace un celular, sin ningún Android, y escucha las zonas donde están sus iPhone. Solo envía avisos a la app.</p><p>Tu propio servidor es opcional: un receptor, que es un emulador de Android en tu computador, recibe el aviso y lo manda a tu iPhone y a todo lo que lea un enlace de ntfy. En septiembre de 2026, dos sismos en Colombia llegaron a nuestros emuladores. Los que estaban dentro del radio del aviso lo recibieron; los que estaban a 478 km, no.</p></div>
 </section>
 
 <section>
   <h2>Empieza</h2>
   <p>Necesitas un iPhone con iOS 26 o posterior. No hay cuentas ni nada que configurar.</p>
-  <div class="notes"><p><strong>Instala y acepta.</strong> Abre la app, toca Continuar y permite las notificaciones y la ubicación «Siempre». Lee qué guarda el servidor de Canarito y toca Aceptar. Los primeros minutos la app puede decir que los avisos pueden no llegar, mientras el servidor empieza a escuchar tu zona.</p><p><strong>Pruébalo.</strong> En Ajustes, «Enviar aviso de prueba» te deja oír cómo suena. «Salir de este servidor» borra tu iPhone del servidor. La <a href="/privacy/">página de privacidad</a> dice qué se guarda y quién responde por ello.</p></div>
+  <div class="notes"><p>Instala la app, ábrela, toca Continuar y permite las notificaciones y la ubicación «Siempre». Lee qué guarda el servidor de Canarito y toca Aceptar. Los primeros minutos la app puede decir que los avisos pueden no llegar, mientras el servidor empieza a escuchar tu zona.</p><p>En Ajustes, «Enviar aviso de prueba» te deja oír cómo suena. «Salir de este servidor» borra tu iPhone del servidor. La <a href="/privacy/">página de privacidad</a> dice qué se guarda y quién responde por ello.</p></div>
   <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Instalar en el iPhone</a></div>
 </section>
 
 <section>
   <h2>Te sigue a donde vayas</h2>
   <p>La app envía tu posición redondeada a 1 km, al empezar y cuando te mueves más de 1 km, y el aviso es para la zona donde estás. Para eso necesita tu ubicación «Siempre». Tu posición exacta no sale del iPhone.</p>
-  <div class="notes"><p><strong>En el servidor de Canarito</strong> no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla. Mientras tanto la app puede decir que los avisos pueden no llegar.</p><p><strong>En tu propio servidor</strong>, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 4 GB de memoria: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.</p></div>
+  <div class="notes"><p>En el servidor de Canarito no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla. Mientras tanto la app puede decir que los avisos pueden no llegar.</p><p>En tu propio servidor, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 4 GB de memoria: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.</p></div>
 </section>
 
 <section>
@@ -97,7 +97,7 @@ python3 canarito.py run --name home                               <span class="c
   <h2>Conecta lo que quieras</h2>
   <p>Tu servidor manda cada aviso a un enlace privado de ntfy, un servicio gratis. Todo lo que se suscriba a ese enlace lo recibe. El servidor de Canarito no usa ntfy.</p>
   <div class="figwrap"><img class="figure" src="/img/connect-es.svg" alt="Instala ntfy, suscríbete a tu enlace y el próximo aviso llega a ese aparato" width="1200" height="388"></div>
-  <div class="notes"><p><strong>Celular y computador.</strong> La app ntfy en <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> y <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, o <a href="https://ntfy.sh/app">ntfy.sh/app</a> en cualquier navegador.</p><p><strong>Algo más fuerte.</strong> Una sirena, un parlante o una luz con Home Assistant, o tu propio script. En iPhone, ni Canarito ni ntfy suenan en modo silencio: Apple guarda eso para las apps con un permiso especial.</p></div>
+  <div class="notes"><p>En el celular y el computador, usa la app ntfy en <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> y <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, o <a href="https://ntfy.sh/app">ntfy.sh/app</a> en cualquier navegador.</p><p>Para algo más fuerte, usa una sirena, un parlante o una luz con Home Assistant, o tu propio script. En iPhone, ni Canarito ni ntfy suenan en modo silencio: Apple guarda eso para las apps con un permiso especial.</p></div>
 </section>
 </main>
 <footer><span>Canarito · código abierto, licencia MIT</span><span>No está afiliado a Google. Android Earthquake Alerts es un servicio de Google.</span></footer>
