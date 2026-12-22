@@ -36,6 +36,7 @@ SCREENS = {
     **{f"week-{week}": (["-state", "shared", "-week", week, "-sheet", "week"], "weekLabel")
        for week in ("stable", "proven", "canary", "intermittent", "unstable", "new", "unknown")},
     "week-open": (["-state", "shared-relay-down", "-week", "open", "-sheet", "week"], "weekLabel"),
+    "week-location-off": (["-state", "location-off", "-week", "stable", "-sheet", "week"], "weekLabel"),
 }
 # only=narrow, or only=narrow-NAME: the same screens as wide as the narrowest iPhone of iOS 26. Not its height nor its safe areas.
 NARROW, NARROW_ARGUMENTS = "narrow", ["-testWidth", "375"]

@@ -494,6 +494,23 @@
         }
       }
     },
+    "Avisos activos en tu última zona": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avisos activos en tu última zona"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerts on for your last known area"
+          }
+        }
+      }
+    },
     "Avisos con la app abierta": {
       "extractionState": "manual",
       "localizations": {

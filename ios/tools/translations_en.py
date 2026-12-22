@@ -17,6 +17,7 @@ EN = {
     "Aviso de sismo": "Earthquake alert",
     "Aviso tardío": "Late alert",
     "Avisos activos": "Alerts on",
+    "Avisos activos en tu última zona": "Alerts on for your last known area",
     "Avisos de sismo de tu servidor, en tu iPhone.": "Earthquake alerts from your server, on your iPhone.",
     "Activar notificaciones": "Turn on notifications",
     "Canarito no es un sistema oficial y puede fallar o llegar tarde. Si sientes un sismo, protégete aunque no suene nada.":

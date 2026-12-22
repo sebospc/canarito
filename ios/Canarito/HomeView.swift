@@ -21,7 +21,7 @@ struct HomeView: View {
 
     var body: some View {
         let isShared = model.isOnShared || Samples.isShared
-        let look = Look(state, receptor: Look.receptor(of: model))
+        let look = Look(state, receptor: Look.receptor(of: model), locationNotice: locationNotice)
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
@@ -190,6 +190,7 @@ struct ServerWeekView: View {
     /// nil when the last answer came without it, or no answer came, while this was open.
     let week: (days: ServerWeek, asOf: Date)?
     let hasServerProblem: Bool
+    let locationNotice: LocationNotice?
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var symbolWidth = 28
     @ScaledMetric(relativeTo: .body) private var barHeight = 44
@@ -223,7 +224,7 @@ struct ServerWeekView: View {
     }
 
     private var nowSection: some View {
-        let look = Look(state, receptor: receptor)
+        let look = Look(state, receptor: receptor, locationNotice: locationNotice)
         return section("Ahora") {
             row(look.symbol, look.tint) {
                 Text(look.title).font(.headline)
@@ -429,7 +430,7 @@ struct Look {
     var pulses = false
 
     /// `receptor` nil: the shared server, which has no receptor name to show.
-    init(_ state: HomeState, receptor: String?) {
+    init(_ state: HomeState, receptor: String?, locationNotice: LocationNotice?) {
         switch state {
         case .notSetUp, .checking:
             let detail: LocalizedStringResource = if receptor == nil { "Hablando con el servidor de Canarito." } else { "Hablando con tu servidor." }
@@ -439,7 +440,9 @@ struct Look {
                       detail: "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola.")
         case .covered:
             let detail: LocalizedStringResource = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
-            self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)
+            // Location refused: the server keeps the last area it has, and the title says so. Still green, still home (guideline 5.1.1, cn-boz).
+            let title: LocalizedStringResource = locationNotice == .off ? "Avisos activos en tu última zona" : "Avisos activos"
+            self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: title, detail: detail, pulses: true)
         case .noAlertsInCountry:
             self.init(symbol: "shield.slash", tint: Brand.canary, title: "Aquí no te llegarán avisos",
                       detail: "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla.")

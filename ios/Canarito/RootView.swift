@@ -11,6 +11,7 @@ struct RootView: View {
         let state = Samples.state ?? model.state
         let week = Samples.state != nil ? Samples.week : model.week
         let hasServerProblem = state.isServerProblem(lastAnswer: Samples.state != nil ? .unknown : model.status)
+        let locationNotice = Samples.state != nil ? Samples.locationNotice : model.locationNotice
         Group {
             if case .alert(let alert) = state {
                 // Not inside the dark scheme below: each alert screen asks for its own (dark clock on the yellow),
@@ -31,7 +32,7 @@ struct RootView: View {
                         // Paired, but the first-run permissions were never asked (an older install): the intro asks them.
                         IntroView(model: model)
                     } else {
-                        HomeView(model: model, state: state, locationNotice: Samples.state != nil ? Samples.locationNotice : model.locationNotice,
+                        HomeView(model: model, state: state, locationNotice: locationNotice,
                                  showsNotificationsOff: Samples.state != nil ? Samples.showsNotificationsOff : model.notifications == .denied,
                                  week: week?.days, hasServerProblem: hasServerProblem, onShowWeek: { showingWeek = true }, onShowSettings: { showingSettings = true })
                     }
@@ -42,7 +43,8 @@ struct RootView: View {
         .animation(motion.stateChange, value: state)
         .animation(motion.stateChange, value: model.setupScreen)
         .sheet(isPresented: $showingSettings) { SettingsView(model: model).atTestWidth() }
-        .sheet(isPresented: $showingWeek) { ServerWeekView(state: state, receptor: Look.receptor(of: model), week: week, hasServerProblem: hasServerProblem).atTestWidth() }
+        .sheet(isPresented: $showingWeek) { ServerWeekView(state: state, receptor: Look.receptor(of: model), week: week, hasServerProblem: hasServerProblem,
+                                                              locationNotice: locationNotice).atTestWidth() }
         // An alert must not open behind Settings: the test alert is sent from there, and with notifications
         // off there is no banner on top to see it by.
         .onChange(of: state) { _, newState in if case .alert = newState { showingSettings = false; showingWeek = false } }
