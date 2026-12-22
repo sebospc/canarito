@@ -1449,6 +1449,7 @@ class WithoutAndroidTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.watchdog = mock.patch.object(canarito, "start_watchdog").start()
+        mock.patch.object(canarito, "fetch_client").start()  # ClientFetchTest covers the download
         self.addCleanup(mock.patch.stopall)
         mock.patch("signal.signal").start()  # the test runner keeps its own SIGTERM
         for name, (lat, lon) in (("casa", self.BOGOTA), ("padres", self.MEDELLIN)):
@@ -1543,6 +1544,74 @@ class WithoutAndroidTest(unittest.TestCase):
                 canarito.main(["run", "--name", "casa"])
         self.assertIn("already listens", str(ended.exception))
         self.assertEqual(self.clients, [])
+
+
+class ClientFetchTest(unittest.TestCase):
+    """setup --no-android gets the client from the release, keeps it only when its SHA-256 matches, and says what to do
+    when it cannot."""
+
+    BINARY = b"\x7fELF the client"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.opened = []
+        for target, value in (("CONFIG_DIR", self.folder), ("CLIENT_SHA256", hashlib.sha256(self.BINARY).hexdigest())):
+            patcher = mock.patch.object(canarito, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (("system", "Linux"), ("machine", "x86_64")):
+            patcher = mock.patch(f"platform.{name}", return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fetch(self, answer):
+        def urlopen(request, timeout=None):
+            self.opened.append(request.full_url)
+            if isinstance(answer, Exception):
+                raise answer
+            return io.BytesIO(answer)
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch("sys.stdout", io.StringIO()):
+            canarito.fetch_client()
+
+    def client(self):
+        return self.folder / "canarito-topic"
+
+    def test_the_right_file_is_kept_and_can_run(self):
+        self.fetch(self.BINARY)
+        self.assertEqual(self.opened, [canarito.CLIENT_RELEASE_URL])
+        self.assertEqual(self.client().read_bytes(), self.BINARY)
+        self.assertEqual(self.client().stat().st_mode & 0o777, 0o755)
+        self.fetch(AssertionError("downloaded twice"))  # already here and right: no download
+        self.assertEqual(len(self.opened), 1)
+
+    def test_a_wrong_file_is_never_kept(self):
+        with self.assertRaises(SystemExit) as refused:
+            self.fetch(b"something else")
+        self.assertIn("does not match the expected SHA-256", str(refused.exception))
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), [])
+
+    def test_no_network_and_a_release_not_published_say_so_and_set_nothing_up(self):
+        for failure, words in ((urllib.error.URLError("Name or service not known"), "Could not download the client"),
+                               (urllib.error.HTTPError(canarito.CLIENT_RELEASE_URL, 404, "Not Found", {}, None),
+                                "The client is not published yet")):
+            with self.subTest(words), self.assertRaises(SystemExit) as refused:
+                with mock.patch("sys.stdout", io.StringIO()):
+                    with mock.patch("urllib.request.urlopen", side_effect=failure):
+                        canarito.main(["setup", "--no-android", "--name", "casa", "--lat", "4.711", "--lon", "-74.072"])
+            self.assertIn(words, str(refused.exception))
+            self.assertIn("Nothing was set up", str(refused.exception))
+            self.assertEqual(sorted(path.name for path in self.folder.iterdir()), [], "no config, no file")
+
+    def test_another_computer_is_told_that_the_emulator_works_there(self):
+        for system, machine in (("Darwin", "arm64"), ("Linux", "aarch64")):
+            with self.subTest(system=system, machine=machine), mock.patch("platform.system", return_value=system), \
+                    mock.patch("platform.machine", return_value=machine), self.assertRaises(SystemExit) as refused:
+                self.fetch(AssertionError("downloaded on the wrong computer"))
+            self.assertIn(f"no client built for {system} {machine}", str(refused.exception))
+            self.assertIn("the emulator works", str(refused.exception))
+        self.assertEqual(self.opened, [])
 
 
 class BehindCloudflareTest(unittest.TestCase):

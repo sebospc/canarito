@@ -41,6 +41,10 @@ DEFAULT_APK = Path(__file__).resolve().parent / "android/build/outputs/apk/debug
 # so a replaced file on GitHub is refused instead of installed.
 RELEASE_APK_URL = "https://github.com/sebospc/canarito/releases/download/v0.1.0/android-debug.apk"
 RELEASE_APK_SHA256 = "c5f5612ba26399467896444e394431cf5358fa228452c6bd0bf073385f141239"
+# setup --no-android: the client, as client/lambda-zip.sh builds it (the listener's bootstrap), from 3f4076d.
+# ponytail: Linux x86_64 only; a Mac or a Raspberry Pi needs a build of its own (cn-agu.11 plan, ticket 6).
+CLIENT_RELEASE_URL = "https://github.com/sebospc/canarito/releases/download/client-v0.1.0/canarito-topic-x86_64-linux"
+CLIENT_SHA256 = "8a60a8c22e650c11cf83ec5eaf09d779f63ca000d0fe546b428d6ed5ed7e5fb5"
 API_LEVEL = 35
 # Play Services asks for a GPS fix once, some 5-7 minutes into a boot, and AEA keeps that
 # position. A geo fix sent later changes nothing, so it is repeated through the whole window.
@@ -913,6 +917,7 @@ def setup(args):
     if args.no_android:
         if args.follow:
             sys.exit("--no-android takes fixed places only for now: a receptor that follows still needs the emulator.")
+        fetch_client()
         config = {key: value for key, value in config.items() if key not in ("avd", "port")} | {"android": False}
     else:
         prepare_emulator(args.name, config)
@@ -986,6 +991,33 @@ def verified_download(url, expected_sha256, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return True
+
+
+def fetch_client():
+    """The client next to the configs, downloaded once and kept only when its SHA-256 matches. When it cannot be had,
+    it exits saying what to do, before setup writes anything."""
+    system, machine = platform.system(), platform.machine()
+    if (system, machine) != ("Linux", "x86_64"):
+        sys.exit(f"There is no client built for {system} {machine} yet. Run setup without --no-android: the emulator "
+                 "works on this computer.")
+    client = CONFIG_DIR / "canarito-topic"
+    if client.exists() and hashlib.sha256(client.read_bytes()).hexdigest() == CLIENT_SHA256:
+        return
+    print(f"Downloading the client from {CLIENT_RELEASE_URL}")
+    downloaded = client.with_name("canarito-topic.download")
+    try:
+        fetched = verified_download(CLIENT_RELEASE_URL, CLIENT_SHA256, downloaded)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            sys.exit(f"The client is not published yet at {CLIENT_RELEASE_URL}. Nothing was set up. For now, run setup "
+                     "without --no-android.")
+        sys.exit(f"Could not download the client ({error}). Nothing was set up. Try again later.")
+    except OSError as error:
+        sys.exit(f"Could not download the client ({error}). Nothing was set up. Try again later.")
+    if not fetched:
+        sys.exit("The downloaded client does not match the expected SHA-256. It was not kept, and nothing was set up.")
+    downloaded.chmod(0o755)
+    downloaded.replace(client)  # a client that is running keeps its old file
 
 
 def find_apk(path):
@@ -1343,8 +1375,7 @@ def client_home():
 
 
 def start_client(cells_path):
-    """The listener without Android, following cells.txt.
-    ponytail: the binary is expected next to the configs until cn-agu.11.1 fetches it there."""
+    """The listener without Android, following cells.txt. `setup --no-android` put it next to the configs."""
     return subprocess.Popen([str(CONFIG_DIR / "canarito-topic"), "listen", "--cells", str(cells_path),
                              "--identity-set", CLIENT_IDENTITY_SET], env={**os.environ, "CANARITO_HOME": str(CONFIG_DIR)})
 
