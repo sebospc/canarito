@@ -175,6 +175,17 @@ BIRD = "M8 64 C27 72 33 40 57 33 C70 29 79 34 84 41 L95 44 L84 49 C80 65 63 75 4
 BULB = "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"
 
 
+def figure(name, lang, alt):
+    """The wide drawing, and up to 860 px its phone drawing. Sizes come from the SVGs that docs/images.py wrote."""
+    def size(file):
+        return re.search(r'width="(\d+)" height="(\d+)"', (PUBLIC / "img" / file).read_text()).groups()
+    wide, phone = f"/img/{name}-{lang}.svg", f"/img/{name}-phone-{lang}.svg"
+    (wide_width, wide_height), (phone_width, phone_height) = size(wide[5:]), size(phone[5:])
+    return (f'<div class="figwrap"><picture><source media="(max-width:860px)" srcset="{phone}" width="{phone_width}" '
+            f'height="{phone_height}"><img class="figure" src="{wide}" alt="{alt}" width="{wide_width}" '
+            f'height="{wide_height}"></picture></div>')
+
+
 def costs_table(ways, rows):
     """On a phone the CSS stacks the cells, so each one carries its column's name, and the roles keep it a table."""
     head = "".join(f'<th role="columnheader" scope="col">{escape(way)}</th>' for way in ways)
@@ -243,7 +254,7 @@ def page(lang, t):
 <section>
   <h2>{escape(t["how_h"])}</h2>
   <p>{escape(t["how_p"])}</p>
-  <div class="figwrap"><img class="figure" src="/img/mesh-{lang}.svg" alt="{mesh_alt}" width="1200" height="556"></div>
+  {figure("mesh", lang, mesh_alt)}
   <div class="notes"><p>{t["how_1"]}</p><p>{t["how_2"]}</p></div>
 </section>
 
@@ -263,7 +274,7 @@ def page(lang, t):
 <section>
   <h2>{escape(t["warn_h"])}</h2>
   <p>{escape(t["warn_p"])}</p>
-  <div class="figwrap"><img class="figure" src="/img/warning-{lang}.svg" alt="{warning_alt}" width="1200" height="570"></div>
+  {figure("warning", lang, warning_alt)}
 </section>
 
 <section id="{risks_id}">
@@ -294,7 +305,7 @@ python3 canarito.py run --name home                               <span class="c
 <section>
   <h2>{escape(t["connect_h"])}</h2>
   <p>{escape(t["connect_p"])}</p>
-  <div class="figwrap"><img class="figure" src="/img/connect-{lang}.svg" alt="{connect_alt}" width="1200" height="388"></div>
+  {figure("connect", lang, connect_alt)}
   <div class="notes"><p>{t["connect_1"]}</p><p>{t["connect_2"]}</p></div>
 </section>
 </main>

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draws the README images in Canarito's colors: python3 docs/images.py"""
 import base64
+import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,9 +24,11 @@ def svg(width, height, body, label, with_font=False, shift_up=0):
             f'<g transform="translate(0 {-shift_up})">{body}</g></svg>\n')
 
 
-def text(x, y, content, size=22, color=TEXT, weight=400, anchor="start", family=SANS):
+def text(x, y, content, size=22, color=TEXT, weight=400, anchor="start", family=SANS, halo=None):
+    """halo: a colour drawn around the letters, so a line behind them does not cut them."""
+    outline = f' stroke="{halo}" stroke-width="6" paint-order="stroke"' if halo else ""
     return (f'<text x="{x}" y="{y}" font-family="{family}" font-size="{size}" font-weight="{weight}" '
-            f'fill="{color}" text-anchor="{anchor}">{content}</text>')
+            f'fill="{color}" text-anchor="{anchor}"{outline}>{content}</text>')
 
 
 def bird(x, y, size, stroke=10):
@@ -45,8 +48,16 @@ def line(points, color=CANARY, width=3, dashed=False):
             f'stroke-linecap="round" stroke-linejoin="round"{dash}/>')
 
 
-def arrow_head(x, y, color=CANARY):
-    return f'<path d="M{x - 11} {y - 7} L{x} {y} L{x - 11} {y + 7}" fill="none" stroke="{color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+def arrow_head(x, y, color=CANARY, turn=0):
+    """Points right; turn=90 points down, -90 up."""
+    rotate = f' transform="rotate({turn} {x} {y})"' if turn else ""
+    return f'<path d="M{x - 11} {y - 7} L{x} {y} L{x - 11} {y + 7}" fill="none" stroke="{color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"{rotate}/>'
+
+
+def lines(x, y, content, width, size=16, color=SUB, gap=22, anchor="start"):
+    """A paragraph wrapped by characters; width is kept low enough for wider fonts than Helvetica."""
+    return "".join(text(x, y + row * gap, part, size, color, anchor=anchor)
+                   for row, part in enumerate(textwrap.wrap(content, width)))
 
 
 def icon(kind, x, y, color=TEXT, scale=1):
@@ -100,6 +111,7 @@ STRINGS = {
                    ("Subscribe to your link", "canarito.py setup prints it."),
                    ("Leave it be", "The next alert rings it.")),
         "same_1": "Same link on every device,", "same_2": "and share it with family.", "now": "now",
+        "alert_title": "Earthquake alert", "alert_lines": ("Earthquake M4.5 near you.", "Take cover now."),
         "connect_alt": "Install ntfy, subscribe to your link, and the next alert arrives on that device",
         "warn_top": "The shaking travels about 3.5 km/s. The alert reached a test phone 18.8 s after the quake began.",
         "early": "{} s to take cover", "late": "none, shaking came {} s before", "alert": "alert",
@@ -120,6 +132,7 @@ STRINGS = {
                    ("Suscríbete a tu enlace", "canarito.py setup te lo da."),
                    ("Y listo", "El próximo aviso suena ahí.")),
         "same_1": "El mismo enlace en cada aparato,", "same_2": "y compártelo con tu familia.", "now": "ahora",
+        "alert_title": "Alerta de sismo", "alert_lines": ("Sismo M4.5 cerca de tu zona.", "Protégete ahora."),
         "connect_alt": "Instala ntfy, suscríbete a tu enlace y el próximo aviso llega a ese aparato",
         "warn_top": "El temblor viaja a unos 3,5 km/s. El aviso llegó a un celular de prueba 18,8 s después de empezar el sismo.",
         "early": "{} s para protegerte", "late": "nada, el temblor llegó {} s antes", "alert": "aviso",
@@ -142,20 +155,20 @@ def link_preview(line_text):
 def mesh(t):
     out = []
     # Google side
-    out.append(quake(84, 250))
-    out.append(text(84, 320, t["quake"], 20, SUB, anchor="middle"))
-    out.append(box(150, 200, 196, 100))
+    out.append(quake(78, 250))
+    out.append(text(78, 320, t["quake"], 20, SUB, anchor="middle"))
+    out.append(box(140, 200, 216, 100))
     out.append(text(248, 242, "Google", 24, TEXT, 700, anchor="middle"))
     out.append(text(248, 272, t["detects"], 17, SUB, anchor="middle"))
     out.append(text(248, 292, t["phones"], 17, SUB, anchor="middle"))
-    out.append(line([(132, 250), (144, 250)], CORAL) + arrow_head(146, 250, CORAL))
+    out.append(line([(124, 250), (130, 250)], CORAL) + arrow_head(134, 250, CORAL))
     # The default: the Canarito server to the iPhone app
     out.append(box(396, 96, 330, 112, fill=TILE, stroke=TEAL, radius=22))
     out.append(bird(414, 122, 56, stroke=12))
     out.append(text(486, 138, t["server"], 21, TEXT, 700))
     out.append(text(486, 164, t["server_1"], 17, SUB))
     out.append(text(486, 186, t["server_2"], 17, SUB))
-    out.append(line([(346, 250), (372, 250), (372, 152), (388, 152)]) + arrow_head(390, 152))
+    out.append(line([(356, 250), (372, 250), (372, 152), (388, 152)]) + arrow_head(390, 152))
     out.append(box(778, 96, 374, 112, fill=SURFACE, stroke=CANARY, radius=22))
     out.append(icon("phone", 800, 124, TEXT, scale=1.4))
     out.append(text(872, 146, t["app"], 22, TEXT, 700))
@@ -166,13 +179,13 @@ def mesh(t):
     out.append(icon("laptop", 414, 250, TEAL))
     out.append(text(462, 278, t["computer"], 20, TEAL, 700))
     for (name, city), top in zip(t["receptors"], (302, 400)):
-        out.append(box(420, top, 282, 88, fill=TILE, stroke=TILE))
-        out.append(bird(434, top + 20, 44, stroke=12))
-        out.append(text(490, top + 36, t["receptor"].format(name), 19, TEXT, 700))
-        out.append(icon("pin", 488, top + 48, SUB, scale=.6))
-        out.append(text(514, top + 68, t["thinks"].format(city), 17, SUB))
-        out.append(line([(372, 250), (372, top + 44), (412, top + 44)]) + arrow_head(414, top + 44))
-        out.append(line([(702, top + 44), (740, top + 44), (740, 395), (770, 395)]) + arrow_head(772, 395))
+        out.append(box(408, top, 306, 88, fill=TILE, stroke=TILE))
+        out.append(bird(426, top + 20, 44, stroke=12))
+        out.append(text(482, top + 36, t["receptor"].format(name), 19, TEXT, 700))
+        out.append(icon("pin", 480, top + 48, SUB, scale=.6))
+        out.append(text(506, top + 68, t["thinks"].format(city), 17, SUB))
+        out.append(line([(372, 250), (372, top + 44), (400, top + 44)]) + arrow_head(402, top + 44))
+        out.append(line([(714, top + 44), (740, top + 44), (740, 395), (770, 395)]) + arrow_head(772, 395))
     out.append(line([(726, 264), (754, 264), (754, 176), (770, 176)]) + arrow_head(772, 176))
     # ntfy
     out.append(box(778, 337, 140, 116, fill=SURFACE, stroke=CANARY))
@@ -191,31 +204,100 @@ def mesh(t):
     return svg(1200, 556, "".join(out), t["mesh_alt"], shift_up=64)
 
 
+def mesh_phone(t):
+    """The same paths top to bottom, for screens up to 860 px: Google, then the Canarito server and the app,
+    then your computer, ntfy and the devices. A rail on the left carries the alert to both ways."""
+    out = [quake(62, 56), text(112, 62, t["quake"], 18, SUB)]
+    out.append(line([(62, 102), (62, 118)], CORAL) + arrow_head(62, 124, CORAL, turn=90))
+    out.append(box(20, 128, 340, 96))
+    out.append(text(190, 160, "Google", 22, TEXT, 700, anchor="middle"))
+    out.append(text(190, 186, t["detects"], 16, SUB, anchor="middle"))
+    out.append(text(190, 208, t["phones"], 16, SUB, anchor="middle"))
+    rail = 40
+    # The default: the Canarito server, then the app
+    out.append(box(64, 252, 296, 100, fill=TILE, stroke=TEAL, radius=22))
+    out.append(bird(76, 278, 40, stroke=12))
+    out.append(text(126, 286, t["server"], 18, TEXT, 700))
+    out.append(text(126, 312, t["server_1"], 16, SUB))
+    out.append(text(126, 334, t["server_2"], 16, SUB))
+    out.append(line([(rail, 224), (rail, 302), (54, 302)]) + arrow_head(58, 302))
+    out.append(line([(212, 352), (212, 376)]) + arrow_head(212, 382, turn=90))
+    out.append(box(64, 386, 296, 88, fill=SURFACE, stroke=CANARY, radius=22))
+    out.append(icon("phone", 78, 404, TEXT, scale=1.3))
+    out.append(text(134, 424, t["app"], 20, TEXT, 700))
+    out.append(text(134, 450, t["app_1"], 16, SUB))
+    # The optional way: your computer with two receptors, to the app and to ntfy
+    out.append(line([(212, 518), (212, 486)]) + arrow_head(212, 480, turn=-90))
+    out.append(box(64, 518, 296, 252, fill="none", stroke=LINE, radius=22))
+    out.append(icon("laptop", 76, 530, TEAL))
+    out.append(text(124, 556, t["computer"], 17, TEAL, 700))
+    for (name, city), top in zip(t["receptors"], (576, 672)):
+        out.append(box(72, top, 280, 84, fill=TILE, stroke=TILE))
+        out.append(bird(82, top + 24, 34, stroke=12))
+        out.append(text(126, top + 34, t["receptor"].format(name), 17, TEXT, 700))
+        out.append(icon("pin", 124, top + 44, SUB, scale=.5))
+        out.append(text(148, top + 62, t["thinks"].format(city), 16, SUB))
+    out.append(line([(rail, 302), (rail, 644), (54, 644)]) + arrow_head(58, 644))
+    out.append(line([(212, 770), (212, 794)]) + arrow_head(212, 800, turn=90))
+    out.append(box(122, 804, 180, 100, fill=SURFACE, stroke=CANARY))
+    out.append(text(212, 842, "ntfy", 24, TEXT, 700, anchor="middle"))
+    out.append(text(212, 868, t["private"], 16, SUB, anchor="middle"))
+    out.append(text(212, 888, t["link"], 16, SUB, anchor="middle"))
+    # Anything that listens
+    out.append(line([(212, 904), (212, 924), (100, 924), (100, 1146)], CANARY, 2.5))
+    kinds = ("phone", "laptop", "desktop", "home", "script")
+    for index, (kind, label) in enumerate(zip(kinds, t["devices"])):
+        y = 940 + index * 48
+        out.append(line([(100, y + 20), (114, y + 20)], CANARY, 2.5) + arrow_head(116, y + 20))
+        out.append(icon(kind, 126, y, TEXT))
+        out.append(text(176, y + 27, label, 17, TEXT))
+    out.append(lines(20, 1210, t["mesh_1"], 38))
+    out.append(lines(20, 1300, t["mesh_2"], 38))
+    return svg(380, 1390, "".join(out), t["mesh_alt"], shift_up=-8)
+
+
+def connect_panel(t, index, x, y):
+    """One of the three 344x300 steps, its top left corner at x, y."""
+    title, sub = t["panels"][index]
+    out = [box(x, y, 344, 300), text(x + 28, y + 260, title, 23, TEXT, 700), text(x + 28, y + 286, sub, 17, SUB)]
+    if index == 0:  # the devices that run ntfy
+        for offset, kind in enumerate(("phone", "laptop", "desktop", "watch")):
+            out.append(icon(kind, x + 44 + offset * 66, y + 90, TEXT))
+    elif index == 1:  # the link field
+        out.append(box(x + 28, y + 76, 296, 64, fill=PAGE, stroke=CANARY, radius=12))
+        out.append(text(x + 48, y + 116, "ntfy.sh/canarito-3f9a…", 21, TEXT))
+        out.append(text(x + 48, y + 182, t["same_1"], 17, SUB))
+        out.append(text(x + 48, y + 204, t["same_2"], 17, SUB))
+    else:  # the notification as it arrives. It comes from the ntfy app, so ntfy's bell, not our bird.
+        out.append(box(x + 18, y + 50, 310, 120, fill="#24343A", stroke="#24343A", radius=20))
+        out.append(f'<rect x="{x + 34}" y="{y + 68}" width="44" height="44" rx="11" fill="#317F6F"/>'
+                   + icon("bell", x + 36, y + 70, TEXT))
+        out.append(text(x + 90, y + 86, t["alert_title"], 18, TEXT, 700))
+        out.append(text(x + 312, y + 86, t["now"], 15, SUB, anchor="end"))
+        for row, alert_line in enumerate(t["alert_lines"]):
+            out.append(text(x + 90, y + 114 + row * 24, alert_line, 16, TEXT))
+    return "".join(out)
+
+
 def connect(t):
     out = []
-    for index, (title, sub) in enumerate(t["panels"]):
+    for index in range(3):
         x = 48 + index * 380
-        out.append(box(x, 100, 344, 300))
-        out.append(text(x + 28, 360, title, 23, TEXT, 700))
-        out.append(text(x + 28, 386, sub, 17, SUB))
+        out.append(connect_panel(t, index, x, 100))
         if index < 2:
             out.append(line([(x + 352, 250), (x + 372, 250)], CANARY) + arrow_head(x + 374, 250))
-    # 1: the devices that run ntfy
-    for offset, kind in enumerate(("phone", "laptop", "desktop", "watch")):
-        out.append(icon(kind, 92 + offset * 66, 190, TEXT))
-    # 2: the link field
-    out.append(box(456, 176, 296, 64, fill=PAGE, stroke=CANARY, radius=12))
-    out.append(text(476, 216, "ntfy.sh/canarito-3f9a…", 21, TEXT))
-    out.append(text(476, 282, t["same_1"], 17, SUB))
-    out.append(text(476, 304, t["same_2"], 17, SUB))
-    # 3: the notification as it arrives. It comes from the ntfy app, so ntfy's bell, not our bird.
-    out.append(box(830, 150, 300, 120, fill="#24343A", stroke="#24343A", radius=20))
-    out.append('<rect x="846" y="168" width="44" height="44" rx="11" fill="#317F6F"/>' + icon("bell", 848, 170, TEXT))
-    out.append(text(904, 186, "Alerta de sismo", 18, TEXT, 700))
-    out.append(text(1114, 186, t["now"], 15, SUB, anchor="end"))
-    out.append(text(904, 214, "Sismo M4.5 cerca de tu zona.", 17, TEXT))
-    out.append(text(904, 238, "Protégete ahora.", 17, TEXT))
     return svg(1200, 388, "".join(out), t["connect_alt"], shift_up=52)
+
+
+def connect_phone(t):
+    """The same three steps, one under the other, for screens up to 860 px."""
+    out = []
+    for index in range(3):
+        y = 24 + index * 348
+        out.append(connect_panel(t, index, 18, y))
+        if index < 2:
+            out.append(line([(190, y + 306), (190, y + 334)]) + arrow_head(190, y + 340, turn=90))
+    return svg(380, 1044, "".join(out), t["connect_alt"])
 
 
 def install():
@@ -277,16 +359,47 @@ def warning(t):
     return svg(1200, 570, "".join(out), t["warn_alt"])
 
 
+def warning_phone(t):
+    """The same chart for screens up to 860 px: 90 s across 268 px, and each row's words above its bar."""
+    alert_s, wave_kms, scale_x, left = 18.8, 3.5, 268 / 90, 88
+    out = [lines(20, 40, t["warn_top"], 38)]
+    top, bottom = 150, 500
+    for second in range(0, 91, 30):
+        x = left + second * scale_x
+        out.append(f'<line x1="{x}" y1="{bottom}" x2="{x}" y2="{bottom + 8}" stroke="{SUB}" stroke-width="1.5"/>')
+        out.append(text(x, bottom + 30, f"{second} s", 15, SUB, anchor="middle"))
+    out.append(f'<line x1="{left}" y1="{bottom}" x2="{left + 90 * scale_x}" y2="{bottom}" stroke="{LINE}" stroke-width="1.5"/>')
+    x = left + alert_s * scale_x
+    out.append(f'<line x1="{x}" y1="{top - 12}" x2="{x}" y2="{bottom}" stroke="{CANARY}" stroke-width="3" stroke-linecap="round"/>')
+    out.append(bird(x - 20, top - 32, 26, stroke=14))
+    out.append(text(x + 14, top - 12, t["alert"], 16, CANARY, 700))
+    for row, km in enumerate((20, 50, 100, 200, 300)):
+        y = top + 50 + row * 66
+        shaking = km / wave_kms
+        early = shaking > alert_s
+        end = left + shaking * scale_x
+        gap = f"{abs(shaking - alert_s):.0f}"
+        label = t["early"].format(gap) if early else t["late"].format(gap)
+        out.append(text(20, y - 18, label, 16, TEAL if early else CORAL, 700, halo=PAGE))
+        out.append(text(left - 14, y + 6, f"{km} km", 16, TEXT, 700, anchor="end"))
+        out.append(f'<rect x="{left}" y="{y - 6}" width="{end - left}" height="12" rx="4" fill="{LINE}"/>')
+        out.append(f'<circle cx="{end}" cy="{y}" r="7" fill="{TEAL if early else CORAL}" stroke="{PAGE}" stroke-width="2"/>')
+    out.append(lines(20, bottom + 76, t["warn_bottom"], 38))
+    return svg(380, 640, "".join(out), t["warn_alt"])
+
+
 if __name__ == "__main__":
-    # The README uses docs/*.svg in English; the site uses both languages.
+    # The README uses docs/*.svg in English; the site uses both languages, and up to 860 px the phone drawings.
     site = HERE.parent / "site/public/img"
     site.mkdir(parents=True, exist_ok=True)
     (HERE / "canarito-banner.svg").write_text(banner())
     (HERE / "install.svg").write_text(install())
-    for name, draw in (("mesh", mesh), ("connect", connect), ("warning", warning)):
+    for name, draw, draw_phone in (("mesh", mesh, mesh_phone), ("connect", connect, connect_phone),
+                                   ("warning", warning, warning_phone)):
         (HERE / f"{name}.svg").write_text(draw(STRINGS["en"]))
         for language, strings in STRINGS.items():
             (site / f"{name}-{language}.svg").write_text(draw(strings))
+            (site / f"{name}-phone-{language}.svg").write_text(draw_phone(strings))
     # Link previews must be PNG; render these two with a browser at 1200x630 into site/public/og*.png.
     (site / "og-es.svg").write_text(link_preview("Avisos de sismo en cualquier dispositivo."))
     (site / "og-en.svg").write_text(link_preview("Earthquake warnings on any device."))

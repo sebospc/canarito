@@ -97,8 +97,8 @@ footer{border-top:1px solid var(--line);padding:28px 0 48px;font-size:15px;color
   .costs tbody th,.costs tbody td{border:0;padding:0}
   .costs tbody td{margin-top:10px}
   .costs tbody td::before{content:attr(data-way);display:block;color:var(--text);font-size:14px;font-weight:600}
-  /* The diagrams stay readable: they scroll sideways instead of shrinking to nothing. */
-  .figure{width:780px;max-width:none}
+  /* Here the page shows the phone drawings (docs/images.py): text stays readable without zoom or sideways scroll. */
+  .figure{max-width:480px}
 }
 @media (prefers-reduced-motion:no-preference){
   .notif{animation:drop .6s cubic-bezier(.2,.7,.2,1) .5s both}

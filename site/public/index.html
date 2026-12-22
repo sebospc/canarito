@@ -45,7 +45,7 @@
 <section>
   <h2>Cómo funciona</h2>
   <p>Google decide quién recibe un aviso según la ubicación que reporta cada aparato. Hay dos formas de aprovecharlo, y la app del iPhone funciona con las dos.</p>
-  <div class="figwrap"><img class="figure" src="/img/mesh-es.svg" alt="Sismo, Google, el servidor de Canarito y la app del iPhone; o receptores en tu computador, ntfy y cualquier aparato suscrito" width="1200" height="556"></div>
+  <div class="figwrap"><picture><source media="(max-width:860px)" srcset="/img/mesh-phone-es.svg" width="380" height="1390"><img class="figure" src="/img/mesh-es.svg" alt="Sismo, Google, el servidor de Canarito y la app del iPhone; o receptores en tu computador, ntfy y cualquier aparato suscrito" width="1200" height="556"></picture></div>
   <div class="notes"><p>El servidor de Canarito es el que usa la app apenas la instalas. Se conecta al servicio de notificaciones de Google como lo hace un celular, sin ningún Android, y escucha las zonas donde están sus iPhone. Solo envía avisos a la app.</p><p>Tu propio servidor es opcional: un receptor, que es un emulador de Android en tu computador, recibe el aviso y lo manda a tu iPhone y a todo lo que lea un enlace de ntfy. En septiembre de 2026, dos sismos en Colombia llegaron a nuestros emuladores. Los que estaban dentro del radio del aviso lo recibieron; los que estaban a 478 km, no.</p></div>
 </section>
 
@@ -65,7 +65,7 @@
 <section>
   <h2>Cuánto aviso tienes</h2>
   <p>Depende de qué tan lejos estés del epicentro. Google dice que solo el 36% de sus propios usuarios recibe el aviso antes del temblor.</p>
-  <div class="figwrap"><img class="figure" src="/img/warning-es.svg" alt="Tiempo de aviso por distancia: nada a 20 y 50 km, unos 10 s a 100 km, 38 s a 200 km, 67 s a 300 km" width="1200" height="570"></div>
+  <div class="figwrap"><picture><source media="(max-width:860px)" srcset="/img/warning-phone-es.svg" width="380" height="640"><img class="figure" src="/img/warning-es.svg" alt="Tiempo de aviso por distancia: nada a 20 y 50 km, unos 10 s a 100 km, 38 s a 200 km, 67 s a 300 km" width="1200" height="570"></picture></div>
 </section>
 
 <section id="fallas">
@@ -96,7 +96,7 @@ python3 canarito.py run --name home                               <span class="c
 <section>
   <h2>Conecta lo que quieras</h2>
   <p>Tu servidor manda cada aviso a un enlace privado de ntfy, un servicio gratis. Todo lo que se suscriba a ese enlace lo recibe. El servidor de Canarito no usa ntfy.</p>
-  <div class="figwrap"><img class="figure" src="/img/connect-es.svg" alt="Instala ntfy, suscríbete a tu enlace y el próximo aviso llega a ese aparato" width="1200" height="388"></div>
+  <div class="figwrap"><picture><source media="(max-width:860px)" srcset="/img/connect-phone-es.svg" width="380" height="1044"><img class="figure" src="/img/connect-es.svg" alt="Instala ntfy, suscríbete a tu enlace y el próximo aviso llega a ese aparato" width="1200" height="388"></picture></div>
   <div class="notes"><p>En el celular y el computador, usa la app ntfy en <a href="https://apps.apple.com/app/ntfy/id1625396347">iPhone</a> y <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, o <a href="https://ntfy.sh/app">ntfy.sh/app</a> en cualquier navegador.</p><p>Para algo más fuerte, usa una sirena, un parlante o una luz con Home Assistant, o tu propio script. En iPhone, ni Canarito ni ntfy suenan en modo silencio: Apple guarda eso para las apps con un permiso especial.</p></div>
 </section>
 </main>
