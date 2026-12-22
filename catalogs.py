@@ -29,6 +29,37 @@ SGC_FEED_DAYS = 5  # sgc() reads a feed of the last five days only
 # Catalogs publish minutes after a quake; the alert itself comes within a minute.
 SETTLE_S = 10 * 60
 LOOK_BACK_S = 24 * 3600
+# "Where the Android Earthquake Alerts System is active", with Google's spelling:
+# https://support.google.com/android/answer/9319337?hl=en read on 2026-12-22, 214 entries. "You will only receive
+# alerts in supported countries." Google changes it (98 entries until October 2026): read it again before a new test.
+GOOGLE_ALERT_COUNTRIES = frozenset(" ".join("""
+Afghanistan; Albania; Algeria; American Samoa; Andorra; Angola; Anguilla; Antigua and Barbuda; Argentina; Armenia;
+Aruba; Australia; Austria; Azerbaijan; Bahamas; Bangladesh; Barbados; Belgium; Belize; Benin; Bermuda; Bhutan;
+Bolivia; Bonaire, Saint Eustatius and Saba; Bosnia & Herzegovina; Botswana; Brazil; Brunei; Bulgaria; Burkina Faso;
+Burundi; Cabo Verde; Cambodia; Cameroon; Cayman Islands; Central African Republic; Chad; Chile; Colombia; Comoros;
+Cook Islands; Costa Rica; Côte d'Ivoire; Croatia; Cuba; Curacao; Cyprus; Czechia (Czech Republic); Democratic
+Republic of the Congo; Denmark; Djibouti; Dominica; Dominican Republic; Ecuador; Egypt; El Salvador; Equatorial
+Guinea; Eritrea; Estonia; Ethiopia; Falkland Islands; Faroe Islands; Fiji; Finland; France; French Guiana; French
+Polynesia; Gabon; Gambia; Georgia; Germany; Ghana; Gibraltar; Greece; Greenland; Grenada; Guadeloupe; Guam;
+Guatemala; Guernsey; Guinea; Guinea-Bissau; Guyana; Haiti; Honduras; Hungary; Iceland; India; Iran; Iraq; Isle of
+Man; Israel; Italy; Jamaica; Jersey; Jordan; Kazakhstan; Kenya; Kiribati; Kosovo; Kyrgyzstan; Laos; Latvia; Lebanon;
+Lesotho; Liberia; Libya; Liechtenstein; Lithuania; Luxembourg; Madagascar; Malawi; Malaysia; Maldives; Mali; Malta;
+Marshall Islands; Martinique; Mauritania; Mauritius; Mayotte; Micronesia; Moldova; Monaco; Mongolia; Montenegro;
+Montserrat; Mozambique; Myanmar (formerly Burma); Namibia; Nepal; Netherlands; New Caledonia; New Zealand;
+Nicaragua; Niger; Nigeria; Niue; North Macedonia; Northern Mariana Islands; Norway; Oman; Pakistan; Palau;
+Palestine; Panama; Papua New Guinea; Paraguay; Peru; Philippines; Poland; Portugal; Puerto Rico; Republic of Congo
+(Congo-Brazzaville); Reunion; Romania; Rwanda; Saint Barthelemy; Saint Helena, Ascension and Tristan da Cunha; Saint
+Kitts and Nevis; Saint Lucia; Saint Martin (French part); Saint Pierre and Miquelon; Saint Vincent and the
+Grenadines; Samoa; San Marino; Sao Tome and Principe; Saudi Arabia; Senegal; Serbia; Seychelles; Sierra Leone;
+Singapore; Sint Maarten; Slovakia; Slovenia; Solomon Islands; Somalia; South Africa; South Sudan; Spain; Sri Lanka;
+Suriname; Svalbard and Jan Mayen; Swaziland; Sweden; Switzerland; Tajikistan; Tanzania; Thailand; Timor-Leste; Togo;
+Tonga; Trinidad and Tobago; Tunisia; Turkey; Turkmenistan; Turks and Caicos Islands; Uganda; Ukraine; United Arab
+Emirates; United Kingdom; United States Minor Outlying Islands; United States of America; Uruguay; Uzbekistan;
+Vanuatu; Venezuela; Vietnam; Virgin Islands, British; Virgin Islands, U.S.; Wallis and Futuna; Zambia; Zimbabwe
+""".split()).split("; "))
+# Checked one by one as absent from that page the same day. Any other name is unknown, a misspelled one too.
+GOOGLE_NO_ALERT_COUNTRIES = frozenset({"Canada", "China", "Indonesia", "Japan", "Mexico", "North Korea", "Russia",
+                                       "South Korea", "Taiwan"})
 # Two catalogs reporting one quake.
 SAME_QUAKE_S = 60
 SAME_QUAKE_KM = 100
@@ -47,6 +78,13 @@ def radius_km(mag):
     if low == high:
         return float(RADIUS_KM[low])
     return RADIUS_KM[low] + (mag - low) / (high - low) * (RADIUS_KM[high] - RADIUS_KM[low])
+
+
+def google_alerts_in(country):
+    """True or False when Google's page settles it, None when it does not."""
+    if country in GOOGLE_ALERT_COUNTRIES:
+        return True
+    return False if country in GOOGLE_NO_ALERT_COUNTRIES else None
 
 
 def km_between(lat1, lon1, lat2, lon2):

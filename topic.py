@@ -881,17 +881,64 @@ def read_evidence():
         return [json.loads(line) for line in handle]
 
 
-def gaps(entries):
-    """Per identity: (disconnects, seconds without a connection). An alert in a gap is lost."""
+# The listener writes a line at least every 120 s while it is connected (note_alive). No line from any connection for
+# this long: the service, or the whole computer, was off.
+SERVICE_SILENCE_S = 300
+
+
+def corrected_times(entries):
+    """The time of each entry, in file order. A computer whose clock runs ahead until it syncs after a boot writes
+    lines from the future: no line can be later than a line written after it."""
+    times, latest = [], float("inf")
+    for entry in reversed(entries):
+        latest = min(latest, entry["at"])
+        times.append(latest)
+    return times[::-1]
+
+
+def service_off(entries, now):
+    """(stretches with the service off as (from, to), since when that can be told). Before the first "alive" line a
+    quiet listener and a stopped one look the same: with none at all the second value is None."""
+    times = corrected_times(entries)
+    first_alive = next((n for n, entry in enumerate(entries) if entry["kind"] == "alive"), None)
+    if first_alive is None:
+        return [], None
+    times = times[first_alive:]
+    return [(a, b) for a, b in zip(times, times[1:] + [now]) if b - a > SERVICE_SILENCE_S], times[0]
+
+
+def gaps(entries, off=()):
+    """Per identity: (disconnects, seconds without a connection outside the `off` stretches). An alert in a gap is
+    lost."""
     down_since, result = {}, collections.defaultdict(lambda: [0, 0.0])
-    for entry in entries:
+    for entry, at in zip(entries, corrected_times(entries)):
         identity = entry.get("identity")
         if entry["kind"] in ("disconnected", "login_refused") and identity not in down_since:
-            down_since[identity] = entry["at"]
+            down_since[identity] = at
             result[identity][0] += 1
         elif entry["kind"] == "login" and identity in down_since:
-            result[identity][1] += entry["at"] - down_since.pop(identity)
+            down = down_since.pop(identity)
+            result[identity][1] += at - down - sum(max(0.0, min(at, b) - max(down, a)) for a, b in off)
     return result
+
+
+COUNTRY_SLUGS = {"burma-myanmar": "Myanmar (formerly Burma)"}  # how USGS, and so the made names, call it
+
+
+def country_of(place, countries):
+    """The country of a place: from `countries` (name -> country), or from a name made as town-country-cell, like
+    "sarangani-philippines-32f69". None when neither says it: a guess from the position could be wrong at a border."""
+    import catalogs
+    if place["name"] in countries:
+        return countries[place["name"]]
+    town, _, cell = place["name"].rpartition("-")
+    if cell != place["cell"]:
+        return None
+    slugs = {"-".join("".join(c if c.isalnum() else " " for c in country.lower()).split()): country
+             for country in catalogs.GOOGLE_ALERT_COUNTRIES | catalogs.GOOGLE_NO_ALERT_COUNTRIES} | COUNTRY_SLUGS
+    # The longest one: "papua-new-guinea" also ends in "guinea".
+    found = max((slug for slug in slugs if town.endswith("-" + slug)), key=len, default=None)
+    return slugs[found] if found else None
 
 
 REPORT_KM = 300
@@ -938,12 +985,15 @@ def same_quake(event, alert):
 def report(_args):
     """One block per earthquake alert: who got it and how fast, the places it concerns, and whether a
     catalog lists the quake. Then every catalog quake that should have reached a listed place and did not,
-    and the time each connection was down (an alert in a gap is lost)."""
+    in groups by what Google does there, and the time the service was off or a connection was down (an alert in
+    either is lost). countries.json next to places.json, {"tokyo": "Japan"}, gives the country of a place."""
     import catalogs  # only this command needs the catalogs and the network
     from datetime import datetime, timezone
 
     entries = read_evidence()
     places = json.loads((HOME / "places.json").read_text())
+    countries_file = HOME / "countries.json"
+    countries = json.loads(countries_file.read_text()) if countries_file.exists() else {}
     told = told_places(entries, places)
     alerts = {alert_id: (arrivals[0][2], [(at, identity, seen.get("decisions")) for at, identity, seen in arrivals])
               for alert_id, arrivals in earthquake_alerts(entries).items() if arrivals[0][2]["mode"] == "live"}
@@ -954,6 +1004,9 @@ def report(_args):
     print(f"Listening since {datetime.fromtimestamp(started, timezone.utc):%Y-%m-%d %H:%M} UTC, {len(alerts)} live "
           f"earthquake alerts, {len(told)} told places, {len(places) - len(told)} wide cells.")
     print(f"Catalogs since then, whole Earth: {len(quakes)} quakes" + "".join(f"; {problem}" for problem in problems))
+    now = time.time()
+    off, known_since = service_off(entries, now)
+    print_service_off(off, known_since, started, now)
     told_names = {place["name"] for place in told}
     for alert, arrivals in alerts.values():
         if alert.get("origin") is None or alert.get("lat") is None:
@@ -985,26 +1038,69 @@ def report(_args):
         else:
             print("  catalog: not yet listed" + (" (see the catalog problems above)" if problems else ""))
 
-    print("\nCatalog quakes that should have reached a listed place:")
+    print("\nCatalog quakes near a listed place that brought no alert:")
     received = [alert for alert, _ in alerts.values() if alert.get("origin") is not None and alert.get("lat") is not None]
-    missing = 0
+    google_alerts = {place["name"]: catalogs.google_alerts_in(country_of(place, countries)) for place in places}
+    groups = {group: [] for group in MISSED_GROUPS}
     for event in quakes:
-        reached = [(place["name"] + ("" if place["name"] in told_names else " (wide)"), km) for place in places
+        magnitude = event["mag"] or 0
+        reached = [(place["name"], km) for place in places
                    for km in [distance_km(place["lat"], place["lon"], event["lat"], event["lon"])]
-                   if event["time"] >= started and km <= catalogs.radius_km((event["mag"] or 0) + catalogs.MAGNITUDE_SLACK)]
+                   if event["time"] >= started and km <= catalogs.radius_km(magnitude + catalogs.MAGNITUDE_SLACK)]
         if not reached or any(same_quake(event, alert) for alert in received):
             continue
-        missing += 1
         when = datetime.fromtimestamp(event["time"], timezone.utc).strftime("%m-%d %H:%M:%S")
-        print(f"  NOT RECEIVED {when} M{event['mag']} {'+'.join(event['sources'])}: "
-              + ", ".join(f"{name} {km:.0f} km" for name, km in reached))
-    if not missing:
+        group = missed_group([(google_alerts[name], km <= catalogs.radius_km(magnitude)) for name, km in reached])
+        listening = ("" if known_since is not None and event["time"] >= known_since else " [not known if it was listening]")
+        if any(a <= event["time"] <= b for a, b in off):
+            listening = " [service off]"
+        groups[group].append((listening, f"  NOT RECEIVED {when} M{event['mag']} {'+'.join(event['sources'])}: "
+                              + ", ".join(f"{name}{'' if name in told_names else ' (wide)'} {km:.0f} km"
+                                          for name, km in reached) + listening))
+    for group, lines in groups.items():
+        if lines:
+            was_off = sum(listening == " [service off]" for listening, _ in lines)
+            print(f"\n {group}: {len(lines)}, {was_off} of them with the service off")
+            print("\n".join(line for _, line in lines))
+    if not any(groups.values()):
         print("  none" + (", but see the catalog problems above" if problems else ""))
     print()
-    for identity, (count, seconds) in sorted(gaps(entries).items()):
-        print(f"{identity}: {count} disconnects, {seconds:.0f} s without a connection")
-    if not gaps(entries):
-        print("no connection was lost")
+    lost = gaps(entries, off)
+    for identity, (count, seconds) in sorted(lost.items()):
+        print(f"{identity}: {count} disconnects, {seconds:.0f} s without a connection while the service was on")
+    if not lost:
+        print("no connection was lost" + (" while the service was on" if off else ""))
+
+
+EXPECTED = "Google alerts in this country, and the quake was strong and near enough by the catalog"
+POSSIBLE = "Google alerts in this country, but only if it measured the quake stronger than the catalog"
+UNKNOWN_COUNTRY = "Country not known, so not known if Google alerts there"
+NOT_ALERTED = "Google does not alert in this country, nothing was expected"
+MISSED_GROUPS = (EXPECTED, POSSIBLE, UNKNOWN_COUNTRY, NOT_ALERTED)
+
+
+def missed_group(reached):
+    """The group of a missed quake from its places, as (does Google alert there, is it inside the radius of the
+    catalog magnitude). The place that expects most decides."""
+    if (True, True) in reached:
+        return EXPECTED
+    alerts_there = {alerts for alerts, _ in reached}
+    return POSSIBLE if True in alerts_there else UNKNOWN_COUNTRY if None in alerts_there else NOT_ALERTED
+
+
+def print_service_off(off, known_since, started, now):
+    from datetime import datetime, timezone
+
+    def utc(at):
+        return datetime.fromtimestamp(at, timezone.utc).strftime("%m-%d %H:%M")
+    if known_since is None:
+        print("Service off: not known, this evidence has no alive lines.")
+        return
+    hours = sum(b - a for a, b in off) / 3600
+    print(f"Service off: {hours:.2f} h of {(now - started) / 3600:.2f} h, every alert in them is lost"
+          + "".join(f"; {utc(a)} to {utc(b)}" for a, b in off))
+    if known_since - started > SERVICE_SILENCE_S:
+        print(f"  Not known before {utc(known_since)}: {(known_since - started) / 3600:.2f} h with no alive lines yet.")
 
 
 def decode(args):

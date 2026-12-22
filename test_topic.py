@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import catalogs
 import topic
 
 # A real alert as it came over the wire (Panama, 31-Oct-2026), published by quake-alert-listener (MIT).
@@ -298,7 +299,7 @@ class Report(unittest.TestCase):
     def test_a_catalog_quake_near_the_alert_is_shown_as_its_match(self):
         text, _ = self.report([self.quake()])
         self.assertRegex(text, r"catalog: EMSC M4.6, 84 km from Google's epicentre, origin \+9.7 s")
-        self.assertRegex(text, r"reached a listed place:\n  none\n")
+        self.assertRegex(text, r"brought no alert:\n  none\n")
 
     def test_a_catalog_quake_no_connection_received_is_reported(self):
         tokyo = self.quake(id="t1", time=self.alert["origin"] + 600, lat=35.6, lon=139.7, mag=5.5)
@@ -315,6 +316,66 @@ class Report(unittest.TestCase):
         near_rio = self.quake(id="w1", time=self.alert["origin"] + 4000, lat=7.79, lon=-81.42, mag=4.6)
         text, _ = self.report([near_rio])
         self.assertRegex(text, r"NOT RECEIVED .*: rio-grande \(wide\) 1 km, montijo 37 km")
+
+    def test_a_missed_quake_says_if_google_alerts_in_that_country(self):
+        def group_of(countries, **change):
+            (self.home / "countries.json").write_text(json.dumps(countries))
+            quake = self.quake(**{"id": "t1", "time": self.alert["origin"] + 600, "lat": 35.6, "lon": 139.7, "mag": 5.5, **change})
+            text, _ = self.report([quake])
+            return next(line for line in text.splitlines() if line.endswith("with the service off"))
+        self.assertIn("Google does not alert in this country, nothing was expected: 1, 0 of them", group_of({"tokyo": "Japan"}))
+        self.assertIn("near enough by the catalog: 1", group_of({"tokyo": "Philippines"}))
+        self.assertIn("stronger than the catalog: 1", group_of({"tokyo": "Philippines"}, mag=4.2))
+        for countries in ({}, {"tokyo": "Jappan"}):  # nobody said it, or misspelled: never "does not alert"
+            self.assertIn("Country not known, so not known if Google alerts there: 1", group_of(countries))
+
+    def test_the_place_that_expects_most_decides_the_group(self):
+        self.assertEqual(topic.missed_group([(False, True), (True, True)]), topic.EXPECTED)
+        self.assertEqual(topic.missed_group([(False, True), (True, False)]), topic.POSSIBLE)
+        self.assertEqual(topic.missed_group([(False, True), (None, True)]), topic.UNKNOWN_COUNTRY)
+
+    def test_a_country_is_read_only_from_a_name_that_was_made_with_one(self):
+        def country(name, cell="68f09"):
+            return topic.country_of({"name": name, "cell": cell}, {})
+        self.assertEqual(country("finschhafen-papua-new-guinea-68f09"), "Papua New Guinea")
+        self.assertEqual(country("shwebo-burma-myanmar-68f09"), "Myanmar (formerly Burma)")
+        self.assertEqual(country("noda-japan-68f09"), "Japan")
+        self.assertIsNone(country("new-mexico"))
+        self.assertIsNone(country("noda-japan-68f09", cell="8fae3"))
+        self.assertFalse(catalogs.GOOGLE_ALERT_COUNTRIES & catalogs.GOOGLE_NO_ALERT_COUNTRIES)
+
+    def stopped_for_an_hour(self):
+        """Alive until +600 s. Stopped with no "disconnected" line. Back at +4200 s with the clock one hour ahead for
+        its first line, as this PC does after a boot."""
+        at = self.lines[-1]["at"]
+        self.lines += [{"at": at + s, "kind": "alive", "identity": "wide"} for s in range(0, 601, 120)]
+        self.lines.append({"at": at + 4200 + 3600, "kind": "login", "identity": "wide", "topics": []})
+        self.lines += [{"at": at + s, "kind": "alive", "identity": "wide"} for s in range(4200, 4801, 120)]
+        return at
+
+    def test_the_time_the_service_was_off_is_counted_and_its_quakes_are_marked(self):
+        at = self.stopped_for_an_hour()
+        quakes = [self.quake(id=f"q{s}", time=at + s, lat=35.6, lon=139.7, mag=5.5) for s in (300, 2000)]
+        with mock.patch("time.time", return_value=at + 4900):
+            text, _ = self.report(quakes)
+        self.assertIn("Service off: 1.00 h of 2.19 h", text)
+        self.assertEqual([line.endswith("[service off]") for line in text.splitlines() if "NOT RECEIVED" in line], [False, True])
+        self.assertIn(": 2, 1 of them with the service off", text)
+        with mock.patch("time.time", return_value=at + 4800 + 7200):  # and it is off right now
+            self.assertIn("Service off: 3.00 h", self.report()[0])
+
+    def test_with_no_alive_lines_the_off_time_is_not_known_and_never_zero(self):
+        tokyo = self.quake(time=self.alert["origin"] + 600, lat=35.6, lon=139.7, mag=5.5)
+        text, _ = self.report([tokyo])
+        self.assertIn("Service off: not known", text)
+        self.assertRegex(text, r"NOT RECEIVED .*\[not known if it was listening\]")
+
+    def test_a_disconnect_that_ends_in_a_stop_counts_only_the_time_the_service_was_on(self):
+        at = self.stopped_for_an_hour()
+        n = next(n for n, line in enumerate(self.lines) if line["at"] == at + 600)
+        self.lines.insert(n + 1, {"at": at + 600, "kind": "disconnected", "identity": "wide", "error": "x"})
+        with mock.patch("time.time", return_value=at + 4900):
+            self.assertIn("wide: 1 disconnects, 0 s without a connection while the service was on", self.report()[0])
 
     def test_a_catalog_problem_is_never_read_as_none(self):
         text, _ = self.report([], ["EMSC: truncated at 20000 events, quakes after the last one are not checked"])
