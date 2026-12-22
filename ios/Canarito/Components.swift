@@ -56,14 +56,15 @@ struct Card<Content: View>: View {
 }
 
 /// An address or a command, which a person reads to type or copy it. It goes to a new line only where the text has a dot,
-/// a slash, an @ or a space, never with a hyphen iOS adds (cn-tec), and a piece wider than the line gets smaller instead of
-/// ending in dots. Takes the font of its place.
+/// a slash, an @ or a space, a command only at a space, never with a hyphen iOS adds (cn-tec), and a piece wider than the
+/// line gets smaller instead of ending in dots. Takes the font of its place.
 struct AddressText: View {
     let text: String
+    var isCommand = false
 
     var body: some View {
         PiecesLayout {
-            ForEach(Array(AddressBreaks.pieces(text).enumerated()), id: \.offset) { _, piece in
+            ForEach(Array(AddressBreaks.pieces(text, isCommand: isCommand).enumerated()), id: \.offset) { _, piece in
                 // One line each: iOS hyphenates only where it breaks a line. 0.1 so that it shrinks and never cuts.
                 Text(verbatim: piece).lineLimit(1).minimumScaleFactor(0.1)
             }

@@ -15,7 +15,7 @@ they came with.
 
 ### Fixed
 
-- With a very large text size, the server's address, the command that links it and the Canarito server's email no longer break with a hyphen that is not part of them, as in "canarito.ex-ample.org". They go to a new line only after a dot, a slash, an @ or a space, or get smaller. The command now has a line of its own.
+- With a very large text size, the server's address, the command that links it and the Canarito server's email no longer break with a hyphen that is not part of them, as in "canarito.ex-ample.org". They go to a new line only after a dot, a slash, an @ or a space, or get smaller. The command now has a line of its own and breaks only at a space, so "canarito.py" stays whole.
 - With a very large text size, the alert screen keeps the number and the unit together: "Happened 35 s ago" no longer splits after "35".
 - The server, the Canarito one or your own after a `git pull`, no longer says that you are covered where Google does not send earthquake alerts, such as Mexico, Canada, Japan or Hong Kong, or where that is not known, such as right at a border. App versions 0.2 and 0.2.1 show their warning there instead of "Alerts on", with no update needed. On your own server, `setup`, the admin link and the morning message say it too. If Google does send an alert there, it still reaches you.
 - Where Google does not send earthquake alerts, the app says so: "The earthquake alert service that Canarito uses does not work in this country". Next to a border it says that it is not known. It needs a server that sends the reason, the Canarito server or your own after a `git pull`.

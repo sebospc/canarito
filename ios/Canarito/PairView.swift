@@ -37,7 +37,7 @@ struct PairView: View {
                     // The command on a line of its own: inside the sentence iOS hyphenated it, "canari-to.py" (cn-tec).
                     VStack(alignment: .leading, spacing: 6) {
                         Text("En el computador del servidor ejecuta:")
-                        AddressText(text: "canarito.py pair").monospaced()
+                        AddressText(text: "canarito.py pair", isCommand: true).monospaced()
                         Text("Luego escanea el QR que aparece.")
                     }
                     .font(.body)
