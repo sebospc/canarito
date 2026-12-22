@@ -239,6 +239,13 @@ class FakeTable:
         self.put(item)
         return True
 
+    def put_if(self, item, name, old):
+        """Writes `item` only if the row's `name` is still `old` (None: no row, or a row without it)."""
+        if self.rows.get((item["pk"], item["sk"]), {}).get(name) != old:
+            return False
+        self.put(item)
+        return True
+
     def add(self, pk, sk, delta, below=None):
         """ADD n; refused (None) when n is already `below` or more. Returns the new n."""
         row = self.rows.get((pk, sk), {"pk": pk, "sk": sk, "n": 0})
@@ -316,6 +323,18 @@ class DynamoTable:
         arguments = {"Item": item, "ConditionExpression": "attribute_not_exists(pk)" if old == 0 else "#v = :old"}
         if old:
             arguments.update(ExpressionAttributeNames={"#v": "version"}, ExpressionAttributeValues={":old": old})
+        try:
+            self.table.put_item(**arguments)
+        except self.refused:
+            return False
+        return True
+
+    def put_if(self, item, name, old):
+        arguments = {"Item": item, "ExpressionAttributeNames": {"#n": name}}
+        if old is None:
+            arguments["ConditionExpression"] = "attribute_not_exists(#n)"
+        else:
+            arguments.update(ConditionExpression="#n = :old", ExpressionAttributeValues={":old": old})
         try:
             self.table.put_item(**arguments)
         except self.refused:

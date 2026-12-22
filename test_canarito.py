@@ -2567,6 +2567,19 @@ class LambdaAppTest(unittest.TestCase):
         self.assertEqual(self.app.handle({"Records": [record]}), {"phones": 0})
         self.assertEqual(self.relay.pushes, [])
 
+    def test_two_ticks_at_the_same_moment_run_the_canary_once(self):
+        canaries = lambda: sum(payload == {"job": "canary"} for _, payload in self.aws.invoked)
+        for _ in range(2):  # the first time, with no JOB row yet, and when the canary is due again
+            stale = self.table.query("JOB")  # what a second tick that AWS delivered at the same moment reads
+            before = canaries()
+            self.assertIn("the canary", self.app.handle({"job": "tick"})["ran"])
+            read = self.table.query
+            with mock.patch.object(self.table, "query", lambda pk: stale if pk == "JOB" else read(pk)):
+                second = self.app.handle({"job": "tick"})["ran"]
+            self.assertEqual(canaries() - before, 1)
+            self.assertEqual(second, ["listener runs", "the watch", "the reliability record"])
+            self.now += self.shared.CANARY_EVERY_S
+
     def test_two_ticks_at_once_do_not_undo_each_other(self):
         first, second = aws_store.Reliability(self.table), aws_store.Reliability(self.table)
         self.assertEqual((first.read(), second.read()), (None, None))
@@ -2812,6 +2825,9 @@ class LocalDynamoTest(unittest.TestCase):
             self.assertEqual(each.delete("DEV#d_1", "-", only_if={"handle": "h2"})["device_id"], "d_1")
             self.assertEqual([each.put_versioned({"pk": "DECIDER", "sk": "-", "quakes": "[]", "version": version})
                               for version in (1, 1, 2, 4)], [True, False, True, False])
+            self.assertEqual([each.put_if({"pk": "JOB", "sk": "the canary", "last": last}, "last", old)
+                              for last, old in ((10, None), (11, None), (12, 10), (13, 10))], [True, False, True, False])
+            self.assertEqual(each.get("JOB", "the canary")["last"], 12)
             each.put({"pk": "CELL", "sk": "8fae3", "expires": self.now})
             self.assertEqual(each.query("CELL"), [{"pk": "CELL", "sk": "8fae3", "expires": self.now}])
             self.assertEqual(each.get("COUNT", "-")["n"], 2)

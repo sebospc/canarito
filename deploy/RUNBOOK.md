@@ -27,9 +27,10 @@ event:
   `ValueError: unknown event` and its Errors alarm. On 2026-12-13 that stopped the tick for 6 minutes.
 - **The canary has no schedule.** Every 3 hours the tick invokes `canarito-jobs` itself with `{"job":"canary"}`.
 - **A tick that AWS sends twice is almost always harmless.** A second listener run for the same set finds the lease
-  taken and ends, and a later tick sees which jobs already ran. Only two ticks at the same moment can run a job twice:
-  some phones get one more silent wake, or two canaries log in with one identity and Google drops one. That one can
-  fail or find nothing, and then the phones may show that alerts may not arrive until the next canary, 3 hours later.
+  taken and ends. A job that does not run every minute (the daily wake, the canary and the rest) writes its `JOB` row
+  before it runs, and only if the row still holds what the tick read, so of two ticks at the same moment one runs it
+  and the other skips it. Two canaries would log in with one identity and Google would drop one. The jobs of every
+  minute can still run twice; at worst an admin notice comes twice.
 
 `canarito-push` is the relay's code with no URL. `canarito-jobs` has `PUSH_FUNCTION=canarito-push` and sends every
 earthquake alert and daily wake to it by a direct invoke. That event skips the server key, so the relay code only

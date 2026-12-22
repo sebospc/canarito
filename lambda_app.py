@@ -461,8 +461,10 @@ class App:
         for what, every, step in jobs:
             if every and now - last.get(what, 0) < every:
                 continue
-            if every:
-                self.table.put({"pk": "JOB", "sk": what, "last": int(now)})
+            # A tick AWS delivered twice read the same row: only one of the two may run the job. Two canaries at
+            # once log in with the one ID#canary identity, and Google drops one of them.
+            if every and not self.table.put_if({"pk": "JOB", "sk": what, "last": int(now)}, "last", last.get(what)):
+                continue
             self.guarded(what, step)
             ran.append(what)
         self.save_notices()
