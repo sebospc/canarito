@@ -22,7 +22,6 @@ header{display:flex;align-items:center;justify-content:space-between;padding:20p
 /* Hero: the claim, then three devices getting the same alert. */
 .hero{padding:40px 0 72px}
 .hero h1{font-size:64px;font-weight:800;max-width:760px;letter-spacing:-.025em}
-.claim{font-family:var(--display);font-size:28px;font-weight:700;line-height:1.15;margin-top:18px;max-width:640px}
 .lead{font-size:21px;color:var(--sub);margin-top:14px;max-width:620px}
 .actions{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:28px}
 .button{display:inline-block;background:var(--text);color:var(--page);font-weight:700;text-decoration:none;border-radius:12px;padding:14px 22px}
@@ -38,7 +37,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:20p
 .clock{font:200 56px/1 -apple-system,system-ui;letter-spacing:-.02em;margin-top:22px}
 .notif{display:flex;gap:9px;width:100%;background:rgba(228,236,236,.16);border-radius:16px;padding:10px;margin-top:28px;font-size:12px;line-height:1.35;text-align:left}
 .notif b{display:block;font-size:13px}
-.app{flex:none;width:30px;height:30px;border-radius:8px;background:#0E1517;color:var(--canary);display:flex;align-items:center;justify-content:center}
+.app{flex:none;width:30px;height:30px;border-radius:8px;background:#123A3A;color:var(--canary);display:flex;align-items:center;justify-content:center}
 .app svg{width:22px;height:22px}
 .laptop{width:340px}
 .lid{background:var(--device);border-radius:16px 16px 4px 4px;padding:10px}
@@ -84,7 +83,6 @@ footer{border-top:1px solid var(--line);padding:28px 0 48px;font-size:15px;color
 @media (max-width:860px){
   .hero{padding:20px 0 56px}
   .hero h1{font-size:42px}
-  .claim{font-size:23px}
   .trio{gap:24px;margin-top:40px}
   .laptop{width:300px}
   section{padding:56px 0}

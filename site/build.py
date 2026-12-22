@@ -20,8 +20,7 @@ PAGES = {
         "title": "Canarito: avisos de sismo en cualquier dispositivo",
         "description": "Instala la app en tu iPhone, acepta y recibe los avisos de sismo de Android. Para otros aparatos, Canarito también corre en tu computador. Gratis y de código abierto.",
         "og": "/og.png", "locale": "es_CO",
-        "h1": "Unos segundos pueden cambiarlo todo.",
-        "claim": "Los avisos de sismo de Android, en cualquier dispositivo.",
+        "h1": "Los avisos de sismo de Android, en cualquier dispositivo.",
         "lead": "La app ya tiene su propio servidor: instálala en tu iPhone, acepta y funciona. Para cualquier otro aparato, Canarito también corre en tu computador. Gratis y de código abierto.",
         "button": "Ver en GitHub", "store": "Instalar en el iPhone",
         "caveat": 'No es oficial y puede fallar. <a href="#fallas">Lee qué puede fallar</a>.',
@@ -98,8 +97,7 @@ PAGES = {
         "title": "Canarito: earthquake early warnings on any device",
         "description": "Install the app on your iPhone, accept, and get Android's earthquake early warnings. For other devices, Canarito also runs on your computer. Free and open source.",
         "og": "/og-en.png", "locale": "en_US",
-        "h1": "A few seconds can change everything.",
-        "claim": "Android's earthquake warnings, on any device.",
+        "h1": "Android's earthquake warnings, on any device.",
         "lead": "The app now has its own server: install it on your iPhone, accept, and it works. For any other device, Canarito also runs on your computer. Free and open source.",
         "button": "See it on GitHub", "store": "Install on your iPhone",
         "caveat": 'Not official, and it can fail. <a href="#risks">Read what can go wrong</a>.',
@@ -229,7 +227,6 @@ def page(lang, t):
 <main>
 <div class="hero">
   <h1>{escape(t["h1"])}</h1>
-  <p class="claim">{escape(t["claim"])}</p>
   <p class="lead">{escape(t["lead"])}</p>
   <div class="actions">{store_button}{code_button}<p class="caveat">{t["caveat"]}</p></div>
   <div class="trio">
