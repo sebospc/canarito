@@ -358,6 +358,83 @@ fn three_small_logins() -> (Pool, Vec<String>) {
     (pool, names)
 }
 
+/// What run_shared would know from the pool's actions and the logins' answers: the cells on logins that answered.
+#[derive(Default)]
+struct Watcher {
+    asked: std::collections::BTreeMap<String, BTreeSet<String>>,
+    heard: std::collections::BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Watcher {
+    fn carry(&mut self, actions: &[Action]) {
+        for action in actions {
+            match action {
+                Action::Start { name, cells } => {
+                    self.asked.insert(name.clone(), cells.iter().cloned().collect());
+                }
+                Action::Close { name } => {
+                    self.heard.remove(name);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Every login asked for answers, one after the other; `look` runs after each answer.
+    fn answer_all(&mut self, pool: &mut Pool, look: &mut impl FnMut(&Watcher, &str)) {
+        while let Some(name) = self.asked.keys().next().cloned() {
+            let cells = self.asked.remove(&name).unwrap();
+            self.heard.insert(name.clone(), cells);
+            let actions = pool.on_event(Event::LoggedIn(name.clone()));
+            self.carry(&actions);
+            look(self, &format!("{name} answered"));
+        }
+    }
+
+    fn hears(&self, area: &BTreeSet<String>) -> bool {
+        let heard: BTreeSet<&String> = self.heard.values().flatten().collect();
+        area.iter().all(|cell| heard.contains(cell))
+    }
+}
+
+/// cn-agu.11.4: a person who follows moves from Bogotá to Medellín on an own server. cells.txt is what canarito.py
+/// writes (shared.Cells: the new place's cells added, the old ones kept for 7 days). After every step, one of the two
+/// areas is wholly on logins that answered, and the old one stays until the new one is.
+#[test]
+fn a_move_between_two_real_places_never_leaves_both_unheard() {
+    // shared.cells_around(4.711, -74.072) and shared.cells_around(6.2442, -75.5812)
+    let bogota = cells(&["8e3f1", "8e3f7", "8e3f9", "8e3fb", "8e3fd", "8e3ff", "8e401", "8e407", "8e409"]);
+    let medellin = cells(&["8e441", "8e443", "8e445", "8e447", "8e45b", "8e45d", "8e465", "8e467", "8e469", "8e46b",
+                           "8e46d", "8e46f"]);
+    let mut pool = Pool::new(50, NEVER, vec!["id1".into(), "id2".into()], 2);
+    let mut watcher = Watcher::default();
+    watcher.carry(&pool.set_cells(bogota.clone(), 0.0));
+    watcher.answer_all(&mut pool, &mut |_, _| {});
+    assert!(watcher.hears(&bogota));
+    let mut medellin_heard = false;
+    let mut look = |watcher: &Watcher, step: &str| {
+        assert!(watcher.hears(&bogota) || watcher.hears(&medellin), "both areas unheard after: {step}");
+        assert!(medellin_heard || watcher.hears(&bogota), "Bogotá dropped before Medellín answered, after: {step}");
+        medellin_heard |= watcher.hears(&medellin);
+        assert!(!medellin_heard || watcher.hears(&medellin), "Medellín unheard again after: {step}");
+    };
+    let moved = pool.set_cells(&bogota | &medellin, 600.0);
+    assert_eq!(starts(&moved).len(), 1, "a place nothing covers gets its login at once");
+    watcher.carry(&moved);
+    look(&watcher, "the move, before the new login answered");
+    watcher.answer_all(&mut pool, &mut look);
+    let week_later = 600.0 + 7.0 * 86400.0;
+    let aged = pool.set_cells(medellin.clone(), week_later);
+    assert!(closes(&aged).is_empty(), "a cell that left stays on its login until the defrag");
+    watcher.carry(&aged);
+    look(&watcher, "Bogotá's cells left cells.txt");
+    let defrag = pool.defrag(week_later + 60.0);
+    watcher.carry(&defrag);
+    look(&watcher, "the defrag, before the replacements answered");
+    watcher.answer_all(&mut pool, &mut look);
+    assert!(watcher.hears(&medellin) && !watcher.hears(&bogota), "in the end Medellín only");
+}
+
 #[test]
 fn the_defrag_closes_old_logins_only_after_every_replacement_answered() {
     let (mut pool, old) = three_small_logins();

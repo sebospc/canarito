@@ -81,6 +81,29 @@ class HealthTest(unittest.TestCase):
                                       lambda audience, text, priority: self.sent.append((audience, text)),
                                       clock=lambda: self.now)
 
+
+    def test_notices_reach_a_link_in_the_order_they_were_told_and_alerts_do_not_wait_behind_them(self):
+        arrived, gate = [], threading.Event()
+
+        def slow_post(url, token, text, priority="default", click=None):
+            if text == "first":
+                gate.wait(5)
+            arrived.append(text)
+        url = f"https://ntfy.example/order-{os.getpid()}-{time.monotonic_ns()}"
+        with mock.patch.object(canarito, "post_notice", slow_post), \
+                mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")):
+            canarito.post_in_order(url, "", "first", "high")
+            canarito.post_in_order(url, "", "second", "default")
+            self.assertTrue(canarito.send_to_link({"notify_url": url}, "Alerta de sismo", "texto", None),
+                            "an alert goes out while a notice is stuck")
+            time.sleep(0.2)
+            self.assertEqual(arrived, [], "the second waits for the first")
+            gate.set()
+            for _ in range(50):
+                if len(arrived) == 2:
+                    break
+                time.sleep(0.05)
+        self.assertEqual(arrived, ["first", "second"])
     def test_tells_the_admin_once_when_it_starts_and_once_when_it_ends(self):
         self.health.problem("emulator_down")
         self.health.problem("emulator_down")
@@ -1380,8 +1403,10 @@ class WithoutAndroidTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.now = time.mktime((2026, 12, 22, 7, 0, 0, 0, 0, -1))  # 7:00 here, so the run crosses the 8:00 message
-        self.events, self.clients, self.sent, self.listening, self.covered = [], [], [], [], []
+        self.events, self.clients, self.witnesses, self.sent, self.listening, self.covered = [], [], [], [], [], []
+        self.receptors = []  # run's ReceptorsWithoutAndroid, for the missed-quake rounds
         self.login_after = [20]  # seconds after its start that each next client logs in; None: never
+        self.new_login_after = 20  # seconds from new cells in the file to their login; None: never
         test = self
 
         class Time:
@@ -1393,7 +1418,7 @@ class WithoutAndroidTest(unittest.TestCase):
                 test.now += seconds
                 while test.events and test.events[0][0] <= test.now:
                     test.events.pop(0)[1]()
-                for client in test.clients:
+                for client in test.clients + test.witnesses:
                     client.step()
                 if test.now >= test.until:
                     raise test.Over
@@ -1402,12 +1427,17 @@ class WithoutAndroidTest(unittest.TestCase):
                 return getattr(time, name)
 
         class Client:
-            """canarito-topic listen --cells: logs in to the cells in cells.txt, then answers every heartbeat."""
+            """canarito-topic listen --cells: logs in to the cells in its cells file, then answers every heartbeat. A
+            changed file gets a login of its own for the new cells, 20 s later; the old login stays, as the pool does."""
 
-            def __init__(self, cells_path):
-                self.cells_path, self.code, self.started = cells_path, None, test.now
-                self.login_after, self.heard = (test.login_after.pop(0) if test.login_after else 20), None
-                test.clients.append(self)
+            def __init__(self, cells_path, identity_set):
+                self.cells_path, self.identity_set, self.code, self.started = cells_path, identity_set, None, test.now
+                self.login_after, self.heard, self.logins = 20, None, []
+                if identity_set == canarito.WITNESS_IDENTITY_SET:
+                    test.witnesses.append(self)
+                else:
+                    self.login_after = test.login_after.pop(0) if test.login_after else 20
+                    test.clients.append(self)
 
             def poll(self):
                 return self.code
@@ -1416,7 +1446,7 @@ class WithoutAndroidTest(unittest.TestCase):
                 self.code = -15
 
             def write(self, **entry):
-                path = canarito.client_home() / "evidence.jsonl"
+                path = canarito.client_home(self.identity_set) / "evidence.jsonl"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with open(path, "a") as evidence:
                     evidence.write(json.dumps({"at": test.now, "identity": "id1", **entry}) + "\n")
@@ -1426,14 +1456,25 @@ class WithoutAndroidTest(unittest.TestCase):
                 self.write(kind="push", identity=identity, sha="aa", alerts=topic.decode_alerts(raw))
 
             def step(self):
-                if self.code is not None or self.login_after is None:
+                if self.code is not None or self.login_after is None or test.now - getattr(self, "looked", -9) < 5:
                     return
+                self.looked = test.now  # as often as run looks: reading the file at every tick makes the suite slow
+                cells = set(self.cells_path.read_text().split())
+                new = cells - {cell for login in self.logins for cell in login}
                 if self.heard is None and test.now - self.started >= self.login_after:
-                    topics = [f"ea.{token}" for token in self.cells_path.read_text().split()]
-                    self.write(kind="login", topics=topics)
+                    self.logins.append(cells)
+                    self.write(kind="login", topics=[f"ea.{token}" for token in sorted(cells)])
                     self.heard = test.now
+                elif self.heard is not None and new:
+                    self.new_since = getattr(self, "new_since", None) or test.now
+                    if test.new_login_after is not None and test.now - self.new_since >= test.new_login_after:
+                        self.logins.append(new)
+                        self.write(kind="login", identity=f"id{len(self.logins)}",
+                                   topics=[f"ea.{token}" for token in sorted(new)])
+                        self.new_since = None
                 elif self.heard is not None and test.now - self.heard >= 120:
-                    self.write(kind="alive")
+                    for number in range(1, len(self.logins) + 1):
+                        self.write(kind="alive", identity=f"id{number}")
                     self.heard = test.now
 
         write_status = canarito.write_status
@@ -1456,6 +1497,9 @@ class WithoutAndroidTest(unittest.TestCase):
         mock.patch.object(canarito, "fetch_client").start()  # ClientFetchTest covers the download
         mock.patch.object(canarito, "send_soon", lambda work: work()).start()  # each send in turn, so the test can read it
         mock.patch.object(canarito, "start_relay_check").start()
+        mock.patch.object(canarito, "start_missed_check", self.receptors.append).start()
+        mock.patch.object(canarito, "post_in_order", lambda url, token, text, priority:
+                          canarito.post_notice(url, token, text, priority)).start()  # in order, and at once
         self.relay, self.linked = FakeRelay([]), []
         mock.patch.object(appserver, "load_relay", lambda config_dir: test.relay).start()
         mock.patch.object(appserver.Devices, "handles_for", lambda devices, receptor: {f"{receptor}-phone": f"h-{receptor}"}).start()
@@ -1490,9 +1534,6 @@ class WithoutAndroidTest(unittest.TestCase):
         self.assertEqual((config["android"], "avd" in config, "port" in config), (False, False, False))
         self.assertEqual((self.folder / "finca.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((canarito.receptor_names(), canarito.fixed_receptors()), ([], []), "the emulators' lists")
-        with mock.patch("sys.stdout", io.StringIO()), self.assertRaises(SystemExit):
-            canarito.main(["setup", "--no-android", "--follow", "--name", "ana", "--lat", "4.7", "--lon", "-74.0"])
-        self.assertFalse((self.folder / "ana.json").exists())
 
     def test_one_client_listens_for_every_receptor_and_a_stopped_one_reads_as_not_covered_at_once(self):
         stop_at = self.now + 600
@@ -1614,18 +1655,162 @@ class WithoutAndroidTest(unittest.TestCase):
         self.assertEqual(self.told("https://ntfy.example/admin-panama"),
                          [canarito.NOTICES["es"]["alert_link_failed"].format(name="panama", error="ntfy is down")])
 
+    def follower(self):
+        """ana follows her phone, from Bogotá. Her location link's messages go in through self.locate[0]."""
+        self.locate = []
+        mock.patch.object(canarito, "follow_locations", lambda url, token, heard: self.locate.append(heard)).start()
+        with mock.patch("sys.stdout", io.StringIO()):
+            canarito.main(["setup", "--no-android", "--follow", "--name", "ana", "--lat", str(self.BOGOTA[0]),
+                           "--lon", str(self.BOGOTA[1]), "--notify-url", "https://ntfy.example/ana",
+                           "--admin-url", "https://ntfy.example/admin-ana"])
+        self.sent.clear()  # the OwnTracks link setup sends
+
+    def locate_at(self, after_s, text):
+        self.events.append((self.now + after_s, lambda: self.locate[0](text)))
+
+    def test_a_move_is_listened_to_with_a_new_login_and_the_old_place_stays_until_it_answered(self):
+        self.follower()
+        self.locate_at(600, json.dumps({"_type": "location", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]}))
+        self.hear_at(700)
+        self.run_for(800)
+        heard = [(at - self.now + 800, listening) for at, name, listening in self.listening if name == "ana"]
+        self.assertEqual([listening for at, listening in heard], [False, True, False, True])
+        (_, gone), (back, _) = heard[2], heard[3]
+        self.assertLessEqual(heard[3][0] - heard[2][0], 30, "not covered only until the new login answered")
+        cells = set((self.folder / "cells.txt").read_text().split())
+        self.assertLessEqual(set(shared.cells_around(*self.BOGOTA)) | set(shared.cells_around(*SharedTest.RIO_GRANDE)), cells,
+                             "the old place stays in the file")
+        self.assertEqual(canarito.read_status("ana")["position"], [round(SharedTest.RIO_GRANDE[0], 2), round(SharedTest.RIO_GRANDE[1], 2)])
+        self.assertEqual(canarito.now_status("ana")["alerts_here"], catalogs.google_alerts_at(*SharedTest.RIO_GRANDE))
+        self.assertEqual([url for url, *_ in self.linked], ["https://ntfy.example/ana"], "the alert where she is now")
+        self.assertEqual(self.told("https://ntfy.example/admin-ana"), [], "a move that answered is no news")
+
+    def test_a_move_whose_login_does_not_answer_reaches_the_admin_at_15_minutes(self):
+        self.follower()
+        self.new_login_after = None
+        self.locate_at(600, json.dumps({"lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]}))  # 07:10
+        self.run_for(600 + canarito.MOVE_NOTICE_AFTER_S + 30)
+        self.assertEqual(self.told("https://ntfy.example/admin-ana"), [canarito.NOTICES["es"]["no_channel"].format(
+            name="ana", since="07:25")], "once, at 15 minutes, not at 5")
+
+    def test_positions_from_the_app_count_bad_ones_and_none_for_hours_reach_the_admin(self):
+        self.follower()
+        mock.patch.object(canarito, "NO_POSITION_AFTER_S", 1200).start()
+        self.locate_at(300, "not a position")
+        self.events.append((self.now + 600, lambda: canarito.save_app_position("ana", *SharedTest.RIO_GRANDE)))
+        self.run_for(1900)
+        texts = canarito.NOTICES["es"]
+        self.assertEqual(self.told("https://ntfy.example/admin-ana"), [
+            texts["location_invalid"].format(name="ana", error="Expecting value: line 1 column 1 (char 0)"),
+            texts["location_invalid_ok"].format(name="ana"), texts["location_stale"].format(name="ana", since="07:30")])
+        self.assertEqual(canarito.read_status("ana")["position"], [round(SharedTest.RIO_GRANDE[0], 2), round(SharedTest.RIO_GRANDE[1], 2)])
+
+    def test_a_quake_that_came_on_no_login_keeps_that_receptor_from_reading_as_covered(self):
+        unheard = {"source": "usgs", "id": "a", "time": self.now + 300, "lat": 4.65, "lon": -74.1, "mag": 5.0}
+        heard = {"source": "usgs", "id": "b", "time": self.now + 990, "lat": 6.2, "lon": -75.6, "mag": 5.0}
+        self.events.append((self.now + 1000, lambda: self.clients[-1].push(SharedTest.PANAMA_M445)))  # an alert came
+        rounds = self.now + 1000 + catalogs.SETTLE_S + 60
+        self.events.append((rounds, lambda: self.receptors[0].check_missed({"casa": {}, "padres": {}})))
+        with mock.patch.object(catalogs, "fetch_events", lambda lat, lon, names, now: ([unheard, heard], [])):
+            self.run_for(rounds - self.now + 30)
+        self.assertEqual([canarito.now_status(name)["covered"] for name in ("casa", "padres")], [False, True])
+        self.assertEqual(self.told("https://ntfy.example/admin-casa"), [canarito.NOTICES["es"]["missed"].format(
+            name="casa", mag="5.0", km="7", when="07:05", sources="usgs")])
+        self.assertEqual(self.told("https://ntfy.example/admin-padres"), [])
+        self.assertEqual(self.receptors[0].missed_until["casa"], unheard["time"] + shared.MISSED_WINDOW_S)
+
+    def test_a_missed_quake_check_that_fails_reaches_each_admin_until_a_round_ends_well(self):
+        for at in (self.now + 600, self.now + 1200):
+            self.events.append((at, lambda: self.receptors[0].check_missed({"casa": {}, "padres": {}})))
+        calls = []
+
+        def fetch_events(lat, lon, names, now):
+            calls.append(now)
+            if len(calls) <= 2:  # the first round, one call per receptor
+                raise ValueError("no 'mag' in the catalog's answer")
+            return [], []
+        with mock.patch.object(catalogs, "fetch_events", fetch_events):
+            self.run_for(1300)
+        texts = canarito.NOTICES["es"]
+        for name in ("casa", "padres"):
+            self.assertEqual(self.told(f"https://ntfy.example/admin-{name}"), [
+                texts["missed_check"].format(name=name, error="ValueError: no 'mag' in the catalog's answer"),
+                texts["missed_check_ok"].format(name=name)])
+        self.assertEqual(self.told("https://ntfy.example/casa"), [], "never the family")
+
+    def test_a_missing_witness_list_is_told_as_a_test_connection_that_never_started(self):
+        mock.patch.object(canarito, "WITNESS_CELLS", self.folder / "nowhere.txt").start()
+        self.run_for(120)
+        self.assertEqual(self.witnesses, [])
+        self.assertEqual(len(self.told("https://ntfy.example/admin-casa")), 1)
+        self.assertTrue(self.told("https://ntfy.example/admin-casa")[0].startswith("La conexión de prueba"))
+        self.assertTrue(canarito.now_status("casa")["covered"], "covered stays")
+
+    def test_the_witness_areas_have_a_client_of_their_own_and_their_alerts_reach_nobody(self):
+        self.receptor_at_rio_grande()
+        self.events.append((self.now + 60, lambda: self.witnesses[-1].push(SharedTest.PANAMA_M445)))
+        self.run_for(120)
+        witness_cells = {line for line in canarito.WITNESS_CELLS.read_text().splitlines() if not line.startswith("#")}
+        ((witness_login,),) = [client.logins for client in self.witnesses]
+        self.assertEqual((witness_login, len(witness_cells)), (witness_cells, 50))
+        ((family_login,),) = [client.logins for client in self.clients]
+        self.assertEqual(family_login, set(shared.cells_for([self.BOGOTA, self.MEDELLIN, SharedTest.RIO_GRANDE])[0]),
+                         "the family's login has its own cells only")
+        self.assertEqual((self.linked, self.relay.pushes), ([], []), "a witness area's alert reaches nobody")
+        self.assertEqual(canarito.reliability_files("panama").read_proof(), {"at": int(self.now - 60), "by": "witness"})
+
+    def test_five_days_with_nothing_through_the_channel_reach_the_admin_once_never_the_family(self):
+        for name in ("casa", "padres"):
+            appserver.keep_proof(canarito.reliability_files(name), self.now - canarito.UNPROVEN_S - 60, "alert")
+        self.events.append((self.now + 1800, lambda: self.witnesses[-1].push(SharedTest.PANAMA_M445)))
+        self.run_for(canarito.PROOF_CHECK_EVERY_S + 60)
+        texts = canarito.NOTICES["es"]
+        told = self.told("https://ntfy.example/admin-casa")
+        self.assertEqual(told[:2], [texts["unproven"].format(days=5), texts["unproven_ok"]])
+        self.assertEqual(told[2:], [texts["daily"].format(lines="casa: cubierto\npadres: cubierto")], "then the 8:00 line")
+        self.assertEqual(self.told("https://ntfy.example/casa"), [], "never the family")
+        self.assertTrue(canarito.now_status("casa")["covered"], "covered stays")
+
+    def test_a_witness_that_stops_reaches_the_admin_and_changes_nothing_else(self):
+        def stop():
+            self.witnesses[-1].code = 1
+        self.events.append((self.now + 300, stop))
+        self.run_for(600)
+        texts = canarito.NOTICES["es"]
+        for admin in ("admin-casa", "admin-padres"):
+            self.assertEqual(self.told(f"https://ntfy.example/{admin}"),
+                             [texts["witness_down"].format(error="exit 1"), texts["witness_down_ok"]], "each admin once")
+        self.assertEqual((len(self.witnesses), len(self.clients)), (2, 1), "started again; the family's client goes on")
+        self.assertEqual(self.covered, [False, False, True, True], "covered did not change")
+        self.assertEqual(self.told("https://ntfy.example/casa"), [], "never the family")
+
+    def test_a_computer_without_the_witness_login_is_told_once_at_setup(self):
+        output = io.StringIO()
+        for flags in (["--no-witness"], []):  # once off, setup again keeps it off
+            with mock.patch("sys.stdout", output):
+                canarito.main(["setup", "--no-android", *flags, "--name", "casa", "--lat", str(self.BOGOTA[0]),
+                               "--lon", str(self.BOGOTA[1]), "--notify-url", "https://ntfy.example/casa",
+                               "--admin-url", "https://ntfy.example/admin-casa"])
+        self.assertIn("No witness login", output.getvalue())
+        self.assertIs(json.loads((self.folder / "casa.json").read_text())["witness"], False)
+        appserver.keep_proof(canarito.reliability_files("casa"), self.now - canarito.UNPROVEN_S - 60, "alert")
+        self.run_for(120)
+        self.assertEqual((self.witnesses, self.told("https://ntfy.example/admin-casa")), ([], []))
+
     def test_a_client_that_cannot_start_is_tried_again_and_told_never_a_quiet_exit(self):
         tries = []
 
-        def missing(cells_path):
+        def missing(cells_path, identity_set):
             tries.append(self.now)
             raise FileNotFoundError(2, "No such file or directory", "canarito-topic")
         with mock.patch.object(canarito, "start_client", missing):
             self.run_for(canarito.NO_CHANNEL_AFTER_S + 60)
         self.assertGreater(len(tries), 5, "tried again every minute")
+        texts = canarito.NOTICES["es"]
         for name in ("casa", "padres"):
-            self.assertEqual(self.told(f"https://ntfy.example/admin-{name}"),
-                             [canarito.NOTICES["es"]["no_channel"].format(name=name, since="07:05")])
+            self.assertEqual(self.told(f"https://ntfy.example/admin-{name}"), [
+                texts["witness_down"].format(error="[Errno 2] No such file or directory: 'canarito-topic'"),
+                texts["no_channel"].format(name=name, since="07:05")])
             self.assertFalse(canarito.now_status(name)["covered"])
 
     def test_a_second_run_finds_the_first_one_and_ends(self):
@@ -1879,7 +2064,7 @@ class SharedTest(unittest.TestCase):
                               headers={"X-Forwarded-For": "198.51.100.200"}), (503, {"error": "full"}))
 
     def test_the_cells_around_a_phone_cover_everything_one_cell_width_away(self):
-        for lat, lon in ((4.71, -74.07), self.RIO_GRANDE, (60.17, 24.94), (-33.45, -70.67), (45.0, 45.0)):
+        for lat, lon in ((4.71, -74.07), SharedTest.RIO_GRANDE, (60.17, 24.94), (-33.45, -70.67), (45.0, 45.0)):
             around = self.shared.cells_around(lat, lon)
             self.assertIn(self.topic.cell_token(lat, lon), around)
             self.assertGreaterEqual(len(around), 9)
@@ -1913,7 +2098,7 @@ class SharedTest(unittest.TestCase):
         return mock.patch.object(self.shared, "cells_around", cells_around)
 
     def test_a_position_that_fails_is_skipped_and_told_and_the_other_phones_keep_their_cells(self):
-        rio, tokyo = self.shared.round_position(*self.RIO_GRANDE), self.TOKYO
+        rio, tokyo = self.shared.round_position(*SharedTest.RIO_GRANDE), self.TOKYO
         self.server.devices.register("h1", tokyo)
         self.server.devices.register("h2", rio)
         with self.broken_at(tokyo):
@@ -1941,8 +2126,8 @@ class SharedTest(unittest.TestCase):
         self.assertEqual(self.server.devices.count(), 1)
 
     def test_cells_txt_holds_the_cells_of_phones_and_drops_them_a_week_after_the_last_phone_left(self):
-        rio = self.server.devices.register("h1", self.shared.round_position(*self.RIO_GRANDE))
-        self.server.cells.add(self.shared.round_position(*self.RIO_GRANDE))
+        rio = self.server.devices.register("h1", self.shared.round_position(*SharedTest.RIO_GRANDE))
+        self.server.cells.add(self.shared.round_position(*SharedTest.RIO_GRANDE))
         self.server.devices.register("h2", self.shared.round_position(*self.TOKYO))
         self.server.cells.add(self.shared.round_position(*self.TOKYO))
         self.assertEqual(self.stored_cells(),
@@ -1951,18 +2136,18 @@ class SharedTest(unittest.TestCase):
         self.server.devices.remove(rio["device_id"])
         self.now += 6 * 86400
         self.server.cells.refresh(self.server.devices.positions()[1])
-        self.assertIn(self.topic.cell_token(*self.RIO_GRANDE), self.stored_cells())
+        self.assertIn(self.topic.cell_token(*SharedTest.RIO_GRANDE), self.stored_cells())
         self.now += 86400 + 1
         self.server.cells.refresh(self.server.devices.positions()[1])
         self.assertEqual(self.stored_cells(), set(self.shared.cells_around(35.68, 139.69)))
 
     def test_8fae3_from_the_evidence_file_reaches_the_phones_inside_and_no_one_else(self):
         joined = {name: self.server.devices.register(f"h-{name}", self.shared.round_position(*position))["device_id"]
-                  for name, position in (("rio1", self.RIO_GRANDE), ("rio2", self.RIO_GRANDE),
+                  for name, position in (("rio1", SharedTest.RIO_GRANDE), ("rio2", SharedTest.RIO_GRANDE),
                                          ("zapotillo", self.ZAPOTILLO), ("montijo", self.MONTIJO), ("tokyo", self.TOKYO))}
         (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
         at = alert["origin"] + 29.36  # when it came on 8-Dec-2026
-        self.append(self.login("wide3", self.RIO_GRANDE, self.MONTIJO, at=at - 3000),
+        self.append(self.login("wide3", SharedTest.RIO_GRANDE, self.MONTIJO, at=at - 3000),
                     self.panama_push(at - 5000, id="older-alert", origin=alert["origin"] - 5000))
         self.server.start_tail()
         self.server.tail_once()
@@ -1984,7 +2169,7 @@ class SharedTest(unittest.TestCase):
     def test_a_phone_that_arrives_during_a_quake_is_told_and_the_others_not_again(self):
         (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
         at = alert["origin"] + 1
-        self.server.devices.register("h-rio", self.shared.round_position(*self.RIO_GRANDE))
+        self.server.devices.register("h-rio", self.shared.round_position(*SharedTest.RIO_GRANDE))
         self.server.start_tail()
         self.now = at
         self.append(self.panama_push(at))
@@ -2013,7 +2198,7 @@ class SharedTest(unittest.TestCase):
         self.assertEqual(self.server.state.live_cells(self.now), {"8fae3", "8fb1d"})
 
     def test_many_phones_go_in_batches_of_1000_and_dead_ones_are_forgotten(self):
-        position = self.shared.round_position(*self.RIO_GRANDE)
+        position = self.shared.round_position(*SharedTest.RIO_GRANDE)
         self.server.devices.max_devices = 3000
         with mock.patch.object(self.shared.Devices, "_save"):
             ids = [self.server.devices.register(f"h{n}", position)["device_id"] for n in range(2500)]
@@ -2089,9 +2274,9 @@ class SharedTest(unittest.TestCase):
 
     def test_a_listener_whose_lines_stop_is_not_listening_any_more(self):
         call = self.serve()
-        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        key = call("POST", "/v1/register", {"handle": "h", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]})[1]["device_key"]
         self.server.start_tail()
-        self.append(self.login("wide3", self.RIO_GRANDE))
+        self.append(self.login("wide3", SharedTest.RIO_GRANDE))
         self.server.tail_once()
         for _ in range(3):  # Google keeps answering: one "alive" line per heartbeat
             self.now += 120
@@ -2174,8 +2359,8 @@ class SharedTest(unittest.TestCase):
         self.assertIn("apns_503", self.notices[-1][0])
 
     def live_phone(self, call):
-        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
-        self.server.state.see(self.login("wide3", self.RIO_GRANDE))
+        key = call("POST", "/v1/register", {"handle": "h", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]})[1]["device_key"]
+        self.server.state.see(self.login("wide3", SharedTest.RIO_GRANDE))
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["channel_ok"], True)
         return key
 
@@ -2408,7 +2593,7 @@ class SharedTest(unittest.TestCase):
         self.server.started = alert["origin"] - 3600
         call = self.serve()
         key = self.live_phone(call)
-        lat, lon = self.RIO_GRANDE
+        lat, lon = SharedTest.RIO_GRANDE
         edge = {"time": alert["origin"] - 900, "lat": lat + 20 / 111.2, "lon": lon, "mag": 4.2, "source": "SGC", "id": "e4"}
         catalog = [edge]
         self.server.world_events = lambda since: (list(catalog), [])
@@ -2429,7 +2614,7 @@ class SharedTest(unittest.TestCase):
     def test_a_quake_still_settling_in_the_catalogs_is_not_judged_yet(self):
         import catalogs
         (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
-        self.server.devices.register("h", self.shared.round_position(*self.RIO_GRANDE))
+        self.server.devices.register("h", self.shared.round_position(*SharedTest.RIO_GRANDE))
         self.server.started = alert["origin"] - 3600
         self.now = alert["origin"] + catalogs.SETTLE_S - 1
         quake = {"time": alert["origin"], "lat": alert["lat"], "lon": alert["lon"], "mag": 4.6, "source": "EMSC", "id": "e1"}
@@ -2459,15 +2644,15 @@ class SharedTest(unittest.TestCase):
         self.working_for(600)
         self.now += 7200
         self.server = self.make_server(lambda *_: None)
-        self.server.state.see(self.login("wide1", self.RIO_GRANDE))
+        self.server.state.see(self.login("wide1", SharedTest.RIO_GRANDE))
         self.server.record_once()
         call = self.serve()
         self.assertEqual([outage["kind"] for outage in self.week(call, key)["outages"]], ["off", "channel"])
         self.assertEqual(self.week(call, key)["label"], "unstable")
 
     def join_and_listen(self, call):
-        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
-        self.server.state.see(self.login("wide1", self.RIO_GRANDE))
+        key = call("POST", "/v1/register", {"handle": "h", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]})[1]["device_key"]
+        self.server.state.see(self.login("wide1", SharedTest.RIO_GRANDE))
         return key
 
     def test_a_phone_where_google_does_not_alert_is_never_covered_and_its_alert_still_goes_out(self):
@@ -2482,7 +2667,7 @@ class SharedTest(unittest.TestCase):
                                  {"covered": alerts_here == "yes", "alerts_here": alerts_here, "listening": True,
                                   "channel_ok": True, "receptor_up": True})
         (alert,) = self.topic.decode_alerts(self.PANAMA_M445)
-        call("POST", "/v1/register", {"handle": "h-rio", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})
+        call("POST", "/v1/register", {"handle": "h-rio", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]})
         with mock.patch.object(catalogs, "google_alerts_at", lambda lat, lon: "no"):
             self.server.start_tail()
             self.append({"at": self.now, "kind": "push", "identity": "wide1", "alerts": [{**alert, "mode": "live"}]})
@@ -2495,7 +2680,7 @@ class SharedTest(unittest.TestCase):
             quake = {"id": "a", "source": "USGS", "time": 1000.0, "mag": 6.5, "lat": place[0], "lon": place[1]}
             expected, possible = shared.missed_quakes([quake], [place], [], 0, 2000)
             return len(expected), len(possible)
-        self.assertEqual(judge(self.RIO_GRANDE), (1, 0))
+        self.assertEqual(judge(SharedTest.RIO_GRANDE), (1, 0))
         self.assertEqual(judge((19.43, -99.13)), (0, 0), "Mexico City")
         self.assertEqual(judge((32.54, -117.03)), (0, 1), "at the border only the admin hears it")
 
@@ -2580,12 +2765,12 @@ class SharedTest(unittest.TestCase):
 
     def test_status_says_whether_the_phones_cell_is_listened_to_and_the_channel_is_up(self):
         call = self.serve()
-        key = call("POST", "/v1/register", {"handle": "h", "lat": self.RIO_GRANDE[0], "lon": self.RIO_GRANDE[1]})[1]["device_key"]
+        key = call("POST", "/v1/register", {"handle": "h", "lat": SharedTest.RIO_GRANDE[0], "lon": SharedTest.RIO_GRANDE[1]})[1]["device_key"]
         tokyo = call("POST", "/v1/register", {"handle": "t", "lat": self.TOKYO[0], "lon": self.TOKYO[1]})[1]["device_key"]
         self.assertEqual(call("GET", "/v1/status", key=key)[1], {
             "receptor": "canarito", "covered": False, "alerts_here": "yes", "receptor_up": False, "relay_ok": True, "following": True,
             "listening": False, "channel_ok": False})  # no login yet: unknown is never shown as fine
-        self.server.state.see(self.login("a", self.RIO_GRANDE))
+        self.server.state.see(self.login("a", SharedTest.RIO_GRANDE))
         self.server.state.see(self.login("b", self.MONTIJO))
         self.assertEqual(call("GET", "/v1/status", key=key)[1]["covered"], True)
         self.assertEqual({k: call("GET", "/v1/status", key=tokyo)[1][k] for k in ("covered", "listening", "channel_ok")},

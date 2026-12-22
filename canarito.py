@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import platform
+import queue
 import secrets
 import subprocess
 import sys
@@ -32,6 +33,8 @@ from pathlib import Path
 import appserver
 import catalogs
 import qr
+import shared
+import topic
 
 PACKAGE = "app.canarito.receptor"
 LISTENER = f"{PACKAGE}/.CaptureService"
@@ -66,7 +69,7 @@ EMULATOR_HUNG_AFTER_S = 10 * 60
 FAMILY_AFTER_S = 60 * 60
 # The receptor keeps listening at the last known place, and ntfy still works without the app
 # side, so these are not a loss of coverage. A country without Google's alerts never had any.
-NOT_COVERAGE_LOSS = {"no_alerts_here", "alerts_here_unknown", "location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability"}
+NOT_COVERAGE_LOSS = {"no_alerts_here", "alerts_here_unknown", "location_stale", "location_invalid", "relay", "app_server", "app_server_public", "reliability", "unproven", "witness_down", "missed_check"}
 # A receptor that last showed life longer ago than this was down: it says so when it starts again.
 DOWN_NOTICE_AFTER_S = 2 * 60
 # A dead computer cannot say it is dead. One quiet message every morning means silence is the alarm.
@@ -88,6 +91,17 @@ NO_POSITION_AFTER_S = 6 * 3600
 EMULATOR_GB = 4
 # Without Android (setup --no-android, cn-agu.11): one client process listens to the cells of every such receptor.
 CLIENT_IDENTITY_SET = "receptors"
+# The witness areas (cn-agu.11.4, brain's ruling): 50 busy cells whose alerts prove that Google's channel and this
+# computer work between the family's quakes; never that the family's own login does, which its heartbeat and the
+# missed-quake check watch. A second client of their own, so the family's login never changes because of them. One list
+# for this and the shared server's witness login.
+WITNESS_IDENTITY_SET = "witness"
+WITNESS_CELLS = Path(__file__).parent / "client" / "src" / "witness_cells.txt"
+# With nothing proven for this long the admin hears that the channel is not proven, as lambda_app.UNPROVEN_S.
+UNPROVEN_S = 5 * 86400
+PROOF_CHECK_EVERY_S = 3600
+# A move logs in to new cells; a new login that has not answered by then reaches the admin as not listening.
+MOVE_NOTICE_AFTER_S = 15 * 60
 # How often run reads the client's lines: a client that stopped reads as not covered this soon, well inside one
 # heartbeat (120 s).
 LOOK_EVERY_S = 5
@@ -124,6 +138,12 @@ NOTICES = {
         "daily_listening": "{name}: escucha, pero todavía no envía alertas",
         "alert_link_failed": "Una alerta de “{name}” no llegó a su enlace de alertas después de 5 intentos: {error}",
         "alert_failed": "Llegó una alerta y Canarito no pudo decidir a quién avisar en “{name}”: {error}",
+        "unproven": "En {days} días no llegó nada del canal de alertas de Google a esta computadora. Eso solo no es una falla: puede ser calma, o un canal que quedó mudo, y desde aquí no se distingue. Los teléfonos no se avisan por esto.",
+        "unproven_ok": "Llegó algo del canal de alertas de Google: el canal y esta computadora funcionan.",
+        "witness_down": "La conexión de prueba de esta computadora (las zonas testigo) se detuvo: {error}. Canarito la arranca otra vez. Mientras tanto solo falta la prueba de que el canal de Google llega aquí: los receptores siguen escuchando como antes.",
+        "witness_down_ok": "La conexión de prueba (las zonas testigo) volvió a conectarse.",
+        "missed_check": "La revisión de sismos perdidos de “{name}” falla: {error}. Mientras falle, un canal que quedó mudo no se nota.",
+        "missed_check_ok": "La revisión de sismos perdidos de “{name}” funciona otra vez.",
         "aea": "El servicio de sismos de Google no arrancó en “{name}” después de 90 minutos. Canarito reinicia el emulador cada 90 minutos hasta que arranque; si nunca arranca, borra el emulador {avd} y vuelve a correr setup.",
         "aea_ok": "El servicio de sismos de Google ya arrancó en “{name}”.",
         "provision": "No se pudo preparar la app en “{name}”: {error}",
@@ -171,6 +191,12 @@ NOTICES = {
         "daily_listening": "{name}: listening, but does not send alerts yet",
         "alert_link_failed": "An alert from “{name}” did not reach its alert link after 5 tries: {error}",
         "alert_failed": "An alert arrived and Canarito could not decide whom to tell at “{name}”: {error}",
+        "unproven": "In {days} days nothing came from Google's alert channel to this computer. That alone is not a fault: it may be calm, or a channel that went silent, and this computer cannot tell which. The phones are not warned for this.",
+        "unproven_ok": "Something came from Google's alert channel: the channel and this computer work.",
+        "witness_down": "This computer's test connection (the witness areas) stopped: {error}. Canarito starts it again. Meanwhile only the proof that Google's channel reaches this computer is missing: the receptors keep listening as before.",
+        "witness_down_ok": "The test connection (the witness areas) is logged in again.",
+        "missed_check": "The missed-quake check of “{name}” fails: {error}. While it fails, a channel that went silent goes unnoticed.",
+        "missed_check_ok": "The missed-quake check of “{name}” works again.",
         "aea": "Google's earthquake service did not start on “{name}” after 90 minutes. Canarito restarts the emulator every 90 minutes until it does; if it never does, delete the emulator {avd} and run setup again.",
         "aea_ok": "Google's earthquake service is now running on “{name}”.",
         "provision": "Could not set up the app on “{name}”: {error}",
@@ -374,17 +400,22 @@ def check_missed(config, emulator, health, reported, lat, lon):
     evidence = emulator.adb("exec-out", "run-as", PACKAGE, "cat", "files/notification-evidence.jsonl", timeout=60)
     if evidence is None:
         return
+    report_missed(config, health, reported, lat, lon, *alert_times(evidence))
+
+
+def report_missed(config, health, reported, lat, lon, early, late):
+    """The catalog quakes this receptor got no alert for, told to the admin once each. `early` and `late`: when its
+    alerts and Google's later notices came. Returns the quakes that should surely have reached it."""
     if catalogs.google_alerts_at(lat, lon) == "no":
-        return  # nothing to miss: the admin was told once that no alert comes here
+        return []  # nothing to miss: the admin was told once that no alert comes here
     names = config.get("catalogs") or catalogs.catalogs_for(lat, lon)
     events, failed = catalogs.fetch_events(lat, lon, names, time.time())
     for failure in failed:
         log(f"catalog not read: {failure}")
     if len(failed) == len(names):
-        return
-    early, late = alert_times(evidence)
-    for event, km, verdict in catalogs.missed(events, lat, lon, early, late,
-                                              time.time(), reported):
+        return []
+    findings = catalogs.missed(events, lat, lon, early, late, time.time(), reported)
+    for event, km, verdict in findings:
         health.note(verdict, mag=f"{event['mag']:.1f}", km=f"{km:.0f}", when=clock_time(event["time"]),
                     sources=", ".join(event["sources"]))
     # Only quakes still inside the look-back window can come up again; older keys are dropped.
@@ -392,6 +423,7 @@ def check_missed(config, emulator, health, reported, lat, lon):
     reported.clear()
     reported.update(recent)
     reported_path(config["name"]).write_text(json.dumps(recent))
+    return [event for event, km, verdict in findings if verdict == "missed"]
 
 
 def parse_position(text):
@@ -934,10 +966,10 @@ def setup(args):
         config["follow"] = True
         config["location_url"] = location_url
     if args.no_android:
-        if args.follow:
-            sys.exit("--no-android takes fixed places only for now: a receptor that follows still needs the emulator.")
         fetch_client()
         config = {key: value for key, value in config.items() if key not in ("avd", "port")} | {"android": False}
+        if args.no_witness or existing.get("witness") is False:
+            config["witness"] = False
     else:
         prepare_emulator(args.name, config)
     config_path(args.name).write_text(json.dumps(config, indent=2) + "\n")
@@ -959,6 +991,9 @@ Then start it, and leave it running:
 """)
     if args.no_android and not NO_ANDROID_SENDS_ALERTS:
         print(NO_ANDROID_YET)
+    if config.get("witness") is False:
+        print("No witness login on this computer: nothing proves that Google's channel still works between quakes.\n"
+              "Only the check against the quake catalogs remains, and it finds a silent channel only after a quake.\n")
     if args.follow:
         link = owntracks_link(location_url, args.name)
         sent = post_notice(notify_url, config["notify_token"], "Toca aquí con OwnTracks instalado para que Canarito "
@@ -1387,21 +1422,84 @@ def receptors_without_android():
     return found
 
 
-def client_home():
-    """The client's own folder: its identities, its evidence and its lock. Never topic.py's `topic/`: two clients on
+def client_home(identity_set=CLIENT_IDENTITY_SET):
+    """A client's own folder: its identities, its evidence and its lock. Never topic.py's `topic/`: two clients on
     one identity make Google drop one of them."""
-    return CONFIG_DIR / "topic-rust" / CLIENT_IDENTITY_SET
+    return CONFIG_DIR / "topic-rust" / identity_set
 
 
-def start_client(cells_path):
-    """The listener without Android, following cells.txt. `setup --no-android` put it next to the configs."""
+def start_client(cells_path, identity_set):
+    """The listener without Android, following a cells file. `setup --no-android` put it next to the configs."""
     return subprocess.Popen([str(CONFIG_DIR / "canarito-topic"), "listen", "--cells", str(cells_path),
-                             "--identity-set", CLIENT_IDENTITY_SET], env={**os.environ, "CANARITO_HOME": str(CONFIG_DIR)})
+                             "--identity-set", identity_set], env={**os.environ, "CANARITO_HOME": str(CONFIG_DIR)})
+
+
+class ClientProcess:
+    """One canarito-topic process, started again a minute after it stops, and the new lines of its evidence. The lines
+    an earlier process wrote say nothing about this one."""
+
+    def __init__(self, cells_path, identity_set):
+        self.cells_path, self.identity_set = cells_path, identity_set
+        self.evidence = client_home(identity_set) / "evidence.jsonl"
+        try:
+            stat = self.evidence.stat()
+            self.position = (stat.st_ino, stat.st_size)
+        except FileNotFoundError:
+            self.position = (None, 0)
+        # Started from the first look: one that cannot start (missing, not executable) is retried and reaches the
+        # admin link as not listening, never a quiet exit.
+        self.process, self.started_at = None, -RESTART_EVERY_S
+
+    def keep_running(self, mono):
+        """What ended the process or kept it from starting since the last call, or None. A process that ended took its
+        logins with it, and a killed client writes no last line."""
+        exit_code = self.process.poll() if self.process is not None else None
+        stopped = None
+        if exit_code is not None:
+            stopped = f"exit {exit_code}"
+            log(f"the {self.identity_set} client stopped ({stopped}); starting it again")
+            self.process = None
+        if self.process is None and mono - self.started_at >= RESTART_EVERY_S:
+            self.started_at = mono
+            try:
+                self.process = start_client(self.cells_path, self.identity_set)
+            except OSError as error:
+                stopped = stopped or str(error)
+                log(f"could not start the {self.identity_set} client: {error}")
+        return stopped
+
+    def new_lines(self):
+        lines, self.position = shared.read_new_lines(self.evidence, self.position)
+        return lines
+
+    def stop(self):
+        if self.process is not None:
+            self.process.terminate()
 
 
 def send_soon(work):
     """Every send of the run without Android goes on its own: an alert never waits for a notice, a link or a relay."""
     threading.Thread(target=work, daemon=True).start()
+
+
+NOTICE_LINES = {}  # link -> the queue of its notices, each emptied by a thread of its own
+NOTICE_LINES_LOCK = threading.Lock()
+
+
+def post_in_order(url, token, text, priority):
+    """Notices to one link go one after the other: a problem and its end arrive in the order they were told. Alerts never
+    wait behind them: they have their own way out."""
+    with NOTICE_LINES_LOCK:
+        if url not in NOTICE_LINES:
+            NOTICE_LINES[url] = queue.Queue()
+            threading.Thread(target=post_from, args=(url, NOTICE_LINES[url]), daemon=True).start()
+    NOTICE_LINES[url].put((token, text, priority))
+
+
+def post_from(url, line):
+    while True:
+        token, text, priority = line.get()
+        post_notice(url, token, text, priority)
 
 
 def notice_sender(config):
@@ -1411,7 +1509,7 @@ def notice_sender(config):
         if audience == "family" and not NO_ANDROID_SENDS_ALERTS:
             log(f"not for the family while nothing is sent to them: {text}")  # "coverage is back" would be false
             return
-        send_soon(lambda: post_notice(links[audience], config.get("notify_token"), text, priority))
+        post_in_order(links[audience], config.get("notify_token"), text, priority)
     return send
 
 
@@ -1440,18 +1538,39 @@ def send_to_link(config, title, body, health):
     return False
 
 
-class AlertsWithoutAndroid:
-    """From one decoded alert to each receptor it concerns, by shared.py's rule (topic.Decider): its alert link and its
-    paired phones, each on its own. The Decider tells each receptor once per quake, however many logins heard it."""
+class ReceptorsWithoutAndroid:
+    """What run knows about each receptor without Android: where it is, whether it can get alerts, and what it was sent.
+    An alert goes to each receptor it concerns by shared.py's rule (topic.Decider): its alert link and its paired phones,
+    each on its own. The Decider tells each receptor once per quake, however many logins heard it."""
 
-    def __init__(self, receptors, healths):
-        import topic
-        self.by_name, self.healths = {config["name"]: config for config in receptors}, healths
+    def __init__(self, configs, healths, now):
+        self.configs, self.healths = configs, healths
         self.devices = appserver.Devices(CONFIG_DIR)
-        self.decider = topic.Decider([{"name": config["name"], "lat": config["lat"], "lon": config["lon"]}
-                                      for config in receptors])
+        self.places = {}
+        for config in configs:
+            saved = read_status(config["name"]).get("position") if config.get("follow") else None
+            # Until the phone sends a position, a following receptor is where it was last, or where setup put it.
+            self.places[config["name"]] = tuple(saved) if isinstance(saved, list) and len(saved) == 2 else (
+                config["lat"], config["lon"])
+        self.decider = topic.Decider([])
+        self.place_decider()
+        self.heard = []  # when each live earthquake alert came, for the missed-quake check
+        self.missed_until = dict.fromkeys(self.places, 0)
+        self.shown = dict.fromkeys(self.places, (False, False))  # (listening, covered) as the status file has them
+        self.uncovered_since = dict.fromkeys(self.places, now)
+        self.moved_at = dict.fromkeys(self.places)
+        self.pinged_at = dict.fromkeys(self.places, 0.0)
+        self.position_at = dict.fromkeys(self.places, now)
+        self.app_position_at = dict.fromkeys(self.places, now)
+        self.incoming = {name: [] for name in self.places}
+        self.invalid = {name: [] for name in self.places}
+
+    def place_decider(self):
+        self.decider.set_places([{"name": name, "lat": lat, "lon": lon} for name, (lat, lon) in self.places.items()])
 
     def on_alert(self, alert, received):
+        if alert.get("kind") == "earthquake" and alert.get("mode") == "live":
+            self.heard = [*(at for at in self.heard if received - at < 2 * catalogs.LOOK_BACK_S), received]
         if not NO_ANDROID_SENDS_ALERTS:
             return
         try:
@@ -1460,8 +1579,9 @@ class AlertsWithoutAndroid:
             for health in self.healths.values():
                 health.note("alert_failed", error=f"{type(failure).__name__}: {failure}")
             return
+        by_name = {config["name"]: config for config in self.configs}
         for decision in decisions:
-            self.send(self.by_name[decision["place"]], alert, decision["level"], decision["status"] == "late", received)
+            self.send(by_name[decision["place"]], alert, decision["level"], decision["status"] == "late", received)
 
     def send(self, config, alert, level, late, received):
         name, health, language = config["name"], self.healths[config["name"]], config.get("language", "es")
@@ -1474,10 +1594,111 @@ class AlertsWithoutAndroid:
         send_soon(lambda: send_to_link(config, title, body, health))
         send_soon(lambda: appserver.deliver_alert(self.devices, lambda: appserver.load_relay(CONFIG_DIR), health, name,
                                                   phone, lambda ok: set_relay_ok(name, ok)))
-        try:
-            appserver.keep_proof(reliability_files(name), int(received), "alert")
-        except OSError as error:
-            health.problem("reliability", error=error)
+
+    def prove(self, at, by):
+        """Something really came through Google's channel: any alert, on any cell, the witness areas' too."""
+        for name, health in self.healths.items():
+            try:
+                appserver.keep_proof(reliability_files(name), at, by)
+            except OSError as error:
+                health.problem("reliability", error=error)
+
+    def admins(self):
+        """One receptor's Health per admin link: a notice about this computer, not about one receptor, reaches each
+        admin once."""
+        first = {}
+        for config in self.configs:
+            first.setdefault(config.get("admin_url") or config["notify_url"], self.healths[config["name"]])
+        return list(first.values())
+
+    def check_proof(self, now, started):
+        """Calm and a silent channel look the same from here, so this goes to the admin and never to the phones."""
+        proofs = [reliability_files(name).read_proof() for name in self.healths]
+        silent_s = now - max((proof["at"] for proof in proofs if proof), default=started)
+        for health in self.admins():
+            if silent_s >= UNPROVEN_S:
+                health.problem("unproven", days=int(silent_s // 86400))
+            else:
+                health.clear("unproven")
+
+    def location_message(self, name):
+        """What follow_locations calls with each message of a following receptor's location link."""
+        def heard(text):
+            try:
+                position = parse_position(text)
+            except ValueError as error:
+                self.invalid[name].append(str(error))
+                return
+            if position:
+                self.incoming[name].append(position)
+        return heard
+
+    def follow(self, config, now):
+        """One look at where a following receptor's person is. Returns whether it moved: its new cells are then
+        listened to with a login of their own, and its old ones stay until that login has answered."""
+        name, health = config["name"], self.healths[config["name"]]
+        from_app = read_app_position(name)
+        if from_app and from_app[2] > self.app_position_at[name]:
+            self.app_position_at[name] = from_app[2]
+            self.incoming[name].append((round(from_app[0], 2), round(from_app[1], 2)))
+        moved = False
+        while self.incoming[name]:
+            position = self.incoming[name].pop(0)
+            self.position_at[name] = now
+            health.clear("location_stale")
+            health.clear("location_invalid")
+            if position != self.places[name]:
+                log(f"{name} moves to {position[0]}, {position[1]}")
+                self.places[name], self.moved_at[name], moved = position, now, True
+        if moved:
+            self.place_decider()
+            write_status(name, position=list(self.places[name]))
+        if self.invalid[name]:
+            health.problem("location_invalid", error=self.invalid[name][-1])
+            self.invalid[name].clear()
+        if now - self.position_at[name] > NO_POSITION_AFTER_S:
+            health.problem("location_stale")
+        return moved
+
+    def look(self, config, live, now):
+        """Covered while a live login holds the cell of its place now, it sends alerts, and no quake it surely should
+        have heard went unheard."""
+        name, health = config["name"], self.healths[config["name"]]
+        listening = topic.cell_token(*self.places[name]) in live
+        covered = listening and NO_ANDROID_SENDS_ALERTS and now >= self.missed_until[name]
+        alive_path(name).write_text(str(now))
+        if (listening, covered) != self.shown[name]:
+            self.shown[name] = (listening, covered)
+            write_status(name, covered=covered, listening=listening)
+        if listening:
+            self.uncovered_since[name] = self.moved_at[name] = None
+            health.clear("no_channel")
+            if config.get("heartbeat_url") and now - self.pinged_at[name] >= HEARTBEAT_EVERY_S:
+                self.pinged_at[name] = now
+                threading.Thread(target=ping, args=(config["heartbeat_url"],), daemon=True).start()
+        else:
+            self.uncovered_since[name] = self.uncovered_since[name] or now
+            wait = MOVE_NOTICE_AFTER_S if self.moved_at[name] is not None else NO_CHANNEL_AFTER_S
+            if now - self.uncovered_since[name] > wait:
+                health.problem("no_channel")
+        tell_alerts_here(health, *self.places[name])
+        keep_reliability(name, health, False)
+        health.tick()
+
+    def check_missed(self, reported):
+        """One round of the missed-quake check, each receptor at its place now. A quake it surely should have heard and
+        that came on no login keeps it from reading as covered for MISSED_WINDOW_S after the quake, as on the shared
+        server. There are no later notices from Google here, only the alerts."""
+        for config in self.configs:
+            name, health = config["name"], self.healths[config["name"]]
+            try:
+                missed = report_missed(config, health, reported[name], *self.places[name], self.heard, [])
+            except Exception as failure:  # noqa: BLE001 - only this check sees a deaf channel: its failure is told
+                health.problem("missed_check", error=f"{type(failure).__name__}: {failure}")
+                continue
+            health.clear("missed_check")
+            for event in missed:
+                self.missed_until[name] = max(self.missed_until[name], event["time"] + shared.MISSED_WINDOW_S)
 
 
 def listening_lines(texts, names, now):
@@ -1508,13 +1729,38 @@ def start_relay_check(name, health, devices):
     threading.Thread(target=loop, daemon=True).start()
 
 
+def start_missed_check(receptors):
+    """Every MISSED_CHECK_EVERY_S, away from the loop that reads the alerts: the catalogs can take a minute."""
+    reported = {}
+    for name in receptors.places:
+        try:
+            reported[name] = dict(json.loads(reported_path(name).read_text()))
+        except (OSError, ValueError, TypeError):
+            reported[name] = {}
+
+    def loop():
+        while True:
+            time.sleep(MISSED_CHECK_EVERY_S)
+            try:
+                receptors.check_missed(reported)
+            except Exception as error:  # a broken check must say so, not die quietly
+                log(f"MISSED CHECK ERROR: {error!r}")
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def witness_cells_file():
+    """The witness areas, in the cells file of their own client. Raises OSError without the list."""
+    tokens = [line.strip() for line in WITNESS_CELLS.read_text().splitlines() if not line.startswith("#")]
+    path = CONFIG_DIR / "witness-cells.txt"
+    path.write_text("".join(f"{token}\n" for token in tokens if token))
+    return path
+
+
 def run_without_android():
-    """Every receptor set up with --no-android, in one process. One client listens to all their cells, and a receptor
-    is covered while a live login of that client holds the cell of its place."""
+    """Every receptor set up with --no-android, in one process. One client listens to all their cells and a second one
+    to the witness areas. A receptor is covered while a live login of the first holds the cell of its place."""
     import fcntl
     import signal
-    import shared
-    import topic
     lock = open(CONFIG_DIR / "no-android.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1523,89 +1769,87 @@ def run_without_android():
         sys.exit("Another `canarito.py run` already listens for every receptor without Android.")
     if not NO_ANDROID_SENDS_ALERTS:
         log(NO_ANDROID_YET)
-    receptors = receptors_without_android()
-    names = [config["name"] for config in receptors]
-    cells_path = CONFIG_DIR / "cells.txt"
-    shared.Cells(cells_path).refresh([(config["lat"], config["lon"]) for config in receptors])
-    now = time.time()
-    healths = {config["name"]: Health(config, notice_sender(config), time.time) for config in receptors}
-    for config in receptors:
+    configs = receptors_without_android()
+    names = [config["name"] for config in configs]
+    started = now = time.time()
+    healths = {config["name"]: Health(config, notice_sender(config), time.time) for config in configs}
+    receptors = ReceptorsWithoutAndroid(configs, healths, now)
+    for config in configs:
         try:
             last_alive = float(alive_path(config["name"]).read_text())
         except (OSError, ValueError):
             last_alive = None
         down_notice(healths[config["name"]], last_alive, now, boot_time())
-        write_status(config["name"], covered=False, listening=False, asleep=False, draining=False, follow=False,
-                     notify_url=config["notify_url"])
-    start_watchdog(receptors[0], healths[names[0]], names)
-    alerts = AlertsWithoutAndroid(receptors, healths)
-    for config in receptors:
-        start_relay_check(config["name"], healths[config["name"]], alerts.devices)
-    evidence_path = client_home() / "evidence.jsonl"
-    try:  # an earlier client's lines say nothing about the one that starts now
-        stat = evidence_path.stat()
-        position = (stat.st_ino, stat.st_size)
-    except FileNotFoundError:
-        position = (None, 0)
+        write_status(config["name"], covered=False, listening=False, asleep=False, draining=False,
+                     follow=bool(config.get("follow")), notify_url=config["notify_url"])
+    start_watchdog(configs[0], healths[names[0]], names)
+    for config in configs:
+        start_relay_check(config["name"], healths[config["name"]], receptors.devices)
+    start_missed_check(receptors)
+    followers = [config for config in configs if config.get("follow")]
+    for config in followers:
+        threading.Thread(target=follow_locations, daemon=True, args=(
+            config["location_url"], config.get("notify_token"), receptors.location_message(config["name"]))).start()
+    cells = shared.Cells(CONFIG_DIR / "cells.txt")
+    cells.refresh(receptors.places.values())
+    family = ClientProcess(cells.path, CLIENT_IDENTITY_SET)
+    witness_on = all(config.get("witness") is not False for config in configs)
+    clients = [family]
+    if witness_on:
+        try:
+            clients.append(ClientProcess(witness_cells_file(), WITNESS_IDENTITY_SET))
+        except OSError as error:  # a partial copy of the repository: told as a test connection that never started
+            for health in receptors.admins():
+                health.problem("witness_down", error=error)
     # Stopped by systemd or by hand: a client left running would keep its identities locked from the next one.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    # The loop starts the client, the first time too: one that cannot start (missing, not executable) is retried and
-    # reaches the admin link as not listening, never a quiet exit.
-    state, process, started_at = shared.ListenerState(now), None, -RESTART_EVERY_S
-    was_listening = dict.fromkeys(names, False)
-    uncovered_since = dict.fromkeys(names, now)
-    pinged_at = dict.fromkeys(names, 0.0)
-    looked_at = -LOOK_EVERY_S
+    state = shared.ListenerState(now)
+    looked_at = proof_checked_at = -LOOK_EVERY_S
     try:
         while True:
             now, mono = time.time(), time.monotonic()
-            exit_code = process.poll() if process is not None else None
-            if exit_code is not None:
-                log(f"the client stopped (exit {exit_code}); starting it again")
-                # Its logins ended with it, and a killed client writes no last line.
-                process, state = None, shared.ListenerState(now)
-            if process is None and mono - started_at >= RESTART_EVERY_S:
-                started_at = mono
-                try:
-                    process = start_client(cells_path)
-                except OSError as error:
-                    log(f"could not start the client: {error}")
-            lines, position = shared.read_new_lines(evidence_path, position)
-            for entry in lines:
-                state.see(entry)
-                if entry.get("kind") == "push" and not entry.get("repeated"):
-                    for alert in entry.get("alerts") or ():
-                        alerts.on_alert(alert, entry.get("at") or now)
+            if family.keep_running(mono):
+                state = shared.ListenerState(now)
+            # The witness's end stops only the proof: covered stays, and the family's client goes on.
+            for witness in clients[1:]:
+                stopped = witness.keep_running(mono)
+                for health in receptors.admins() if stopped else ():
+                    health.problem("witness_down", error=stopped)
+            for client in clients:
+                for entry in client.new_lines():
+                    if client is family:
+                        state.see(entry)
+                    elif entry.get("kind") == "login":
+                        for health in receptors.admins():
+                            health.clear("witness_down")
+                    if entry.get("kind") != "push":
+                        continue
+                    received = entry.get("at") or now
+                    # A witness area's alert proves the channel and reaches nobody.
+                    if client is family and not entry.get("repeated"):
+                        for alert in entry.get("alerts") or ():
+                            receptors.on_alert(alert, received)
+                    # After the alert, which waits for no file.
+                    receptors.prove(received, "alert" if client is family else "witness")
             if mono - looked_at < LOOK_EVERY_S:
                 time.sleep(TAIL_EVERY_S)
                 continue
             looked_at = mono
-            live = state.live_cells(now) if process is not None else set()
-            for config in receptors:
-                name, health = config["name"], healths[config["name"]]
-                listening = topic.cell_token(config["lat"], config["lon"]) in live
-                alive_path(name).write_text(str(now))
-                if listening != was_listening[name]:
-                    was_listening[name] = listening
-                    write_status(name, covered=listening and NO_ANDROID_SENDS_ALERTS, listening=listening)
-                if listening:
-                    uncovered_since[name] = None
-                    health.clear("no_channel")
-                    if config.get("heartbeat_url") and now - pinged_at[name] >= HEARTBEAT_EVERY_S:
-                        pinged_at[name] = now
-                        threading.Thread(target=ping, args=(config["heartbeat_url"],), daemon=True).start()
-                else:
-                    uncovered_since[name] = uncovered_since[name] or now
-                    if now - uncovered_since[name] > NO_CHANNEL_AFTER_S:
-                        health.problem("no_channel")
-                keep_reliability(name, health, False)
-                health.tick()
-            maybe_daily(receptors[0], healths[names[0]], now, names, "daily-no-android.sent",
+            moved = [receptors.follow(config, now) for config in followers]  # every follower looked at, every time
+            if any(moved):
+                cells.refresh(receptors.places.values())
+            live = state.live_cells(now) if family.process is not None else set()
+            for config in configs:
+                receptors.look(config, live, now)
+            if witness_on and mono - proof_checked_at >= PROOF_CHECK_EVERY_S:
+                proof_checked_at = mono
+                receptors.check_proof(now, started)
+            maybe_daily(configs[0], healths[names[0]], now, names, "daily-no-android.sent",
                         daily_lines if NO_ANDROID_SENDS_ALERTS else listening_lines)
             time.sleep(TAIL_EVERY_S)
     finally:
-        if process is not None:
-            process.terminate()
+        for client in clients:
+            client.stop()
         lock.close()
 
 
@@ -1801,6 +2045,8 @@ def main(argv=None):
     setup_parser.add_argument("--language", choices=("es", "en"), default="es")
     # Hidden until it sends alerts too (cn-agu.11.3); the last patch of cn-agu.11 makes it the default.
     setup_parser.add_argument("--no-android", action="store_true", help=argparse.SUPPRESS)
+    # Hidden with --no-android until cn-agu.11.5 writes the docs: this computer makes no witness login.
+    setup_parser.add_argument("--no-witness", action="store_true", help=argparse.SUPPRESS)
     setup_parser.set_defaults(handler=setup)
 
     run_parser = commands.add_parser("run", help="start the receptor and keep it alive (foreground)")
