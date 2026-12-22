@@ -16,6 +16,11 @@ const RESPONSE_HEADERS = ["content-type", "retry-after"];
 // Under the app's own 15 s (ServerClient.swift), so the app gets an answer it can read instead of a timeout of its own.
 const TIMEOUT_MS = 12_000;
 
+// Every route of the server and the relay, and every call any app version makes, is under /v1/ (test.mjs reads them
+// from their code). Anything else is a web scanner: answered here as the server would, so it never uses up the
+// Lambda's concurrency while a phone is joining.
+const ROUTES = "/v1/";
+
 const fail = (status, error) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 
 const picked = (headers, names) => new Headers(names.filter((name) => headers.has(name)).map((name) => [name, headers.get(name)]));
@@ -23,7 +28,7 @@ const picked = (headers, names) => new Headers(names.filter((name) => headers.ha
 async function forward(request, env) {
   const url = new URL(request.url);
   const originName = ORIGIN_OF_HOST[url.hostname];
-  if (!originName) return fail(404, "not_found");
+  if (!originName || !url.pathname.startsWith(ROUTES)) return fail(404, "not_found");
 
   const headers = picked(request.headers, REQUEST_HEADERS);
   if (originName === "SERVER_ORIGIN") {

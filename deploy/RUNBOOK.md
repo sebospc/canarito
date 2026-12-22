@@ -319,6 +319,11 @@ an hour per address, and without it every phone in the world would share Cloudfl
 sha256, `ForwarderKeyHash`, the server's `FORWARDER_KEY_HASH`. Earthquake alerts and wakes do not pass here: they go
 from AWS to Apple.
 
+Only paths under `/v1/` are passed on: every route of the server and the relay, and every call any app version makes,
+is there (`forwarder/test.mjs` reads them from the code). The Worker answers anything else itself with
+`{"error":"not_found"}` 404, as the server would, so web scanners (`/.env`, `/.git/config`, `/robots.txt`) do not use
+up the server's calls. Scanners that call the function URLs directly do not pass here.
+
 ### Check without deploying
 
     node forwarder/test.mjs
@@ -354,14 +359,26 @@ The site's Worker, `canarito-landing`, is not touched.
 
        curl -s -w ' %{http_code}\n' https://api.canarito.app/v1/status                           # {"error":"bad_key"} 401
        curl -s -w ' %{http_code}\n' -X POST https://relay.canarito.app/v1/push -d '{}'           # {"error":"bad_signature"} 401
+       curl -s -w ' %{http_code}\n' https://api.canarito.app/.env                                 # {"error":"not_found"} 404
 
-   An HTML page instead of JSON is Cloudflare answering, not us: look at the two dashboard settings above. Then, once
+   The last one is answered by the Worker: `aws logs tail /aws/lambda/canarito-server --since 5m` shows no
+   `GET /.env` line for it. An HTML page instead of JSON is Cloudflare answering, not us: look at the two dashboard
+   settings above. Then, once
    the stack has the hash, 11 joins as in section 4 check 2 (through `https://api.canarito.app`) give ten 200 and one
    429 from one computer, and a twelfth from another network gives 200. Remove each with its `DELETE`.
 4. On the day of the store build, fill in `policyStart` in
    `ios/CanaritoCore/Sources/CanaritoCore/SharedServer.swift` as that comment says. It is the only place: the privacy
    page takes its day from there. Then `python3 site/build.py`, with no `--draft`, must end with 0, and the site goes
    live the same day. While it is empty, that command writes nothing and a Release build of the app does not compile.
+
+### New Worker code, once it is live (each time only with the owner's yes)
+
+From `forwarder/`:
+
+    node test.mjs && npx wrangler deploy
+
+A code deploy leaves the three secrets as they are. Then the three checks of step 3 above. To go back, deploy the
+previous commit's `worker.mjs` the same way.
 
 ### Moving to a new server
 

@@ -91,6 +91,32 @@ test("a server that does not answer is a 502 or a 504 the app reads as try later
   assert.deepEqual([unset.response.status, unset.sent], [502, []]);
 });
 
+/** The quoted paths in a file of the repo: the routes it answers or the calls it makes. */
+const pathsIn = (file) => [...readFileSync(new URL(`../${file}`, import.meta.url), "utf8").matchAll(/"(\/[A-Za-z0-9_.\/-]+)"/g)].map(([, path]) => path);
+
+test("every route of the server and the relay, and every call of the app, gets through", async () => {
+  const routes = new Set(["shared.py", "relay/handler.js", "ios/CanaritoCore/Sources/CanaritoAdapters/ServerClient.swift"].flatMap(pathsIn));
+  for (const known of ["/v1/register", "/v1/push", "/v1/handles"]) assert.ok(routes.has(known), `${known} was not read`);
+  for (const host of ["api.canarito.app", "relay.canarito.app"]) {
+    for (const path of routes) {
+      const { response, sent } = await through(`https://${host}${path}?x=1`, { method: "POST", body: "{}" });
+      assert.equal(sent.length, 1, `${host}${path} did not reach its origin`);
+      assert.equal(response.status, 200);
+      mock.restoreAll();
+    }
+  }
+});
+
+test("a web scanner's path is answered here, with no call behind it", async () => {
+  for (const path of ["/", "/.env", "/.git/config", "/robots.txt", "/js/app.js", "/wp-login.php", "/v1", "/v1/../.env", "/V1/status"]) {
+    for (const host of ["api.canarito.app", "relay.canarito.app"]) {
+      const { response, sent } = await through(`https://${host}${path}`);
+      assert.deepEqual([response.status, await response.json(), sent], [404, { error: "not_found" }, []], `${host}${path}`);
+      mock.restoreAll();
+    }
+  }
+});
+
 test("a host that is not one of the two names goes nowhere", async () => {
   const { response, sent } = await through("https://canarito-forwarder.example.workers.dev/v1/status");
   assert.deepEqual([response.status, sent], [404, []]);
