@@ -114,6 +114,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     #if DDP
+    /// The last sentence home gave VoiceOver, as posted (cn-9y1).
+    nonisolated(unsafe) static var lastAnnouncement = ""
+
     /// What ddp cannot do from outside, for tools/ddp_run.py: a wake push that arrives with the app in the
     /// background and whose status read fails late, or a background refresh that iOS ends early.
     nonisolated func addDdpCommands() {
@@ -122,6 +125,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             return true
         }
         AgentDDP.state("failed-while-open", get: { FakeGateway.failedWhileOpen })
+        AgentDDP.state("last-announcement", get: { AppDelegate.lastAnnouncement })
+        AgentDDP.command("fake-status") { params in
+            FakeGateway.statusChanges = params.compactMapValues { $0 as? Bool }
+            return true
+        }
         AgentDDP.state("failing-read-began-away", get: { FakeGateway.failingReadBeganAway })
         AgentDDP.command("cut-next-background-refresh") { params in
             let limit = params["after"] as? Double ?? 2

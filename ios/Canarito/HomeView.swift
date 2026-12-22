@@ -62,8 +62,12 @@ struct HomeView: View {
         }
         .foregroundStyle(Brand.text)
         .sensoryFeedback(trigger: look.pulses) { _, covered in covered ? .success : .warning }
-        .onChange(of: look.title) { _, title in
-            AccessibilityNotification.Announcement("\(title). \(look.detail ?? "")").post()
+        // The whole sentence, not the title: one problem can follow another with the same title, and only the detail differs.
+        .onChange(of: ScreenText.announcement(title: look.title, detail: look.detail)) { _, words in
+            AccessibilityNotification.Announcement(words).post()
+            #if DDP
+            AppDelegate.lastAnnouncement = words
+            #endif
         }
     }
 
@@ -304,7 +308,7 @@ struct ServerWeekView: View {
     }
 
     private static func words(_ seconds: TimeInterval) -> String {
-        Duration.seconds(max(seconds, 60)).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 2))
+        ScreenText.numbersKeptWithUnits(Duration.seconds(max(seconds, 60)).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 2)))
     }
 
     private func evidenceSection(_ week: ServerWeek) -> some View {
@@ -418,9 +422,9 @@ struct Look {
 
     var symbol: String
     var tint: Color
-    /// Already in the phone's language: the title on home measures its words (cn-e2k).
+    // Already in the phone's language: the title measures its words (cn-e2k), and VoiceOver gets both as on the screen (cn-9y1).
     var title: String
-    var detail: LocalizedStringKey?
+    var detail: String?
     var action: Action?
     var pulses = false
 
@@ -428,13 +432,13 @@ struct Look {
     init(_ state: HomeState, receptor: String?) {
         switch state {
         case .notSetUp, .checking:
-            let detail: LocalizedStringKey = if receptor == nil { "Hablando con el servidor de Canarito." } else { "Hablando con tu servidor." }
+            let detail: LocalizedStringResource = if receptor == nil { "Hablando con el servidor de Canarito." } else { "Hablando con tu servidor." }
             self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Comprobando", detail: detail)
         case .starting:
             self.init(symbol: "arrow.triangle.2.circlepath", tint: Brand.textSecondary, title: "Empezando a escuchar tu zona",
                       detail: "El servidor de Canarito tarda más o menos un minuto. Hasta entonces no te llegarán avisos. Esta pantalla cambia sola.")
         case .covered:
-            let detail: LocalizedStringKey = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
+            let detail: LocalizedStringResource = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
             self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)
         case .noAlertsInCountry:
             self.init(symbol: "shield.slash", tint: Brand.canary, title: "Aquí no te llegarán avisos",
@@ -454,7 +458,7 @@ struct Look {
             // Shown by AlertView; kept for completeness.
             self.init(symbol: "exclamationmark.triangle.fill", tint: Brand.coral, title: "Aviso de sismo")
         case .error(.notificationsOff):
-            let detail: LocalizedStringKey = if let receptor {
+            let detail: LocalizedStringResource = if let receptor {
                 "Te cubre el receptor «\(receptor)». Mientras Canarito esté abierto, aquí verás y oirás los avisos."
             } else {
                 "Te cubre el servidor de Canarito. Mientras Canarito esté abierto, aquí verás y oirás los avisos."
@@ -503,12 +507,12 @@ struct Look {
         }
     }
 
-    private init(symbol: String, tint: Color, title: LocalizedStringResource, detail: LocalizedStringKey? = nil, action: Action? = nil,
+    private init(symbol: String, tint: Color, title: LocalizedStringResource, detail: LocalizedStringResource? = nil, action: Action? = nil,
                  pulses: Bool = false) {
         self.symbol = symbol
         self.tint = tint
         self.title = String(localized: title)
-        self.detail = detail
+        self.detail = detail.map { String(localized: $0) }
         self.action = action
         self.pulses = pulses
     }

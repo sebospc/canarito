@@ -204,5 +204,45 @@ class DdpRunTest(unittest.TestCase):
             self.assertEqual(1, self.run_it("do", command)[0])
 
 
+class AnnouncementFlowTest(unittest.TestCase):
+    """cn-9y1's flow against a fake ddp: the sentences the app posted decide PROVED or NOT PROVED."""
+
+    class FakeDdp:
+        def __init__(self, said):
+            self.said, self.calls, self.screen = list(said), [], ""
+
+        def must(self, *words):
+            self.calls.append(" ".join(words))
+            if words[:3] == ("state", "get", "last-announcement"):
+                return json.dumps(self.said.pop(0))
+            if words[0] == "tap":
+                self.screen = ddp_run.RECEPTOR_DOWN
+            return ""
+
+        @contextlib.contextmanager
+        def away(self, seconds):
+            yield
+            self.screen = ddp_run.RELAY_DOWN
+
+        def shows(self, text, seconds):
+            return text in self.screen
+
+    def test_the_title_and_the_detail_as_on_screen_also_when_only_the_detail_changes(self):
+        ddp = self.FakeDdp([ddp_run.SAID_COVERED, ddp_run.SAID_RECEPTOR_DOWN])
+        ddp_run.announcement(ddp, "SIM-1")
+        self.assertIn('run fake-status {"relay_ok": false}', ddp.calls)
+        self.assertEqual(['run fake-status {"receptor_up": false}', "tap action"], ddp.calls[-3:-1])
+
+    def test_a_key_read_out_as_code_is_not_proved(self):
+        ddp = self.FakeDdp(['Avisos activos. LocalizedStringKey(key: "Te cubre el servidor de Canarito.", hasFormatting: false)'])
+        with self.assertRaisesRegex(ddp_run.NotProved, "from Comprobando to covered"):
+            ddp_run.announcement(ddp, "SIM-1")
+
+    def test_a_detail_that_changed_unsaid_is_not_proved(self):
+        relay = "Los avisos pueden no llegar. El servidor de Canarito no logra enviar avisos a los iPhone. Vuelve a mirar en unos minutos."
+        with self.assertRaisesRegex(ddp_run.NotProved, "same title"):
+            ddp_run.announcement(self.FakeDdp([ddp_run.SAID_COVERED, relay]), "SIM-1")
+
+
 if __name__ == "__main__":
     unittest.main()

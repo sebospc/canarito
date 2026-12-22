@@ -31,6 +31,15 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         return #","last_7_days":{"label":"stable","since":1,"percent_up":100,"outage_count":0,"outages":[],"proven":null}"#
     }
 
+    /// ddp's `fake-status`: fields of the covered answer to turn, as `{"relay_ok": false}`. Each call replaces the last.
+    nonisolated(unsafe) static var statusChanges: [String: Bool] = [:]
+
+    private static var coveredStatus: String {
+        statusChanges.reduce(#"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true\#(week)}"#) { body, change in
+            body.replacingOccurrences(of: "\"\(change.key)\":true", with: "\"\(change.key)\":\(change.value)")
+        }
+    }
+
     static func answer(method: String, path: String) -> (status: Int, body: String) {
         switch (method, path) {
         case ("POST", "/v1/handles"): (200, #"{"handle":"fake-handle"}"#)
@@ -39,7 +48,7 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         case ("PUT", "/v1/device"), ("DELETE", "/v1/device"), ("POST", "/v1/position"), ("POST", "/v1/test"): (204, "")
         case ("GET", "/v1/status") where !isListening:
             (200, #"{"receptor":"canarito","covered":false,"receptor_up":true,"relay_ok":true,"following":true,"listening":false,"channel_ok":true}"#)
-        case ("GET", "/v1/status"): (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true\#(week)}"#)
+        case ("GET", "/v1/status"): (200, coveredStatus)
         default: (404, #"{"error":"bad_request"}"#)
         }
     }

@@ -202,7 +202,40 @@ def cut_read(ddp: Ddp, device: str) -> None:
         raise NotProved("a background refresh that iOS cut short sent no warning")
 
 
-FLOWS = {"old-background-read": old_read, "cut-background-read": cut_read}
+# What VoiceOver must hear, word for word: the title and the detail as home shows them (cn-9y1). Spanish, as join().
+SAID_COVERED = "Avisos activos. Te cubre el servidor de Canarito."
+RELAY_DOWN, RECEPTOR_DOWN = "no logra enviar avisos", "no está recibiendo alertas"
+SAID_RECEPTOR_DOWN = ("Los avisos pueden no llegar. El servidor de Canarito no está recibiendo alertas ahora. "
+                      "Vuelve a mirar en unos minutos.")
+
+
+def announcement(ddp: Ddp, device: str) -> None:
+    """cn-9y1: when home's state changes, VoiceOver gets its title and detail as the screen shows them, also when one problem
+    follows another with the same title. Reads the sentence the app posted; hearing it needs VoiceOver, which ddp has not."""
+    def said() -> str:
+        out = ddp.must("state", "get", "last-announcement", "--json").strip()
+        try:
+            return json.loads(out)
+        except ValueError:
+            return out
+    # join() went from "Comprobando" to covered: a change of title.
+    if (first := said()) != SAID_COVERED:
+        raise NotProved(f"from Comprobando to covered it said {first!r}")
+    ddp.must("run", "fake-status", json.dumps({"relay_ok": False}))
+    with ddp.away(1):
+        pass
+    if not ddp.shows(RELAY_DOWN, 20):
+        raise Broken("the relay problem did not come")
+    # Retry reads the status with no "Comprobando" in between: only the detail changes, the title stays.
+    ddp.must("run", "fake-status", json.dumps({"receptor_up": False}))
+    ddp.must("tap", "action")
+    if not ddp.shows(RECEPTOR_DOWN, 20):
+        raise Broken("the receptor problem did not come")
+    if (last := said()) != SAID_RECEPTOR_DOWN:
+        raise NotProved(f"from one problem to another with the same title it said {last!r}")
+
+
+FLOWS = {"old-background-read": old_read, "cut-background-read": cut_read, "announcement": announcement}
 
 
 def flow(ddp: Ddp, name: str) -> int:
