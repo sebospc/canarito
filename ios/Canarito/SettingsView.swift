@@ -18,7 +18,7 @@ struct SettingsView: View {
                         if isShared {
                             LabeledContent("Servidor") { Text("Servidor de Canarito") }
                         } else {
-                            LabeledContent("Servidor") { Text(verbatim: pairing.serverHost) }
+                            LabeledContent("Servidor") { AddressText(text: pairing.serverHost) }
                             LabeledContent("Receptor") { Text(verbatim: pairing.receptor) }
                         }
                         if case .ok(let status, _) = model.status {
@@ -32,7 +32,8 @@ struct SettingsView: View {
                         Text("Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.")
                         Text("Al relé: el token que Apple da a tu iPhone para recibir avisos, al empezar y cada vez que cambia. El aviso pasa por él hacia Apple. No guarda nada.")
                         Text("Todo lo que la app envía pasa antes por Cloudflare, que lo reenvía y ve tu dirección IP y el contenido.")
-                        Text("El responsable del servidor de Canarito es \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
+                        Text("El responsable del servidor de Canarito es \(shared.operatorName), \(shared.operatorPlace).")
+                        OperatorContact(shared: shared)
                         if let proof = model.consentLog.acceptance(of: shared) {
                             // The time goes first: "9:50 a.m." at the end would put two periods together.
                             Text("El \(proof.at.formatted(date: .long, time: .shortened)) aceptaste la política del \(proof.policyDate.formatted(date: .long, time: .omitted)).")

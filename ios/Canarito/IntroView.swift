@@ -89,8 +89,9 @@ struct ConsentView: View {
                     }
                     Text("Para avisarte de los sismos donde estás, el servidor de Canarito guarda tu posición redondeada a 1 km, un identificador para enviarte notificaciones y una huella de este iPhone. No guarda tu nombre, tu correo ni tu IP.")
                     Text("Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más.")
-                    Text("Lo administra \(shared.operatorName), \(shared.operatorPlace). Correo \(shared.email), teléfono \(shared.phone).")
-                    Text("Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a \(shared.email).")
+                    Text("Lo administra \(shared.operatorName), \(shared.operatorPlace).")
+                    OperatorContact(shared: shared)
+                    Text("Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a ese correo.")
                     Text("Política vigente desde el \(shared.policyDate.formatted(date: .long, time: .omitted)).")
                         .font(.subheadline).foregroundStyle(Brand.textSecondary)
                     Button { if let url = URL(string: IntroView.privacyLink) { openURL(url) } } label: {

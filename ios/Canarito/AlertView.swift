@@ -156,9 +156,10 @@ struct AlertView: View {
     private var elapsedLine: some View {
         if let occurredAt = alert.occurredAt {
             TimelineView(.periodic(from: now, by: 1)) { context in
+                // A no-break space keeps the number with its unit: at large text "35" and "s ago" fell on two lines (cn-0ld).
                 switch AlertScreen.elapsed(since: occurredAt, now: context.date) {
-                case .seconds(let seconds): Text(screen.kind == .late ? "El sismo ocurrió hace \(seconds) s" : "Ocurrió hace \(seconds) s")
-                case .minutes(let minutes): Text(screen.kind == .late ? "El sismo ocurrió hace \(minutes) min" : "Ocurrió hace \(minutes) min")
+                case .seconds(let seconds): Text(screen.kind == .late ? "El sismo ocurrió hace \(seconds)\u{00A0}s" : "Ocurrió hace \(seconds)\u{00A0}s")
+                case .minutes(let minutes): Text(screen.kind == .late ? "El sismo ocurrió hace \(minutes)\u{00A0}min" : "Ocurrió hace \(minutes)\u{00A0}min")
                 }
             }
         }

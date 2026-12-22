@@ -96,7 +96,7 @@ struct HomeView: View {
                 if isShared {
                     Text("Servidor de Canarito").font(.headline)
                 } else {
-                    Text(verbatim: pairing.serverHost).font(.headline)
+                    AddressText(text: pairing.serverHost).font(.headline)
                     Text("Receptor: \(pairing.receptor)").font(.subheadline).foregroundStyle(Brand.textSecondary)
                 }
                 // A problem now goes first: "stable week" under it would read as if nothing was wrong.

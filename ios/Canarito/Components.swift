@@ -1,3 +1,4 @@
+import CanaritoCore
 import SwiftUI
 
 /// The one button look: filled or outlined, 14 pt radius, a pressed state of its own. Reduce Motion
@@ -51,6 +52,94 @@ struct Card<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Brand.surface, in: .rect(cornerRadius: Brand.radius))
+    }
+}
+
+/// An address or a command, which a person reads to type or copy it. It goes to a new line only where the text has a dot,
+/// a slash, an @ or a space, never with a hyphen iOS adds (cn-tec), and a piece wider than the line gets smaller instead of
+/// ending in dots. Takes the font of its place.
+struct AddressText: View {
+    let text: String
+
+    var body: some View {
+        PiecesLayout {
+            ForEach(Array(AddressBreaks.pieces(text).enumerated()), id: \.offset) { _, piece in
+                // One line each: iOS hyphenates only where it breaks a line. 0.1 so that it shrinks and never cuts.
+                Text(verbatim: piece).lineLimit(1).minimumScaleFactor(0.1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: text))
+    }
+}
+
+/// Pieces side by side, and a new row when the next one does not fit. A piece wider than the row has one of its own.
+private struct PiecesLayout: Layout {
+    private struct Row {
+        var pieces: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(fitting: proposal.width ?? .infinity, subviews)
+        return CGSize(width: rows.map(\.width).max() ?? 0, height: rows.map(\.height).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(fitting: bounds.width, subviews) {
+            var x = bounds.minX
+            for (index, size) in row.pieces {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width
+            }
+            y += row.height
+        }
+    }
+
+    /// The first row's baseline, so that LabeledContent puts its label beside the first line of a wrapped address.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline, let first = rows(fitting: bounds.width, subviews).first?.pieces.first else { return nil }
+        return bounds.minY + subviews[first.index].dimensions(in: ProposedViewSize(first.size))[.firstTextBaseline]
+    }
+
+    private func rows(fitting width: CGFloat, _ subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let natural = subviews[index].sizeThatFits(.unspecified)
+            let size = natural.width > width ? subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)) : natural
+            if !row.pieces.isEmpty, row.width + size.width > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.pieces.append((index, size))
+            row.width += size.width
+            row.height = max(row.height, size.height)
+        }
+        if !row.pieces.isEmpty { rows.append(row) }
+        return rows
+    }
+}
+
+/// The Canarito server's email and phone, each under its name: in a sentence iOS could hyphenate the email (cn-tec).
+struct OperatorContact: View {
+    let shared: SharedServer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            line("Correo", shared.email)
+            line("Teléfono", shared.phone)
+        }
+    }
+
+    private func line(_ name: LocalizedStringKey, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.subheadline).foregroundStyle(Brand.textSecondary)
+            AddressText(text: value)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

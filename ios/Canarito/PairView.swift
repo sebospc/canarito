@@ -34,7 +34,13 @@ struct PairView: View {
                 if let invite = model.pendingInvite {
                     confirmation(invite)
                 } else {
-                    Text("En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece.").font(.body)
+                    // The command on a line of its own: inside the sentence iOS hyphenated it, "canari-to.py" (cn-tec).
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("En el computador del servidor ejecuta:")
+                        AddressText(text: "canarito.py pair").monospaced()
+                        Text("Luego escanea el QR que aparece.")
+                    }
+                    .font(.body)
                     QRScanner(height: dynamicTypeSize.isAccessibilitySize ? 200 : 300) { problem = model.receive(link: $0) }
                         .clipShape(.rect(cornerRadius: Brand.radius))
                     Text("¿No puedes escanear? Pega el enlace que muestra el servidor.").font(.subheadline).foregroundStyle(Brand.textSecondary)
@@ -57,7 +63,7 @@ struct PairView: View {
         VStack(alignment: .leading, spacing: 16) {
             Card {
                 Text("¿Vincular este iPhone con este servidor?").font(.headline)
-                Text(verbatim: invite.server.host() ?? invite.server.absoluteString).font(.title3.weight(.semibold))
+                AddressText(text: invite.server.host() ?? invite.server.absoluteString).font(.title3.weight(.semibold))
                 Text("Le enviará tu posición redondeada a 1 km al vincularlo y cada vez que te muevas. Si no lo reconoces, cancela.")
                     .font(.subheadline).foregroundStyle(Brand.textSecondary)
             }
@@ -84,7 +90,7 @@ struct PairView: View {
         case .updateTheApp: "Este código es de una versión más nueva. Actualiza la app."
         case .insecure: "Ese servidor no usa una conexión segura (https). No lo vinculamos."
         case .malformed: "El código está incompleto. Genera otro en el servidor."
-        case .badSecret: "El código ya se usó o venció. Genera otro con `canarito.py pair`."
+        case .badSecret: "El código ya se usó o venció. Genera otro en el servidor."
         case .unreachable: "No llegamos al servidor. Revisa tu conexión y vuelve a intentarlo."
         case .noPushToken: "Este iPhone no pudo registrarse para recibir avisos. Revisa tu conexión y vuelve a intentarlo."
         case .pushRegistrationFailed(let reason): "Apple no dejó registrar este iPhone para recibir avisos (\(reason)). Revisa tu conexión y vuelve a intentarlo."

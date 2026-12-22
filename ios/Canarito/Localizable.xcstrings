@@ -783,6 +783,23 @@
         }
       }
     },
+    "Correo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
+          }
+        }
+      }
+    },
     "Cortes y reinicios que no están en la lista: %lld.": {
       "extractionState": "manual",
       "localizations": {
@@ -1038,19 +1055,19 @@
         }
       }
     },
-    "El código ya se usó o venció. Genera otro con `canarito.py pair`.": {
+    "El código ya se usó o venció. Genera otro en el servidor.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El código ya se usó o venció. Genera otro con `canarito.py pair`."
+            "value": "El código ya se usó o venció. Genera otro en el servidor."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The code was already used or expired. Make another with `canarito.py pair`."
+            "value": "The code was already used or expired. Make another one on the server."
           }
         }
       }
@@ -1123,19 +1140,19 @@
         }
       }
     },
-    "El responsable del servidor de Canarito es %@, %@. Correo %@, teléfono %@.": {
+    "El responsable del servidor de Canarito es %@, %@.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El responsable del servidor de Canarito es %@, %@. Correo %@, teléfono %@."
+            "value": "El responsable del servidor de Canarito es %@, %@."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@."
+            "value": "The Canarito server is the responsibility of %@, %@."
           }
         }
       }
@@ -1480,36 +1497,36 @@
         }
       }
     },
-    "El sismo ocurrió hace %lld min": {
+    "El sismo ocurrió hace %lld min": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El sismo ocurrió hace %lld min"
+            "value": "El sismo ocurrió hace %lld min"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The earthquake happened %lld min ago"
+            "value": "The earthquake happened %lld min ago"
           }
         }
       }
     },
-    "El sismo ocurrió hace %lld s": {
+    "El sismo ocurrió hace %lld s": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El sismo ocurrió hace %lld s"
+            "value": "El sismo ocurrió hace %lld s"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The earthquake happened %lld s ago"
+            "value": "The earthquake happened %lld s ago"
           }
         }
       }
@@ -1531,19 +1548,19 @@
         }
       }
     },
-    "En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece.": {
+    "En el computador del servidor ejecuta:": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece."
+            "value": "En el computador del servidor ejecuta:"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On the server's computer run `canarito.py pair` and scan the QR it shows."
+            "value": "On the server's computer run:"
           }
         }
       }
@@ -1939,19 +1956,19 @@
         }
       }
     },
-    "Lo administra %@, %@. Correo %@, teléfono %@.": {
+    "Lo administra %@, %@.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lo administra %@, %@. Correo %@, teléfono %@."
+            "value": "Lo administra %@, %@."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It is run by %@, %@. Email %@, phone %@."
+            "value": "It is run by %@, %@."
           }
         }
       }
@@ -2003,6 +2020,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alerts may not sound"
+          }
+        }
+      }
+    },
+    "Luego escanea el QR que aparece.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego escanea el QR que aparece."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Then scan the QR it shows."
           }
         }
       }
@@ -2296,36 +2330,36 @@
         }
       }
     },
-    "Ocurrió hace %lld min": {
+    "Ocurrió hace %lld min": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocurrió hace %lld min"
+            "value": "Ocurrió hace %lld min"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Happened %lld min ago"
+            "value": "Happened %lld min ago"
           }
         }
       }
     },
-    "Ocurrió hace %lld s": {
+    "Ocurrió hace %lld s": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocurrió hace %lld s"
+            "value": "Ocurrió hace %lld s"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Happened %lld s ago"
+            "value": "Happened %lld s ago"
           }
         }
       }
@@ -2585,19 +2619,19 @@
         }
       }
     },
-    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@.": {
+    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a ese correo.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@."
+            "value": "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a ese correo."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can see, correct or delete your data and withdraw this permission at any time, with “Leave this server” in Settings or by writing to %@."
+            "value": "You can see, correct or delete your data and withdraw this permission at any time, with “Leave this server” in Settings or by writing to that email."
           }
         }
       }
@@ -3193,6 +3227,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "You get a test alert so you can hear how it sounds."
+          }
+        }
+      }
+    },
+    "Teléfono": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teléfono"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phone"
           }
         }
       }

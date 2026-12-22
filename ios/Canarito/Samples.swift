@@ -87,7 +87,10 @@ enum Samples {
         case "proven": week(.stable, proof: ServerWeek.Proof(at: sentAt - 2 * day, source: .alert))
         case "canary": week(.stable, proof: ServerWeek.Proof(at: sentAt - hour, source: .canary))
         case "intermittent": week(.intermittent, [outage(hour, 600, .channel), outage(6 * hour, 900, .relay), outage(20 * hour, 420, .off)])
-        case "unstable": week(.unstable, [outage(2 * hour, nil, .relay)] + restart + [outage(30 * hour, 26 * hour, .off), outage(4 * day, 2 * hour, .relay)], count: 60)
+        // Every outage has ended: the week sheet opens over a home that says alerts on, and an open one would contradict it (cn-yhh).
+        case "unstable": week(.unstable, [outage(2 * hour, 1500, .relay)] + restart + [outage(30 * hour, 26 * hour, .off), outage(4 * day, 2 * hour, .relay)], count: 60)
+        // An outage still going on, "lasted at least": only under a home that has the problem too (screen week-open).
+        case "open": week(.unstable, [outage(2 * hour, nil, .relay)])
         case "new": week(.new, days: 0.2)
         case "unknown": week(.unknown, days: 3, [outage(hour, 600, .unknown)])
         default: nil

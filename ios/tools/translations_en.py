@@ -39,14 +39,15 @@ EN = {
     "Desvincular de todos modos": "Unlink anyway",
     "Desvincular este iPhone": "Unlink this iPhone",
     "El código está incompleto. Genera otro en el servidor.": "The code is incomplete. Make another one on the server.",
-    "El código ya se usó o venció. Genera otro con `canarito.py pair`.": "The code was already used or expired. Make another with `canarito.py pair`.",
+    "El código ya se usó o venció. Genera otro en el servidor.": "The code was already used or expired. Make another one on the server.",
     "El receptor que te cubre está apagado. Avisa a quien administra el servidor.": "The receptor that covers you is off. Tell whoever runs the server.",
     "El responsable de lo que guarda el servidor es quien lo administra.": "Whoever runs the server is responsible for what it stores.",
     "El servidor rechazó la vinculación (%@).": "The server refused the link (%@).",
-    "El sismo ocurrió hace %lld min": "The earthquake happened %lld min ago",
-    "El sismo ocurrió hace %lld s": "The earthquake happened %lld s ago",
-    "En el computador del servidor ejecuta `canarito.py pair` y escanea el QR que aparece.":
-        "On the server's computer run `canarito.py pair` and scan the QR it shows.",
+    # \u00a0, a no-break space: the number stays with its unit (cn-0ld).
+    "El sismo ocurrió hace %lld\u00a0min": "The earthquake happened %lld\u00a0min ago",
+    "El sismo ocurrió hace %lld\u00a0s": "The earthquake happened %lld\u00a0s ago",
+    "En el computador del servidor ejecuta:": "On the server's computer run:",
+    "Luego escanea el QR que aparece.": "Then scan the QR it shows.",
     "Entendido": "Got it",
     "Enviado. Debería sonar en unos segundos.": "Sent. It should sound in a few seconds.",
     "Enviar aviso de prueba": "Send a test alert",
@@ -76,8 +77,8 @@ EN = {
     "No llegamos al servidor. Revisa tu conexión y vuelve a intentarlo.": "We could not reach the server. Check your connection and try again.",
     "No pudimos avisar al servidor": "We could not tell the server",
     "No se pudo enviar. Revisa tu servidor.": "It could not be sent. Check your server.",
-    "Ocurrió hace %lld min": "Happened %lld min ago",
-    "Ocurrió hace %lld s": "Happened %lld s ago",
+    "Ocurrió hace %lld\u00a0min": "Happened %lld\u00a0min ago",
+    "Ocurrió hace %lld\u00a0s": "Happened %lld\u00a0s ago",
     "Para que el receptor esté donde estás, Canarito envía a tu servidor tu posición redondeada a 1 km, al vincularlo y cuando te mueves. Tu posición exacta no sale del iPhone.":
         "So the receptor is where you are, Canarito sends your server your position rounded to 1 km, when you link it and when you move. Your exact position does not leave the iPhone.",
     "Permitir ubicación «Siempre»": "Allow location “Always”",
@@ -152,9 +153,11 @@ EN = {
         "To warn you of earthquakes where you are, the Canarito server keeps your position rounded to 1 km, an identifier to send you notifications and a fingerprint of this iPhone. It does not keep your name, your email or your IP.",
     "Se usan para enviarte avisos de sismo, los avisos de prueba que pidas y un aviso silencioso diario que comprueba que el servidor sigue contigo. Para saber si funciona, el servidor también cuenta cuántos iPhone se unen con cada versión de la app y cuántos responden a ese aviso diario, sin registrar cuáles son. Tus datos no se usan para nada más.":
         "They are used to send you earthquake alerts, the test alerts you ask for and a silent daily push that checks the server is still with you. To know if it works, the server also counts how many iPhones join with each app version and how many answer that daily push, without recording which ones they are. Your data is not used for anything else.",
-    "Lo administra %@, %@. Correo %@, teléfono %@.": "It is run by %@, %@. Email %@, phone %@.",
-    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a %@.":
-        "You can see, correct or delete your data and withdraw this permission at any time, with \u201cLeave this server\u201d in Settings or by writing to %@.",
+    "Lo administra %@, %@.": "It is run by %@, %@.",
+    "Correo": "Email",
+    "Teléfono": "Phone",
+    "Puedes ver, corregir o borrar tus datos y retirar este permiso cuando quieras, con «Salir de este servidor» en Ajustes o escribiendo a ese correo.":
+        "You can see, correct or delete your data and withdraw this permission at any time, with \u201cLeave this server\u201d in Settings or by writing to that email.",
     "Política vigente desde el %@.": "Policy in force since %@.",
     "Leer la política completa": "Read the full policy",
     "Salir de este servidor": "Leave this server",
@@ -176,7 +179,7 @@ EN = {
     "Servidor de Canarito": "Canarito server",
     "Al servidor de Canarito: tu posición redondeada a 1 km, al empezar y cuando te mueves, la versión de la app y del sistema y un identificador de tu iPhone que solo el relé de Canarito puede abrir para enviarte el aviso.":
         "To the Canarito server: your position rounded to 1 km, at the start and when you move, the app and system versions and an identifier of your iPhone that only the Canarito relay can open to send you the alert.",
-    "El responsable del servidor de Canarito es %@, %@. Correo %@, teléfono %@.": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@.",
+    "El responsable del servidor de Canarito es %@, %@.": "The Canarito server is the responsibility of %@, %@.",
     "El %@ aceptaste la política del %@.": "On %@ you accepted the policy of %@.",
     "Si tienes un servidor propio, vincúlalo con su QR. Este iPhone sale del servidor de Canarito solo cuando el tuyo lo acepta.":
         "If you have a server of your own, link it with its QR. This iPhone leaves the Canarito server only once yours accepts it.",
