@@ -45,7 +45,7 @@ final class AppModel {
 
     private enum Key {
         static let pairing = "pairing", deviceKey = "device-key", registeredToken = "registered-token"
-        static let lastPosition = "last-sent-position", introDone = "intro-done", notifiedProblem = "notified-problem"
+        static let lastPosition = "last-sent-position", introDone = "intro-done", notifiedProblem = "notified-problem", placeToldAt = "place-told-at"
         static let leftShared = "left-shared-server", joinedAt = "joined-shared-at"
     }
 
@@ -630,18 +630,12 @@ final class AppModel {
     }
 
     private func notifyProblemOnce() async {
-        let serverProblems: [HomeState.Problem] = [.serverUnreachable, .receptorDown, .relayDown, .removedByServer, .notRegistered]
-        let marker: String? = switch state {
-        case .error(let problem) where serverProblems.contains(problem): String(describing: problem)
-        // A shared server not listening on this cell, or its channel in doubt, reads as not covered (4a).
-        case .notCovered: "notCovered"
-        case .noAlertsInCountry: "noAlertsInCountry"
-        case .alertsHereUnknown: "alertsHereUnknown"
-        default: nil
-        }
-        guard let marker else { store.set(string: nil, forKey: Key.notifiedProblem); return }
-        guard store.string(forKey: Key.notifiedProblem) != marker else { return }
-        store.set(string: marker, forKey: Key.notifiedProblem)
+        var notice = ProblemNotice(told: store.string(forKey: Key.notifiedProblem),
+                                   placeToldAt: store.data(forKey: Key.placeToldAt).flatMap { try? JSONDecoder().decode(Date.self, from: $0) })
+        let isNew = notice.shouldTell(state, at: Date())
+        store.set(string: notice.told, forKey: Key.notifiedProblem)
+        store.set(data: notice.placeToldAt.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.placeToldAt)
+        guard isNew else { return }
         let content = UNMutableNotificationContent()
         if state == .noAlertsInCountry {
             content.title = String(localized: "Aquí no te llegarán avisos de sismo")

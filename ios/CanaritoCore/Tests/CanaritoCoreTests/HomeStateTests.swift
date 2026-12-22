@@ -176,6 +176,8 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(state(.unknown, listening: false, joinedAgo: 5), .starting)
         XCTAssertEqual(state(.unknown, listening: false), .notCovered)
         XCTAssertEqual(state(.unknown, channelOK: false), .notCovered)
+        XCTAssertEqual(state(.unknown, listening: false, channelOK: nil), .notCovered, "an own server whose receptor does not hear")
+        XCTAssertEqual(state(.unknown, listening: false, channelOK: nil, joinedAgo: 5), .notCovered, "and it is never starting")
 
         XCTAssertEqual(state(.yes, covered: true), .covered)
         XCTAssertEqual(state(nil, covered: true), .covered, "an older server")

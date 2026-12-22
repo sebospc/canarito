@@ -129,7 +129,7 @@ final class ServerClientTests: XCTestCase {
         }
     }
 
-    // (d) a shared server adds listening and channel_ok (4a); a self-hosted one leaves them out.
+    // (d) a shared server adds listening and channel_ok (4a). An own server has no channel_ok, and an older one no listening.
     func testSharedStatusFieldsAreRead() async throws {
         let client = client { _ in (200, #"{"receptor":"canarito","covered":false,"receptor_up":true,"relay_ok":true,"following":true,"listening":true,"channel_ok":false}"#) }
         let status = try await client.status(pairing: pairing, deviceKey: "K")

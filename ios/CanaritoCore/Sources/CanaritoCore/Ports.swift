@@ -28,8 +28,8 @@ public struct ServerStatus: Equatable, Sendable {
     public let relayOK: Bool
     /// The receptor moves with the phone, so the phone's position matters.
     public let following: Bool
-    /// Shared server only (4a), nil from a self-hosted one: the cell of this phone's position is in a live
-    /// login of the server's listener.
+    /// Something on the server hears Google for this phone now (4a): the listener's live login on this phone's cell, or
+    /// a receptor on an own server. nil from an older own server.
     public let listening: Bool?
     /// Shared server only: the listener's logins are up and its canary and missed-quake checks pass.
     public let channelOK: Bool?
