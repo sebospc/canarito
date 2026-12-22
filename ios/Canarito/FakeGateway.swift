@@ -11,6 +11,9 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
         return URLSession(configuration: configuration)
     }
 
+    /// `-statusFailsFor <seconds>`: how long after the join every status read fails. 0 without it.
+    private static var isStatusDown: Bool { Date() < joinedAt + UserDefaults.standard.double(forKey: "statusFailsFor") }
+
     /// `-listensAfter <seconds>`: how long after the join the server starts to listen to the phone's area. 0 without it.
     nonisolated(unsafe) private static var joinedAt = Date.distantPast
     private static var isListening: Bool { Date() >= joinedAt + UserDefaults.standard.double(forKey: "listensAfter") }
@@ -48,7 +51,8 @@ final class FakeGateway: URLProtocol, @unchecked Sendable {
     }
 
     private func answer(_ url: URL) {
-        let (status, body) = Self.answer(method: request.httpMethod ?? "GET", path: url.path)
+        let (status, body) = url.path == "/v1/status" && Self.isStatusDown
+            ? (503, "") : Self.answer(method: request.httpMethod ?? "GET", path: url.path)
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))

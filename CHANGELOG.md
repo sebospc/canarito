@@ -21,6 +21,7 @@ they came with.
 - "Accept" asks for your location if the iPhone has no answer saved, for example after "Allow Once" or on a phone restored from a backup. Before, it waited 15 seconds and failed.
 - A location reading that fails is asked for again, for up to 45 seconds, and a recent one that the iPhone already has also works. A refused location and a location that was not found are now two different messages, and the first has a button to Settings.
 - Right after joining, home says that the Canarito server is starting to listen to your area, which takes about a minute, and turns to "Alerts on" by itself. Before, it showed a warning and sent an urgent notification. If the server is not listening after 3 minutes, the warning comes as before.
+- When you come back to the app it says "Checking" until the server answers. Before, it could say that it could not reach the server while it was still asking, because of a failed or old answer from the last time.
 - The app registers for notifications again at every launch, so a new identifier from Apple reaches your server. If that registration fails while you join, the app tries up to three times.
 
 ## 0.2

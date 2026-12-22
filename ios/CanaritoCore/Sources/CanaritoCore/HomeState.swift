@@ -20,6 +20,16 @@ public enum StatusOutcome: Equatable, Sendable {
     case failed
     /// 401: the server removed this phone.
     case notPaired
+
+    /// What is still worth showing when the person comes back to the app and a new read starts. A failure or an old
+    /// answer says nothing about the server now, so home checks again before it says that something is wrong.
+    public func onReturn(at now: Date) -> StatusOutcome {
+        switch self {
+        case .failed: .unknown
+        case .ok(_, let at) where HomeState.isStale(answeredAt: at, now: now): .unknown
+        case .unknown, .ok, .notPaired: self
+        }
+    }
 }
 
 /// What the home screen shows.
@@ -85,6 +95,8 @@ extension HomeState {
     /// How old an answer can be before it counts as no answer. The app asks every minute while open.
     public static let statusFreshness: TimeInterval = 10 * 60
 
+    static func isStale(answeredAt: Date, now: Date) -> Bool { now.timeIntervalSince(answeredAt) > statusFreshness }
+
     /// How long after a join a server that is not listening to the phone's area is still starting. Its listener gathers
     /// new areas for 60 s and then logs in: 59 s in all on 2026-12-20. Past this it is a problem and says so.
     public static let startingTime: TimeInterval = 3 * 60
@@ -107,7 +119,7 @@ extension HomeState {
         case .unknown: return .checking
         case .failed, .notPaired: return .error(.serverUnreachable)
         case .ok(let status, let at):
-            if inputs.now.timeIntervalSince(at) > statusFreshness { return .error(.serverUnreachable) }
+            if isStale(answeredAt: at, now: inputs.now) { return .error(.serverUnreachable) }
             if !status.relayOK { return .error(.relayDown) }
             if !status.receptorUp { return .error(.receptorDown) }
             if isStarting(status, inputs) { return .starting }

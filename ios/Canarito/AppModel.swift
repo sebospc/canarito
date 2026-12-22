@@ -159,6 +159,8 @@ final class AppModel {
 
     func becameActive() {
         pollTask?.cancel()
+        // Only here, not in the loop: a failure while the app is open stays on screen until an answer replaces it.
+        status = status.onReturn(at: Date())
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()

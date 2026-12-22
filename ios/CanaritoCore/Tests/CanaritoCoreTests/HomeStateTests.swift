@@ -67,6 +67,23 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(HomeState.derive(inputs(status: old)), .error(.serverUnreachable))
     }
 
+    /// cn-31v.52: back in the app, home checks before it says that the server cannot be reached.
+    func testComingBackAfterAFailureOrAnOldAnswerIsCheckingAgain() {
+        let old = StatusOutcome.ok(status(), at: now - HomeState.statusFreshness - 1)
+        for outcome in [StatusOutcome.failed, old, .unknown] {
+            XCTAssertEqual(HomeState.derive(inputs(status: outcome.onReturn(at: now))), .checking, "\(outcome)")
+        }
+    }
+
+    func testComingBackKeepsWhatIsStillTrue() {
+        let fresh = StatusOutcome.ok(status(), at: now - HomeState.statusFreshness)
+        XCTAssertEqual(fresh.onReturn(at: now), fresh)
+        XCTAssertEqual(HomeState.derive(inputs(status: fresh.onReturn(at: now))), .covered)
+        let freshProblem = StatusOutcome.ok(status(relayOK: false), at: now - 60)
+        XCTAssertEqual(HomeState.derive(inputs(status: freshProblem.onReturn(at: now))), .error(.relayDown))
+        XCTAssertEqual(StatusOutcome.notPaired.onReturn(at: now), .notPaired)
+    }
+
     func testNoAnswerYetIsChecking() {
         XCTAssertEqual(HomeState.derive(inputs(status: .unknown)), .checking)
     }

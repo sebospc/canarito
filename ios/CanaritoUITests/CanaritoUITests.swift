@@ -138,6 +138,27 @@ final class PairingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Avisos activos"].waitForExistence(timeout: 30), "home did not turn by itself")
     }
 
+    /// cn-31v.52: a failure from before is not news. Back in the app, home checks first and then says what the new read
+    /// found. Run after a clean install, alone.
+    func testComingBackAfterAFailureChecksFirst() {
+        let app = consentOnFirstRun(allowingLocation: true, extraArguments: ["-statusFailsFor", "30", "-statusDelay", "5"])
+        app.buttons["acceptConsent"].tap()
+        func home(says words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        // Joining reads twice, 5 s each: only the second failure stays on screen.
+        XCTAssertTrue(home(says: "No llegamos al servidor").waitForExistence(timeout: 20), "a failed read does not say so")
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertTrue(home(says: "No llegamos al servidor").exists, "the failure did not stay on screen")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "still in front")
+        Thread.sleep(forTimeInterval: 25)
+        app.activate()
+        XCTAssertTrue(home(says: "Comprobando").waitForExistence(timeout: 4), "does not check first")
+        XCTAssertFalse(home(says: "No llegamos al servidor").exists, "the old failure is still on screen")
+        XCTAssertTrue(app.staticTexts["Avisos activos"].waitForExistence(timeout: 15), "did not say what the new read found")
+    }
+
     /// cn-31v.48: leaving the app cancels the status read. Back in it, home must not say that the server cannot be
     /// reached. The slow read keeps on screen what was there before the new answer. Run after a clean install, alone.
     func testLeavingTheAppIsNotAServerFailure() {
