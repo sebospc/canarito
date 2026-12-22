@@ -44,7 +44,17 @@ Canarito is not an official system. Alerts can arrive late, not arrive, or arriv
 In the countries the alert system does not cover, Canarito will not alert you. The Canarito server needs your location and takes a limited number of phones. If it is full, the app tells you.
 
 ## What's New [4000]
-Connecting to the Canarito server fails less, and when it does fail the app tells you why, next to the button. It asks for your location again if your iPhone has no answer saved, and gives it more time to find where you are, for example indoors. Right after you connect, the app says that the server is starting to listen to your area, instead of showing a warning. When you come back to the app, it says "Checking" until the server answers, instead of saying it cannot reach the server.
+Connecting to the Canarito server fails less. If it fails, the app tells you why, next to the button. Right after you connect, it says that the server is starting to listen to your area. When you come back to the app, it says "Checking" until the server answers.
+
+The alert screen is clearer. You see the safety advice and the button to close without scrolling, also on a small iPhone. At the largest text sizes you do scroll, and the advice comes before the picture.
+
+With very large text, titles no longer break in the middle of a word.
+
+VoiceOver reads the state of your alerts when it changes, in the words on the screen.
+
+If you are in a country where the alert service that Canarito uses does not work, the app tells you.
+
+The home screen shows how the server has done, up to 7 days back. Tap there to see each day and the latest outages.
 
 ## Support URL
 https://canarito.app/en/support/

@@ -1,6 +1,6 @@
 # App Review notes (paste into App Store Connect, App Review Information)
 
-For version 0.2.1, build 10. Paste what is between the two lines into Notes (4000
+For version 0.2.1, build 11. Paste what is between the two lines into Notes (4000
 characters at most; `python3 ios/appstore/check.py` counts them). Before pasting: the server answers at its final
 address, https://api.canarito.app, and the policy at https://canarito.app/privacy is live with no placeholder left.
 
