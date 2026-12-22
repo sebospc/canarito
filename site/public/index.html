@@ -30,7 +30,7 @@
 <div class="hero">
   <h1>Los avisos de sismo de Android, en cualquier dispositivo.</h1>
   <p class="lead">La app ya tiene su propio servidor: instálala en tu iPhone, acepta y funciona. Para cualquier otro aparato, Canarito también corre en tu computador. Gratis y de código abierto.</p>
-  <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Instalar en el iPhone</a><a class="button plain" href="https://github.com/sebospc/canarito">Ver en GitHub</a><p class="caveat">No es oficial y puede fallar. <a href="#fallas">Lee qué puede fallar</a>.</p></div>
+  <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Instalar en el iPhone</a><a class="button plain" href="https://github.com/sebospc/canarito">Ver en GitHub</a><p class="caveat">No es oficial y puede fallar. Solo avisa donde Google envía avisos de sismo: <a href="https://support.google.com/android/answer/9319337?hl=es">su lista</a> no incluye México, Japón, Canadá ni Indonesia, entre otros. <a href="#fallas">Lee qué puede fallar</a>.</p></div>
   <div class="trio">
     <div class="phone" role="img" aria-label="iPhone bloqueado con la notificación de la app de Canarito: Alerta de sismo"><div class="screen"><div class="island"></div>
       <p class="clock">10:24</p>
@@ -57,9 +57,9 @@
 </section>
 
 <section>
-  <h2>Te sigue a donde vayas</h2>
+  <h2>Te sigue cuando viajas</h2>
   <p>La app envía tu posición redondeada a 1 km, al empezar y cuando te mueves más de 1 km, y el aviso es para la zona donde estás. Para eso necesita tu ubicación «Siempre». Tu posición exacta no sale del iPhone.</p>
-  <div class="notes"><p>En el servidor de Canarito no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla. Mientras tanto la app puede decir que los avisos pueden no llegar.</p><p>En tu propio servidor, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 3,4 GB de memoria, medidos: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.</p></div>
+  <div class="notes"><p>En el servidor de Canarito no hay nada que configurar. Cuando llegas a otra zona, el servidor empieza a escucharla, si Google envía avisos allí. Mientras tanto la app puede decir que los avisos pueden no llegar.</p><p>En tu propio servidor, un receptor sigue a cada persona que viaja, con la app de Canarito o con OwnTracks si no tiene iPhone. Al llegar a casa su receptor se duerme y el de la casa le avisa también. Cada receptor usa unos 3,4 GB de memoria, medidos: un computador de 16 GB alcanza para la casa y dos personas fuera al tiempo.</p></div>
 </section>
 
 <section>
@@ -71,7 +71,7 @@
 <section id="fallas">
   <h2>Qué puede fallar</h2>
   <p>Léelo antes de confiar en Canarito para algo importante.</p>
-  <div class="risks"><div class="risk"><b>Los términos de Google</b><p>Google no permite redistribuir sus datos sin permiso, y Canarito no lo tiene. Si montas tu propio servidor, además, la licencia del emulador es solo para desarrollar apps. Esa parte es decisión tuya.</p></div><div class="risk"><b>Google lo puede apagar</b><p>Nada de esto es un canal oficial. Google no documenta el servicio al que se conecta el servidor de Canarito, y su sistema contra abusos lee los sensores del emulador. En nuestras pruebas no bloqueó los avisos, y si eso cambia Google no te va a avisar.</p></div></div>
+  <div class="risks"><div class="risk"><b>Países que Google no lista</b><p>Canarito solo recibe lo que Google envía, y Google no envía avisos de sismo en todos los países. Su lista no incluye México, Japón, Canadá, Indonesia, China, Corea del Sur ni Taiwán, entre otros. Allí Canarito no te avisará, con ningún servidor.</p></div><div class="risk"><b>Los términos de Google</b><p>Google no permite redistribuir sus datos sin permiso, y Canarito no lo tiene. Si montas tu propio servidor, además, la licencia del emulador es solo para desarrollar apps. Esa parte es decisión tuya.</p></div><div class="risk"><b>Google lo puede apagar</b><p>Nada de esto es un canal oficial. Google no documenta el servicio al que se conecta el servidor de Canarito, y su sistema contra abusos lee los sensores del emulador. En nuestras pruebas no bloqueó los avisos, y si eso cambia Google no te va a avisar.</p></div></div>
   <h3>Con el servidor de Canarito</h3>
   <div class="risks"><div class="risk"><b>Un canal en silencio</b><p>Si Google dejara de enviar, se vería igual que un día sin sismos. Cada 30 minutos el servidor busca en los catálogos públicos un sismo que debía llegar a uno de sus teléfonos y no llegó. Cada 3 horas prueba la conexión, si hay una alerta en curso que sirva de referencia. Si algo falla, la app dice «Los avisos pueden no llegar». Hasta entonces no lo sabrías.</p></div><div class="risk"><b>Un solo servidor para todos</b><p>Si se cae, ningún iPhone conectado a él recibe avisos. La app te lo dice cuando la abres, y te avisa por su cuenta después de unas 30 horas sin saber del servidor.</p></div><div class="risk"><b>La ubicación</b><p>Sin tu ubicación no te puedes unir. Si la dejas en «Al usar la app», el servidor se queda con la zona donde abriste la app por última vez.</p></div><div class="risk"><b>El modo silencio</b><p>Con el iPhone en silencio, el aviso no suena. Apple solo lo permite con un permiso especial, y Canarito no lo tiene.</p></div><div class="risk"><b>Sin espacio</b><p>El servidor recibe un número limitado de teléfonos, hoy 5.000. Si está lleno, la app te lo dice y puedes usar un servidor propio.</p></div></div>
   <h3>Con tu propio servidor</h3>

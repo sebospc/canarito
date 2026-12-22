@@ -17,6 +17,8 @@ sismo,temblor,terremoto,alerta,aviso,emergencia,earthquake,servidor,código abie
 ## Description [4000]
 Canarito lleva a tu iPhone las alertas tempranas de sismo. Funciona apenas la instalas, con el servidor de Canarito. Es gratis, de código abierto y sin cuentas.
 
+Antes de instalar: Canarito retransmite alertas de un sistema que no cubre todos los países. No cubre México, Japón, Canadá, Indonesia, China, Corea del Sur ni Taiwán, entre otros, y allí no te avisará. La lista está en canarito.app.
+
 Cómo se usa
 1. Abre Canarito y permite las notificaciones y tu ubicación «Siempre».
 2. Lee qué guarda el servidor de Canarito y toca Aceptar.

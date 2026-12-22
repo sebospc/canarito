@@ -15,6 +15,8 @@ earthquake,quake,alert,warning,emergency,safety,seismic,server,open source,sismo
 ## Description [4000]
 Canarito brings earthquake early warnings to your iPhone. It works as soon as you install it, with the Canarito server. It is free, open source, and has no accounts.
 
+Before you install: Canarito relays alerts from a system that does not cover every country. It does not cover Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others, and there it will not alert you. The list is on canarito.app.
+
 How to use it
 1. Open Canarito and allow notifications and location "Always".
 2. Read what the Canarito server keeps and tap Accept.

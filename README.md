@@ -59,7 +59,8 @@ The ones inside the alert radius got the warning; the ones 478 km away got nothi
 
 ## Start: the iPhone app
 
-You need an iPhone with iOS 26 or later.
+You need an iPhone with iOS 26 or later, in a country where Google sends earthquake alerts.
+[Google's list](https://support.google.com/android/answer/9319337) does not include Mexico, Japan, Canada or Indonesia, among others.
 
 1. Install [Canarito from the App Store](https://apps.apple.com/app/canarito/id6821447675). It is
    free.
@@ -126,6 +127,7 @@ only 36% of its own users get the alert before the shaking.
 
 | Risk | What to know |
 |---|---|
+| Countries Google does not list | Canarito only gets what Google sends. [Google's list](https://support.google.com/android/answer/9319337) does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server. |
 | Google's terms | Google's terms forbid passing its data on without permission, and Canarito has none. Running your own server also goes beyond the emulator's license, which covers app development only. That part is your decision. |
 | Google can stop it | Neither way is an official feed. Google does not document the push service the Canarito server connects to, and its anti-abuse system reads the emulator's sensors. It did not block alerts in our tests, and you will get no notice from Google if that changes. |
 

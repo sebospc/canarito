@@ -30,7 +30,7 @@
 <div class="hero">
   <h1>Android&#x27;s earthquake warnings, on any device.</h1>
   <p class="lead">The app now has its own server: install it on your iPhone, accept, and it works. For any other device, Canarito also runs on your computer. Free and open source.</p>
-  <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Install on your iPhone</a><a class="button plain" href="https://github.com/sebospc/canarito">See it on GitHub</a><p class="caveat">Not official, and it can fail. <a href="#risks">Read what can go wrong</a>.</p></div>
+  <div class="actions"><a class="button" href="https://apps.apple.com/app/canarito/id6821447675">Install on your iPhone</a><a class="button plain" href="https://github.com/sebospc/canarito">See it on GitHub</a><p class="caveat">Not official, and it can fail. It only alerts where Google sends earthquake alerts: <a href="https://support.google.com/android/answer/9319337?hl=en">Google's list</a> does not include Mexico, Japan, Canada or Indonesia, among others. <a href="#risks">Read what can go wrong</a>.</p></div>
   <div class="trio">
     <div class="phone" role="img" aria-label="Locked iPhone with a notification from the Canarito app: Earthquake alert"><div class="screen"><div class="island"></div>
       <p class="clock">10:24</p>
@@ -57,9 +57,9 @@
 </section>
 
 <section>
-  <h2>It follows you</h2>
+  <h2>It follows you when you travel</h2>
   <p>The app sends your position, rounded to 1 km, at the start and when you move more than 1 km, and the alert is for the area where you are. For that it needs your location “Always”. Your exact position never leaves the iPhone.</p>
-  <div class="notes"><p>On the Canarito server there is nothing to set up. When you get to another area, the server starts listening to it. Until it does, the app can say that alerts may not arrive.</p><p>On your own server, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 3.4 GB of memory, measured: a 16 GB computer fits home and two people away at the same time.</p></div>
+  <div class="notes"><p>On the Canarito server there is nothing to set up. When you get to another area, the server starts listening to it, if Google sends alerts there. Until it does, the app can say that alerts may not arrive.</p><p>On your own server, one receptor follows each person who travels, with the Canarito app, or with OwnTracks for someone with no iPhone. When they get home, their receptor sleeps and the home receptor alerts them too. Each receptor uses about 3.4 GB of memory, measured: a 16 GB computer fits home and two people away at the same time.</p></div>
 </section>
 
 <section>
@@ -71,7 +71,7 @@
 <section id="risks">
   <h2>What can go wrong</h2>
   <p>Read this before you trust Canarito with anything important.</p>
-  <div class="risks"><div class="risk"><b>Google&#x27;s terms</b><p>Google does not allow passing its data on without permission, and Canarito has none. If you run your own server, the emulator license also covers app development only. That part is your decision.</p></div><div class="risk"><b>Google can stop it</b><p>None of this is an official feed. Google does not document the service the Canarito server connects to, and its anti-abuse system reads the emulator&#x27;s sensors. It did not block alerts in our tests, and Google will not tell you if that changes.</p></div></div>
+  <div class="risks"><div class="risk"><b>Countries Google does not list</b><p>Canarito only gets what Google sends, and Google does not send earthquake alerts in every country. Its list does not include Mexico, Japan, Canada, Indonesia, China, South Korea or Taiwan, among others. There Canarito cannot alert you, on either server.</p></div><div class="risk"><b>Google&#x27;s terms</b><p>Google does not allow passing its data on without permission, and Canarito has none. If you run your own server, the emulator license also covers app development only. That part is your decision.</p></div><div class="risk"><b>Google can stop it</b><p>None of this is an official feed. Google does not document the service the Canarito server connects to, and its anti-abuse system reads the emulator&#x27;s sensors. It did not block alerts in our tests, and Google will not tell you if that changes.</p></div></div>
   <h3>With the Canarito server</h3>
   <div class="risks"><div class="risk"><b>A silent channel</b><p>If Google stopped sending, it would look the same as a day with no quakes. Every 30 minutes the server looks in the public catalogs for a quake that should have reached one of its phones and did not. Every 3 hours it tests the connection, if there is a running alert to test it with. If something fails, the app says &quot;Alerts may not arrive&quot;. Until then you would not know.</p></div><div class="risk"><b>One server for everyone</b><p>If it stops, no iPhone connected to it gets alerts. The app says so when you open it, and warns you by itself after about 30 hours with no news from the server.</p></div><div class="risk"><b>Location</b><p>Without your location you cannot join. If you leave it on &quot;While Using the App&quot;, the server stays with the area where you last opened the app.</p></div><div class="risk"><b>Silent mode</b><p>With the iPhone in silent mode, the alert does not sound. Apple allows that only with a special permission, and Canarito does not have it.</p></div><div class="risk"><b>No room</b><p>The server takes a limited number of phones, 5,000 today. If it is full, the app tells you and you can use a server of your own.</p></div></div>
   <h3>With your own server</h3>
