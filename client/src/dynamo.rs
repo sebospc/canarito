@@ -55,6 +55,13 @@ pub trait Table: Send + Sync {
     fn delete(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool>;
     /// Every row of one partition, expired ones included: the caller applies the `expires` rule.
     fn query(&self, pk: &str) -> Result<Vec<Item>>;
+    /// `put` and `delete` with no retry: a run's last writes have seconds left, and each retry can wait 10 s.
+    fn put_once(&self, item: &Item, condition: Option<&Condition>) -> Result<bool> {
+        self.put(item, condition)
+    }
+    fn delete_once(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool> {
+        self.delete(pk, sk, condition)
+    }
 }
 
 pub struct Dynamo {
@@ -75,12 +82,12 @@ impl Dynamo {
     }
 
     /// One call; throttles and 5xx are tried again with a growing pause, as AWS asks of clients.
-    fn call(&self, operation: &str, request: &Value) -> Result<std::result::Result<Value, String>> {
+    fn call(&self, operation: &str, request: &Value, tries: u32) -> Result<std::result::Result<Value, String>> {
         let body = request.to_string();
         let host = self.endpoint.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
         let target = format!("DynamoDB_20120810.{operation}");
         let mut last: Failure = "no try made".into();
-        for attempt in 0..TRIES {
+        for attempt in 0..tries {
             if attempt > 0 {
                 std::thread::sleep(Duration::from_millis(100 << (2 * attempt)));
             }
@@ -112,7 +119,7 @@ impl Dynamo {
         Err(last)
     }
 
-    fn conditional(&self, operation: &str, mut request: Map<String, Value>, condition: Option<&Condition>) -> Result<bool> {
+    fn conditional(&self, operation: &str, mut request: Map<String, Value>, condition: Option<&Condition>, tries: u32) -> Result<bool> {
         if let Some(condition) = condition {
             let (expression, values) = condition.expression();
             request.insert("ConditionExpression".into(), json!(expression));
@@ -120,23 +127,39 @@ impl Dynamo {
                 request.insert("ExpressionAttributeValues".into(), Value::Object(to_attributes(&values)));
             }
         }
-        match self.call(operation, &Value::Object(request))? {
+        match self.call(operation, &Value::Object(request), tries)? {
             Ok(_) => Ok(true),
             Err(kind) if kind == "ConditionalCheckFailedException" => Ok(false),
             Err(kind) => Err(format!("DynamoDB {operation}: {kind}").into()),
         }
     }
+
+    fn put_tries(&self, item: &Item, condition: Option<&Condition>, tries: u32) -> Result<bool> {
+        let request = json!({"TableName": self.table, "Item": to_attributes(item)});
+        self.conditional("PutItem", request.as_object().cloned().unwrap_or_default(), condition, tries)
+    }
+
+    fn delete_tries(&self, pk: &str, sk: &str, condition: Option<&Condition>, tries: u32) -> Result<bool> {
+        let request = json!({"TableName": self.table, "Key": {"pk": {"S": pk}, "sk": {"S": sk}}});
+        self.conditional("DeleteItem", request.as_object().cloned().unwrap_or_default(), condition, tries)
+    }
 }
 
 impl Table for Dynamo {
     fn put(&self, item: &Item, condition: Option<&Condition>) -> Result<bool> {
-        let request = json!({"TableName": self.table, "Item": to_attributes(item)});
-        self.conditional("PutItem", request.as_object().cloned().unwrap_or_default(), condition)
+        self.put_tries(item, condition, TRIES)
     }
 
     fn delete(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool> {
-        let request = json!({"TableName": self.table, "Key": {"pk": {"S": pk}, "sk": {"S": sk}}});
-        self.conditional("DeleteItem", request.as_object().cloned().unwrap_or_default(), condition)
+        self.delete_tries(pk, sk, condition, TRIES)
+    }
+
+    fn put_once(&self, item: &Item, condition: Option<&Condition>) -> Result<bool> {
+        self.put_tries(item, condition, 1)
+    }
+
+    fn delete_once(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool> {
+        self.delete_tries(pk, sk, condition, 1)
     }
 
     fn query(&self, pk: &str) -> Result<Vec<Item>> {
@@ -148,7 +171,7 @@ impl Table for Dynamo {
             if let Some(start) = start.take() {
                 request["ExclusiveStartKey"] = start;
             }
-            let answer = self.call("Query", &request)?.map_err(|kind| format!("DynamoDB Query: {kind}"))?;
+            let answer = self.call("Query", &request, TRIES)?.map_err(|kind| format!("DynamoDB Query: {kind}"))?;
             for row in answer.get("Items").and_then(Value::as_array).into_iter().flatten() {
                 rows.push(from_attributes(row.as_object().ok_or("DynamoDB Query: a row that is not an object")?));
             }

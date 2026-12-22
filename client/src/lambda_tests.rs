@@ -1,16 +1,17 @@
 //! The Lambda side: SigV4 against AWS's published test suite, the DynamoDB attribute form, the lease
 //! conditions, the sink's rules, the Runtime API, and a whole run on a table in memory.
 
-use crate::dynamo::{from_attributes, to_attributes, Condition, Item, Table};
-use crate::lambda::{invoke, is_live_earthquake, live, metric_line, next_invocation, utc_date, witness_cells, Invocation, LineReader, Sink, Write};
+use crate::dynamo::{from_attributes, to_attributes, Condition, Dynamo, Item, Table};
+use crate::lambda::{carry_out, invoke, is_live_earthquake, live, metric_line, next_invocation, utc_date, witness_cells, Invocation, LineReader, Sink, Write};
 use crate::mcs::{now, Result};
 use crate::sigv4::{amz_date, sign, Credentials};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{Read, Write as _};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------- SigV4, AWS's test suite
 // github.com/awslabs/aws-c-auth tests/aws-signing-test-suite/v4/<name>/header-signature.txt, 2015-08-30T12:36:00Z.
@@ -271,14 +272,30 @@ struct FakeTable {
     rows: Mutex<BTreeMap<(String, String), Item>>,
     /// Reading this partition fails.
     broken_pk: Option<&'static str>,
+    /// The next writes to this partition fail, this many of them.
+    failing: Mutex<Option<(&'static str, u32)>>,
+    /// Every write tried, as "put PK" or "delete PK".
+    tried: Mutex<Vec<String>>,
 }
 
 fn key(item: &Item) -> (String, String) {
     (item["pk"].as_str().unwrap().into(), item["sk"].as_str().unwrap().into())
 }
 
+impl FakeTable {
+    fn try_write(&self, what: &str, pk: &str) -> Result<()> {
+        self.tried.lock().unwrap().push(format!("{what} {pk}"));
+        if let Some((_, left)) = self.failing.lock().unwrap().as_mut().filter(|(failing, left)| *failing == pk && *left > 0) {
+            *left -= 1;
+            return Err("throttled".into());
+        }
+        Ok(())
+    }
+}
+
 impl Table for FakeTable {
     fn put(&self, item: &Item, condition: Option<&Condition>) -> Result<bool> {
+        self.try_write("put", &key(item).0)?;
         let mut rows = self.rows.lock().unwrap();
         if condition.is_some_and(|condition| !condition.holds(rows.get(&key(item)))) {
             return Ok(false);
@@ -288,6 +305,7 @@ impl Table for FakeTable {
     }
 
     fn delete(&self, pk: &str, sk: &str, condition: Option<&Condition>) -> Result<bool> {
+        self.try_write("delete", pk)?;
         let mut rows = self.rows.lock().unwrap();
         let key = (pk.to_string(), sk.to_string());
         if condition.is_some_and(|condition| !condition.holds(rows.get(&key))) {
@@ -387,6 +405,93 @@ fn a_run_ends_before_its_deadline_and_releases_its_lease() {
     assert_eq!(result["lease_lost"], false);
     assert!(fake.query("LEASE").unwrap().is_empty(), "released");
     std::fs::remove_dir_all(home).ok();
+}
+
+// ---------------------------------------------------------------- the sink's writes
+
+fn carry(table: &dyn Table, sink: &mut Sink, writes: Vec<Write>, finishing: bool) -> Vec<Write> {
+    carry_out(table, None, &base("carry"), "A", sink, writes, finishing)
+}
+
+/// A LOGIN put failed, then the login closed: the delete must not go ahead of the put it follows, or the put lands on
+/// the next round as a ghost row, up for an hour, of a login that is gone.
+#[test]
+fn a_failed_write_holds_the_later_writes_to_its_row() {
+    let fake = FakeTable { failing: Mutex::new(Some(("LOGIN", 1))), ..Default::default() };
+    let mut sink = Sink::new("A");
+    let mut writes = login(&mut sink, "id1", 100.0);
+    writes.extend(sink.see(&json!({"at": 160.0, "kind": "closed", "identity": "id1"})));
+    let pending = carry(&fake, &mut sink, writes.clone(), false);
+    assert_eq!(pending, vec![writes[0].clone(), writes[2].clone()], "the put and the delete behind it wait");
+    assert_eq!(fake.query("LOGINLOG#1970-01-01").unwrap().len(), 1, "another row goes on");
+    assert!(carry(&fake, &mut sink, pending, false).is_empty());
+    assert!(fake.query("LOGIN").unwrap().is_empty(), "no ghost login");
+}
+
+/// An alert never waits for another row's tries: it goes first in every round, also ahead of rows already waiting.
+#[test]
+fn an_alert_row_goes_first_whatever_waits() {
+    let fake = FakeTable { failing: Mutex::new(Some(("LOGIN", 1))), ..Default::default() };
+    let mut sink = Sink::new("A");
+    let logged_in = login(&mut sink, "id1", 100.0);
+    let mut writes = carry(&fake, &mut sink, logged_in, false);
+    writes.extend(sink.see(&quake_push(100.4, "id1", "live")));
+    fake.failing.lock().unwrap().replace(("LOGIN", 1));
+    fake.tried.lock().unwrap().clear();
+    let pending = carry(&fake, &mut sink, writes, false);
+    assert_eq!(fake.tried.lock().unwrap()[0], "put ALERT");
+    assert_eq!(fake.query("ALERT").unwrap().len(), 1);
+    assert_eq!(pending.len(), 2, "both LOGIN writes wait, in their order");
+    assert_eq!(puts(&pending)[1]["heard"], json!(100.4));
+}
+
+/// Two identities hear one push. When the first ALERT put fails the second is still tried at once, as before: a
+/// repeat of an alert's row has nothing to wait for, the first put wins.
+#[test]
+fn an_alert_row_never_waits_for_a_failed_one() {
+    let fake = FakeTable { failing: Mutex::new(Some(("ALERT", 1))), ..Default::default() };
+    let mut sink = Sink::new("A");
+    let mut writes = Vec::new();
+    for name in ["id1", "id2"] {
+        login(&mut sink, name, 100.0);
+        writes.extend(sink.see(&quake_push(100.4, name, "live")));
+    }
+    let pending = carry(&fake, &mut sink, writes, false);
+    assert_eq!(fake.query("ALERT").unwrap().len(), 1, "the second identity's row went in");
+    assert_eq!(pending.len(), 1, "only the failed one comes back");
+}
+
+/// A DynamoDB that answers every call with a 500, as in an outage, and the number of calls it got.
+fn dynamo_down() -> (Dynamo, Arc<AtomicUsize>) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", server.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    std::thread::spawn(move || {
+        for mut socket in server.incoming().flatten() {
+            counted.fetch_add(1, Ordering::SeqCst);
+            socket.read(&mut [0u8; 65536]).ok();
+            socket.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").ok();
+        }
+    });
+    (Dynamo::new("canarito-test".into(), "us-east-1".into(), Some(endpoint), example(None)), calls)
+}
+
+/// The Lambda is killed 15 s after the finishing round starts, and in an outage each try can wait 10 s: one try, the
+/// alert's first, and its failure leaves every other row undone and counted. A notice still goes out.
+#[test]
+fn the_finishing_round_tries_once_and_stops_at_the_first_failure() {
+    let (dynamo, calls) = dynamo_down();
+    let mut sink = Sink::new("A");
+    let mut writes = login(&mut sink, "id1", 100.0);
+    writes.extend(sink.see(&quake_push(100.4, "id1", "live")));
+    writes.extend(sink.notice("cells_failed", "cells not read from the table"));
+    let started = Instant::now();
+    let unwritten = carry(&dynamo, &mut sink, writes, true);
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one try, of the ALERT row");
+    assert!(matches!(&unwritten[0], Write::PutNew(item) if item["pk"] == "ALERT"));
+    assert_eq!(unwritten.len(), 4, "every row, and not the notice");
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
 }
 
 // ---------------------------------------------------------------- the witness

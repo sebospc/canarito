@@ -235,7 +235,7 @@ fn listen(table: &Arc<dyn Table>, admin: Option<&str>, base: &Path, set: &str, r
                 for line in reader.lines() {
                     pending.extend(sink.see(&line));
                 }
-                pending = carry_out(table.as_ref(), admin.as_deref(), &home, &set, &mut sink, pending);
+                pending = carry_out(table.as_ref(), admin.as_deref(), &home, &set, &mut sink, pending, finishing);
                 if finishing {
                     break;
                 }
@@ -335,6 +335,19 @@ pub enum Write {
     /// The identity file was (re)written by a checkin: copy it to its ID row.
     Identity(String),
     Notice(String),
+}
+
+impl Write {
+    /// The row it writes; a notice writes none.
+    fn row(&self, set: &str) -> Option<(String, String)> {
+        let of = |item: &Item, name: &str| item.get(name).and_then(Value::as_str).unwrap_or("").to_string();
+        match self {
+            Write::Put(item) | Write::PutNew(item) => Some((of(item, "pk"), of(item, "sk"))),
+            Write::Delete { pk, sk } => Some((pk.clone(), sk.clone())),
+            Write::Identity(name) => Some((format!("ID#{set}"), name.clone())),
+            Write::Notice(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -500,20 +513,36 @@ pub fn utc_date(at: f64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-/// Does the writes; the ones that failed come back to be tried on the next round. A failed write is never
-/// dropped: an ALERT row is the alert's hand-off to the fan-out.
-fn carry_out(table: &dyn Table, admin: Option<&str>, home: &Path, set: &str, sink: &mut Sink, writes: Vec<Write>) -> Vec<Write> {
+/// Does the writes, ALERT rows first; the ones not done come back to be tried on the next round. A failed write is
+/// never dropped: an ALERT row is the alert's hand-off to the fan-out. After a failed write the later writes to the
+/// same row wait too: a Delete that went ahead of the Put before it would leave that Put to land later, a ghost row.
+/// On the finishing round there is no next round and the Lambda is killed 15 s after it starts, so each write gets
+/// one try and the first failure leaves every later write undone; what comes back is counted as not written.
+/// An ALERT row never waits for another write: it is only ever put new, so its order against the others is free.
+pub fn carry_out(table: &dyn Table, admin: Option<&str>, home: &Path, set: &str, sink: &mut Sink, mut writes: Vec<Write>,
+                 finishing: bool) -> Vec<Write> {
+    let is_alert = |write: &Write| matches!(write, Write::PutNew(item) if item.get("pk").is_some_and(|pk| pk == "ALERT"));
+    writes.sort_by_key(|write| !is_alert(write));
+    let put = |item: &Item, condition: Option<&Condition>| if finishing { table.put_once(item, condition) } else { table.put(item, condition) };
+    let delete = |pk: &str, sk: &str| if finishing { table.delete_once(pk, sk, None) } else { table.delete(pk, sk, None) };
     let mut failed = Vec::new();
+    let mut failed_rows = BTreeSet::new();
     for write in writes {
+        let row = write.row(set);
+        let waits = !is_alert(&write) && row.as_ref().is_some_and(|row| failed_rows.contains(row) || (finishing && !failed_rows.is_empty()));
+        if waits {
+            failed.push(write);
+            continue;
+        }
         let outcome = match &write {
-            Write::Put(item) => table.put(item, None).map(|_| ()),
-            Write::PutNew(item) => table.put(item, Some(&Condition::Absent)).map(|new| {
+            Write::Put(item) => put(item, None).map(|_| ()),
+            Write::PutNew(item) => put(item, Some(&Condition::Absent)).map(|new| {
                 if new && is_live_earthquake(item) {
                     metric("alert", json!({}));
                 }
             }),
-            Write::Delete { pk, sk } => table.delete(pk, sk, None).map(|_| ()),
-            Write::Identity(name) => identity_row(home, set, name).and_then(|item| table.put(&item, None).map(|_| ())),
+            Write::Delete { pk, sk } => delete(pk, sk).map(|_| ()),
+            Write::Identity(name) => identity_row(home, set, name).and_then(|item| put(&item, None).map(|_| ())),
             Write::Notice(text) => {
                 log(text);
                 notify(admin, text);
@@ -529,6 +558,7 @@ fn carry_out(table: &dyn Table, admin: Option<&str>, home: &Path, set: &str, sin
                     log(text);
                     notify(admin, text);
                 }
+                failed_rows.extend(row);
                 failed.push(write);
             }
         }
