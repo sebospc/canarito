@@ -1,4 +1,6 @@
-# The 50 city cells of one login of the test listener, which got something on 9 of its 13 days (8 to 20 December 2026); review them in January 2027.
+# The 50 cells of the witness login, chosen on 22 December 2026. First 40 city cells of the test listener: 39 in countries on
+# Google's earthquake list, and Jakarta (2e69f), which is not on it but got crisis alerts. Then the 10 listed cells of
+# that listener that add most quakes to them, by two years of USGS. Review them in January 2027.
 8e69d
 8e397
 8e3f9
@@ -14,14 +16,10 @@
 9662d
 9105d
 91d59
-85d1f
-85c73
 8f633
 8589b
 3397d
 2e69f
-6018f
-3442b
 14cab
 14a1b
 39eb1
@@ -38,14 +36,18 @@
 8fa59
 8fa0f
 8f73f
-85ca5
-85b7f
 91425
 96afd
 9691d
 9689f
-5f8a3
-34689
-2fd4b
-2d8bf
 14bbd
+32f43
+1635f
+14979
+32fb5
+6ef3d
+3259d
+6e895
+71be3
+68f09
+941d3

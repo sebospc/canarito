@@ -467,10 +467,16 @@ Its calls count in the account's 100,000 a day (section 8, Limits).
 
 ## 11. The witness: proving that Google's channel works
 
-Each listener run starts one more login, `witness`, once the phones' logins are in. It listens to 50 busy cities
-(`client/src/witness_cells.txt`). Whatever arrives there writes the row `PROVEN`, at most once an hour, and nothing else: no
-phone gets its alerts, and its failures warn no phone. `/v1/status` shows the last proof in `last_7_days.proven`. After 5
-days with none, the admin link says so.
+Each listener run starts one more login, `witness`, once the phones' logins are in. It listens to 50 areas
+(`client/src/witness_cells.txt`): 40 cities, for crisis alerts and quakes, and 10 places with many quakes. Whatever arrives
+there writes the row `PROVEN`, at most once an hour, and nothing else: no phone gets its alerts, and its failures warn no
+phone. `/v1/status` shows the last proof in `last_7_days.proven`. After 5 days with none, the admin link says the channel is
+not proven.
+
+**That notice means "not proven", not "broken".** By two years of USGS quakes, 25 of 725 windows of 5 days had no quake that
+could alert in these areas, and Google does not alert for every one that could. Before you look for a fault, check that
+`witness: logged in` appears once per run, and compare with the test listener as below. A push there and none here is a sign
+of a fault. Silence in both is not.
 
 **Switch it off, with no new build.** One row does it. It counts from the next listener run, 30 minutes at most:
 
@@ -485,7 +491,7 @@ The next run's first log line then says `0 witness cells`. To switch it on again
 Faster, if Google starts refusing the phones' logins too: upload the previous `listener.zip` (section 2). A run already
 going keeps its code and its witness until it ends.
 
-**The first live run is the first test of 50 cities in one login from an AWS address.** Watch it for an hour:
+**The first live run is the first test of 50 areas in one login from an AWS address.** Watch it for an hour:
 
     aws logs tail /aws/lambda/canarito-listener --since 1h --follow --region us-east-1 --profile $OWNER \
       | grep -E 'witness|login_refused|identity_failed'
@@ -495,5 +501,6 @@ going keeps its code and its witness until it ends.
   which tries once more. It asks for a new identity at most once a day per set. The same in every run: switch it off.
 - `login_refused` on an `id` login, which is a phone's: switch the witness off at once.
 
-Then compare with the test listener on the owner's PC, which listens to the same cells: a push there on `wide` should appear
-here as a `witness:` line within about a minute. One there and not here is the first sign of a deaf server.
+Then compare with the test listener on the owner's PC, which listens to the same cells and to many more, on its
+five `wide` logins. A push there for one of the witness's cells should appear here as a `witness:` line within about a
+minute. One there and not here is the first sign of a deaf server.

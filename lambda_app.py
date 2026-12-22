@@ -58,7 +58,8 @@ LEASE_SILENT_S = 180  # a lease whose run has not refreshed `heard` for this lon
 LISTENER_SETS = ("A", "B")
 METER_WARN_SHARE = 0.8  # of the free Lambda requests, as AWS forecasts the month
 DECIDER_TRIES = 5
-# With nothing proven for this long the admin is told: twice the longest silence the test listener had on the same cells.
+# With nothing proven for this long the admin is told that it is not proven, which is no fault by itself. Twice the longest
+# silence of the test listener on 50 city cells, 40 of which the witness has.
 UNPROVEN_S = 5 * 86400
 PROOF_CHECK_EVERY_S = 3600
 # The stack's flood breakers (Mimbre, 2026-12-10): every Canarito alarm is named mimbre-canarito-*. A breaker

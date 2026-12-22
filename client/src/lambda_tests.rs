@@ -537,7 +537,8 @@ fn a_witness_failure_never_uses_up_the_notice_of_a_phones_login() {
 fn the_witness_has_50_cells_unless_its_row_says_off() {
     let fake = FakeTable::default();
     let cells = witness_cells(&fake).unwrap();
-    assert_eq!(cells.len(), 50);
+    assert_eq!(cells.iter().collect::<std::collections::BTreeSet<_>>().len(), 50, "50 different cells");
+    assert_eq!(cells.len(), 50, "all that one login takes");
     assert!(cells.iter().all(|cell| crate::s2::cell_center(cell).is_some()), "{cells:?}");
     fake.put(&item(json!({"pk": "SETTING", "sk": "witness-off"})), None).unwrap();
     assert!(witness_cells(&fake).unwrap().is_empty());

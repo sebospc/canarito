@@ -324,7 +324,7 @@ An app that meets a label or a kind it does not know shows it as unknown, never 
 
 **`proven`** is apart from the label: the last time something really came through Google's channel. `by` is `alert` (a
 real earthquake alert was received) or `canary` (a canary login got a running crisis alert, shared server only) or `witness` (a login of the shared server
-that listens to busy cities, and to no phone's area, got any live alert; phones never get its alerts). `null`:
+that listens to big cities and places with many quakes, and to no phone's area, got any live alert; phones never get its alerts). `null`:
 not once since the record exists. A server can be `stable` with `proven: null`, which means "no sign of a fault", not
 "seen working"; the app must say the difference.
 

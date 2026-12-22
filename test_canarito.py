@@ -2591,7 +2591,7 @@ class LambdaAppTest(unittest.TestCase):
 
     def test_five_days_with_nothing_proven_is_told_once_to_the_admin_and_not_to_the_phones(self):
         key = self.join()[1]["device_key"]
-        told = lambda: [text for text in self.notices if "nada prueba" in text or "así que funciona" in text]  # noqa: E731
+        told = lambda: [text for text in self.notices if "sin probar" in text or "así que funciona" in text]  # noqa: E731
         self.tick_for(1)
         self.now += 5 * 86400 - 120
         self.tick_for(1)
@@ -2600,8 +2600,9 @@ class LambdaAppTest(unittest.TestCase):
         self.tick_for(1)
         self.now += 3600
         self.tick_for(1)
-        self.assertEqual(told(), ["Servidor compartido: hace 5 días que nada prueba que el canal de alertas funciona. Puede "
-                                  "ser calma o un canal mudo. Los teléfonos no se avisan por esto."])
+        self.assertEqual(told(), ["Servidor compartido: el canal de alertas está sin probar: en 5 días no llegó nada por él. Eso "
+                                  "solo no es una falla: puede ser calma, o un canal que quedó mudo, y desde aquí no se "
+                                  "distingue. Los teléfonos no se avisan por esto."])
         self.assertTrue(self.url("GET", "/v1/status", key=key)[1]["channel_ok"])
         self.table.put({"pk": "PROVEN", "sk": "-", "at": int(self.now), "by": "witness"})  # as lambda.rs writes it
         self.now += 3600
