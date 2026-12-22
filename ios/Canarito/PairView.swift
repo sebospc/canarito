@@ -120,7 +120,7 @@ private struct QRScanner: View {
     private func note(_ symbol: String, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.title)
-            Text(text).font(.subheadline).multilineTextAlignment(.center)
+            Text(text).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.4)  // the box has a fixed height
         }
         .foregroundStyle(Brand.textSecondary).padding()
     }
