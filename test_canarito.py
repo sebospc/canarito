@@ -1217,6 +1217,23 @@ class OwnServerReliabilityTest(unittest.TestCase):
         self.assertEqual([(outage["kind"], outage["counted"]) for outage in self.week()["outages"]],
                          [("receptor", True), ("maintenance", False)])
 
+    def test_a_reboot_the_guest_ignores_does_not_excuse_a_later_crash(self):
+        crash_at = self.now + 22 * 3600
+        original = canarito.Emulator.uptime_s
+
+        def ignored(emulator, *command, **_):
+            emulator.reboots += 1
+            return ""  # adb answers, and the guest goes on as if nothing was asked
+
+        def crashing(emulator):
+            if self.now >= crash_at > emulator.boot_at and not getattr(emulator, "crashed", False):
+                emulator.crashed, emulator.boot_at = True, self.now
+            return original(emulator)
+        with mock.patch.object(canarito.Emulator, "adb", ignored), mock.patch.object(canarito.Emulator, "uptime_s", crashing):
+            self.run_for(30 * 3600)
+        self.assertGreater(self.emulator.reboots, 1, "asked again while the guest ignored it")
+        self.assertEqual([(outage["kind"], outage["counted"]) for outage in self.week()["outages"]], [("receptor", True)])
+
     def test_run_that_was_off_is_an_outage_and_a_relay_that_fails_too(self):
         self.run_for(17 * 3600)
         self.now += 2 * 3600

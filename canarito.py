@@ -1045,6 +1045,7 @@ def run(args):
     started_at = -RESTART_EVERY_S
     covered = None
     planned_reboot = False  # from the 18 h reboot until this receptor can get alerts again
+    reboot_asked_at_uptime = None  # until a new boot shows that the guest did reboot
     last_uptime = 0
     follower = None
     if config.get("follow"):
@@ -1140,6 +1141,10 @@ def run(args):
         if uptime is not None:
             if uptime < last_uptime:
                 aea_seen = False  # a new boot: what the last one had registered is gone
+                reboot_asked_at_uptime = None
+            elif reboot_asked_at_uptime is not None:
+                # The boot that was told to reboot still answers: it did not, and a later crash is no maintenance.
+                planned_reboot = False
             last_uptime = uptime
         # Read by following receptors before they sleep on this one.
         now_covered = uptime is not None and aea_seen and provisioned_boot is not None
@@ -1210,7 +1215,10 @@ def run(args):
                 write_status(config["name"], draining=True)
             if uptime > REBOOT_EVERY_S and safe_to_stop(config["name"]):
                 log("rebooting for a fresh location")
-                planned_reboot = emulator.adb("reboot") is not None
+                # Asked again of a boot that ignored it, the reboot is not planned any more: it is no longer known
+                # whether it will happen, and an unknown state must read as an outage.
+                if emulator.adb("reboot") is not None and reboot_asked_at_uptime is None:
+                    planned_reboot, reboot_asked_at_uptime = True, uptime
                 # Long enough for the guest to drop off adb, so this does not fire twice.
                 time.sleep(IDLE_EVERY_S)
             if provisioned_boot == boot_id:
