@@ -98,6 +98,13 @@ EN = {
         "If you unlink now, the server will keep thinking this iPhone exists until its administrator removes it.",
     "Si viajas, Canarito no lo sabe": "If you travel, Canarito will not know",
     "Sin cobertura": "Not covered",
+    "Aquí no te llegarán avisos": "You will not get alerts here",
+    "Aquí no te llegarán avisos de sismo": "You will not get earthquake alerts here",
+    "El servicio de alertas de sismo que usa Canarito no funciona en este país.": "The earthquake alert service that Canarito uses does not work in this country.",
+    "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla.":
+        "The earthquake alert service that Canarito uses does not work in this country. Nothing is broken.",
+    "No se sabe si el servicio de alertas de sismo que usa Canarito funciona donde estás. Pasa junto a algunas fronteras y en el mar. Si llega una alerta, Canarito te avisa.":
+        "It is not known if the earthquake alert service that Canarito uses works where you are. This happens next to some borders and at sea. If an alert comes, Canarito tells you.",
     "Sin cuentas": "No accounts",
     "Sin registro no te llegan avisos. Revisa tu conexión.": "Without registration no alerts reach you. Check your connection.",
     "Sin ubicación «Siempre», el servidor sigue la zona donde abriste la app por última vez. Si cambias de ciudad, podrías no recibir los avisos de tu zona.":

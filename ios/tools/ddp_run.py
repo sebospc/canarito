@@ -22,12 +22,13 @@ SHARED = "shared-"
 # Sample name: its launch arguments after "-state NAME", and what shows that it is there. A dictionary is a text per language.
 SCREENS = {
     **{name: ([], "state") for name in ("covered", "not-covered", "checking", "unreachable", "relay-down", "receptor-down",
-                                        "time-sensitive-off", "not-registered", "removed")},
+                                        "time-sensitive-off", "not-registered", "removed", "no-alerts", "alerts-unknown")},
     "notifications-off": ([], "notificationsButton"), "travel-warning": ([], "travelWarningButton"), "location-off": ([], "locationButton"),
     "alert": ([], "close"), "alert-late": ([], "lateTag"), "alert-drill": ([], "drillBand"), "alert-test": ([], "testBand"),
     "after": ([], "afterTitle"), "intro": ([], "continue"), "pair": ([], "pairLink"),
     **{name: ([], "serverCard") for name in ("shared", *(SHARED + state for state in (
-        "not-listening", "checking", "starting", "unreachable", "relay-down", "receptor-down")))},
+        "not-listening", "checking", "starting", "unreachable", "relay-down", "receptor-down",
+        "no-alerts", "alerts-unknown")))},
     "settings": (["-state", "covered", "-sheet", "settings"], {"es": "Qué se envía", "en": "What is sent"}),
     **{f"week-{week}": (["-state", "shared", "-week", week, "-sheet", "week"], "weekLabel")
        for week in ("stable", "proven", "canary", "intermittent", "unstable", "new", "unknown")},

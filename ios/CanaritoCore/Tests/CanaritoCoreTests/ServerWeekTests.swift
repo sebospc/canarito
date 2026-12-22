@@ -78,7 +78,7 @@ final class ServerWeekTests: XCTestCase {
 
     func testOnlyTheServersOwnProblemsGoBeforeTheWeek() {
         let problems: [HomeState] = [.notCovered, .error(.serverUnreachable), .error(.receptorDown), .error(.relayDown), .error(.removedByServer)]
-        let others: [HomeState] = [.checking, .starting, .covered, .error(.notificationsOff), .error(.timeSensitiveOff), .error(.notRegistered)]
+        let others: [HomeState] = [.checking, .starting, .noAlertsInCountry, .alertsHereUnknown, .covered, .error(.notificationsOff), .error(.timeSensitiveOff), .error(.notRegistered)]
         func answer(relayOK: Bool, listening: Bool = true) -> StatusOutcome {
             .ok(ServerStatus(receptor: "canarito", covered: relayOK && listening, receptorUp: true, relayOK: relayOK, following: true,
                              listening: listening, channelOK: true), at: now)

@@ -434,6 +434,12 @@ struct Look {
         case .covered:
             let detail: LocalizedStringKey = if let receptor { "Te cubre el receptor «\(receptor)»." } else { "Te cubre el servidor de Canarito." }
             self.init(symbol: "checkmark.shield.fill", tint: Brand.accent, title: "Avisos activos", detail: detail, pulses: true)
+        case .noAlertsInCountry:
+            self.init(symbol: "shield.slash", tint: Brand.canary, title: "Aquí no te llegarán avisos",
+                      detail: "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla.")
+        case .alertsHereUnknown:
+            self.init(symbol: "shield.slash", tint: Brand.canary, title: "Los avisos pueden no llegar",
+                      detail: "No se sabe si el servicio de alertas de sismo que usa Canarito funciona donde estás. Pasa junto a algunas fronteras y en el mar. Si llega una alerta, Canarito te avisa.")
         case .notCovered where receptor == nil:
             // Shared server: `listening` or `channel_ok` false (app-contract 4a).
             self.init(symbol: "shield.slash", tint: Brand.canary, title: "Los avisos pueden no llegar",

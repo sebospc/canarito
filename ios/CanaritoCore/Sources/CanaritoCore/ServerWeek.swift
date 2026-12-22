@@ -127,7 +127,7 @@ extension HomeState {
     public func isServerProblem(lastAnswer: StatusOutcome) -> Bool {
         switch self {
         case .notCovered, .error(.serverUnreachable), .error(.receptorDown), .error(.relayDown), .error(.removedByServer): return true
-        case .starting: return false
+        case .starting, .noAlertsInCountry, .alertsHereUnknown: return false
         case .notSetUp, .checking, .covered, .alert, .error(.notificationsOff), .error(.timeSensitiveOff), .error(.notRegistered):
             guard case .ok(let status, _) = lastAnswer else { return false }
             return !status.isHealthy

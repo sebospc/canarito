@@ -156,6 +156,32 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(state(joinedAgo: 5, listening: nil, channelOK: nil), .notCovered, "an own server does not start like this")
     }
 
+    /// cn-nel: Google sends no alerts in some countries. That is not a failure, and never covered.
+    func testWhereGoogleDoesNotAlertTheReasonIsTheCountry() {
+        func state(_ alertsHere: ServerStatus.AlertsHere?, covered: Bool = false, receptorUp: Bool = true, listening: Bool? = true,
+                   channelOK: Bool? = true, joinedAgo: TimeInterval? = nil) -> HomeState {
+            let status = ServerStatus(receptor: "canarito", covered: covered, receptorUp: receptorUp, relayOK: true, following: true,
+                                      listening: listening, channelOK: channelOK, alertsHere: alertsHere)
+            return HomeState.derive(inputs(status: .ok(status, at: now), joinedAgo: joinedAgo))
+        }
+        XCTAssertEqual(state(.no), .noAlertsInCountry)
+        XCTAssertEqual(state(.no, covered: true), .noAlertsInCountry, "never covered, whatever the server says")
+        XCTAssertEqual(state(.no, listening: false, joinedAgo: 5), .noAlertsInCountry, "not \"starting\": it will not turn good by itself")
+        XCTAssertEqual(state(.no, channelOK: false), .noAlertsInCountry)
+        XCTAssertEqual(state(.no, listening: nil, channelOK: nil), .noAlertsInCountry, "an own server")
+        XCTAssertEqual(state(.no, receptorUp: false), .error(.receptorDown), "a broken server goes first")
+
+        XCTAssertEqual(state(.unknown), .alertsHereUnknown)
+        XCTAssertEqual(state(.unknown, covered: true), .alertsHereUnknown)
+        XCTAssertEqual(state(.unknown, listening: false, joinedAgo: 5), .starting)
+        XCTAssertEqual(state(.unknown, listening: false), .notCovered)
+        XCTAssertEqual(state(.unknown, channelOK: false), .notCovered)
+
+        XCTAssertEqual(state(.yes, covered: true), .covered)
+        XCTAssertEqual(state(nil, covered: true), .covered, "an older server")
+        XCTAssertEqual(state(nil), .notCovered)
+    }
+
     func testLocationNoticeOnlyForAFollowingReceptor() {
         let following = StatusOutcome.ok(status(), at: now)
         XCTAssertEqual(HomeState.locationNotice(location: .whileUsing, status: following), .travel)

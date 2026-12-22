@@ -635,14 +635,21 @@ final class AppModel {
         case .error(let problem) where serverProblems.contains(problem): String(describing: problem)
         // A shared server not listening on this cell, or its channel in doubt, reads as not covered (4a).
         case .notCovered: "notCovered"
+        case .noAlertsInCountry: "noAlertsInCountry"
+        case .alertsHereUnknown: "alertsHereUnknown"
         default: nil
         }
         guard let marker else { store.set(string: nil, forKey: Key.notifiedProblem); return }
         guard store.string(forKey: Key.notifiedProblem) != marker else { return }
         store.set(string: marker, forKey: Key.notifiedProblem)
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "Tus avisos de sismo pueden no llegar")
-        content.body = String(localized: "Abre Canarito para ver qué pasa.")
+        if state == .noAlertsInCountry {
+            content.title = String(localized: "Aquí no te llegarán avisos de sismo")
+            content.body = String(localized: "El servicio de alertas de sismo que usa Canarito no funciona en este país.")
+        } else {
+            content.title = String(localized: "Tus avisos de sismo pueden no llegar")
+            content.body = String(localized: "Abre Canarito para ver qué pasa.")
+        }
         content.interruptionLevel = .timeSensitive
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "server-problem", content: content, trigger: nil))

@@ -54,14 +54,14 @@ public struct ServerClient: CanaritoService {
     public func status(pairing: Pairing, deviceKey: String) async throws(ServerFailure) -> ServerStatus {
         struct Answer: Decodable {
             let receptor: String, covered: Bool, receptor_up: Bool, relay_ok: Bool, following: Bool
-            let listening: Bool?, channel_ok: Bool?
+            let listening: Bool?, channel_ok: Bool?, alerts_here: String?
             let last_7_days: Lenient<WeekAnswer>?
         }
         let answer: Answer = try await send(.get, pairing.server, "/v1/status", body: Optional<RoundedPosition>.none, key: deviceKey)
         return ServerStatus(receptor: answer.receptor, covered: answer.covered, receptorUp: answer.receptor_up,
                             relayOK: answer.relay_ok, following: answer.following,
                             listening: answer.listening, channelOK: answer.channel_ok,
-                            week: answer.last_7_days?.value?.week)
+                            week: answer.last_7_days?.value?.week, alertsHere: answer.alerts_here.flatMap(ServerStatus.AlertsHere.init(rawValue:)))
     }
 
     public func requestTestAlert(pairing: Pairing, deviceKey: String) async throws(TestAlertFailure) {

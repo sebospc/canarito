@@ -138,6 +138,16 @@ final class ServerClientTests: XCTestCase {
         XCTAssertFalse(status.isHealthy)
     }
 
+    /// cn-nel: a word this app does not know reads as an older server, and `covered` still decides.
+    func testAlertsHereIsRead() async throws {
+        for (field, expected) in [(#","alerts_here":"no""#, ServerStatus.AlertsHere.no), (#","alerts_here":"unknown""#, .unknown),
+                                  (#","alerts_here":"yes""#, .yes), (#","alerts_here":"later""#, nil), ("", nil)] as [(String, ServerStatus.AlertsHere?)] {
+            let client = client { _ in (200, #"{"receptor":"canarito","covered":false,"receptor_up":true,"relay_ok":true,"following":true\#(field)}"#) }
+            let status = try await client.status(pairing: pairing, deviceKey: "K")
+            XCTAssertEqual(status.alertsHere, expected, field)
+        }
+    }
+
     private func statusWith(week: String) async throws -> ServerStatus {
         let client = client { _ in (200, #"{"receptor":"casa","covered":true,"receptor_up":true,"relay_ok":true,"following":true,"last_7_days":\#(week)}"#) }
         return try await client.status(pairing: pairing, deviceKey: "K")

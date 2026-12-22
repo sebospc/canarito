@@ -211,9 +211,11 @@ the position it already has, with a table in its own code (`catalogs.google_aler
 | `alerts_here` | Where | What the app says (es / en) |
 |---|---|---|
 | `"yes"` | A country on [Google's list](https://support.google.com/android/answer/9319337), or the sea up to 100 km from it | Nothing about the country |
-| `"no"` | A country that is not on the list, or the sea up to 100 km from it | "Google no envía alertas de sismo en este país" / "Google does not send earthquake alerts in this country" |
-| `"unknown"` | About 1.5 km or less from a border between both, farther out at sea, or a territory that Google's page does not settle | "No se sabe si Google envía alertas de sismo donde estás" / "It is not known if Google sends earthquake alerts where you are" |
+| `"no"` | A country that is not on the list, or the sea up to 100 km from it | "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla." / "The earthquake alert service that Canarito uses does not work in this country. Nothing is broken." |
+| `"unknown"` | About 1.5 km or less from a border between both, farther out at sea, or a territory that Google's page does not settle | "No se sabe si el servicio de alertas de sismo que usa Canarito funciona donde estás." / "It is not known if the earthquake alert service that Canarito uses works where you are." |
 | missing | An older server | Nothing: the app cannot tell |
+
+The app never names Google: App Store guideline 2.3.10, `ios/appstore/check.py`.
 
 Near a border neither side wins: the outlines are not exact and the position is rounded to about 1 km, so the app must not
 say "Alerts on" there. At sea the nearest land decides. An alert is never held back because of this field: if Google sends

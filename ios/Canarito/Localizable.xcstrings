@@ -375,6 +375,40 @@
         }
       }
     },
+    "Aquí no te llegarán avisos": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí no te llegarán avisos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You will not get alerts here"
+          }
+        }
+      }
+    },
+    "Aquí no te llegarán avisos de sismo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí no te llegarán avisos de sismo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You will not get earthquake alerts here"
+          }
+        }
+      }
+    },
     "Así sonará un aviso de sismo. Esto es solo una prueba.": {
       "extractionState": "manual",
       "localizations": {
@@ -1102,6 +1136,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "The Canarito server is the responsibility of %@, %@. Email %@, phone %@."
+          }
+        }
+      }
+    },
+    "El servicio de alertas de sismo que usa Canarito no funciona en este país.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio de alertas de sismo que usa Canarito no funciona en este país."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The earthquake alert service that Canarito uses does not work in this country."
+          }
+        }
+      }
+    },
+    "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio de alertas de sismo que usa Canarito no funciona en este país. No es una falla."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The earthquake alert service that Canarito uses does not work in this country. Nothing is broken."
           }
         }
       }
@@ -2190,6 +2258,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "It could not be sent. Try again in 10 minutes."
+          }
+        }
+      }
+    },
+    "No se sabe si el servicio de alertas de sismo que usa Canarito funciona donde estás. Pasa junto a algunas fronteras y en el mar. Si llega una alerta, Canarito te avisa.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se sabe si el servicio de alertas de sismo que usa Canarito funciona donde estás. Pasa junto a algunas fronteras y en el mar. Si llega una alerta, Canarito te avisa."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is not known if the earthquake alert service that Canarito uses works where you are. This happens next to some borders and at sea. If an alert comes, Canarito tells you."
           }
         }
       }

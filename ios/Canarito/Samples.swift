@@ -43,6 +43,8 @@ enum Samples {
         switch name {
         case "covered", "travel-warning", "location-off": .covered
         case "not-covered", "shared-not-listening": .notCovered
+        case "no-alerts", "shared-no-alerts": .noAlertsInCountry
+        case "alerts-unknown", "shared-alerts-unknown": .alertsHereUnknown
         case "shared": .covered
         case "checking", "shared-checking": .checking
         case "shared-starting": .starting

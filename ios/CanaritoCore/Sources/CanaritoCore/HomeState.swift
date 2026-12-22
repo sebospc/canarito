@@ -59,6 +59,10 @@ public enum HomeState: Equatable, Sendable {
     case starting
     case covered
     case notCovered
+    /// Nothing failed: Google does not send earthquake alerts in this country.
+    case noAlertsInCountry
+    /// Next to a border, at sea or in a place that Google's list does not settle. An alert may still come.
+    case alertsHereUnknown
     case alert(EarthquakeAlert)
     case error(Problem)
 
@@ -140,7 +144,10 @@ extension HomeState {
             if isStale(answeredAt: at, now: inputs.now) { return .error(.serverUnreachable) }
             if !status.relayOK { return .error(.relayDown) }
             if !status.receptorUp { return .error(.receptorDown) }
+            // Before "starting", which promises that the screen will turn good by itself.
+            if status.alertsHere == .no { return .noAlertsInCountry }
             if isStarting(status, inputs) { return .starting }
+            if status.alertsHere == .unknown, status.listening != false, status.channelOK != false { return .alertsHereUnknown }
             // A shared server's listener not on this cell, or its channel in doubt: alerts may not arrive (4a).
             if !status.covered || status.listening == false || status.channelOK == false { return .notCovered }
             // Guideline 4.5.4: notifications are optional. With them off the app still shows the server's state;

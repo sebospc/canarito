@@ -35,9 +35,13 @@ public struct ServerStatus: Equatable, Sendable {
     public let channelOK: Bool?
     /// nil from an older server, with no record yet, or when the answer cannot be read. Never part of `isHealthy`.
     public let week: ServerWeek?
+    /// Whether Google says that it sends earthquake alerts at this phone's place (4a). nil from an older server.
+    public let alertsHere: AlertsHere?
+
+    public enum AlertsHere: String, Sendable { case yes, no, unknown }
 
     public init(receptor: String, covered: Bool, receptorUp: Bool, relayOK: Bool, following: Bool,
-                listening: Bool? = nil, channelOK: Bool? = nil, week: ServerWeek? = nil) {
+                listening: Bool? = nil, channelOK: Bool? = nil, week: ServerWeek? = nil, alertsHere: AlertsHere? = nil) {
         self.receptor = receptor
         self.covered = covered
         self.receptorUp = receptorUp
@@ -46,6 +50,7 @@ public struct ServerStatus: Equatable, Sendable {
         self.listening = listening
         self.channelOK = channelOK
         self.week = week
+        self.alertsHere = alertsHere
     }
 
     /// Everything that lets an alert reach this phone is fine. Anything less warns now (design §6).
